@@ -870,7 +870,7 @@ end
 local function MakeFixed(entry)
 	local tl = selectedTimeline
 	ns.Tracker.Remove(tl, entry.spellID)
-	entry.auto, entry.holdText = nil, nil
+	entry.auto, entry.holdText, entry.with, entry.say = nil, nil, nil, nil
 	selectedEntry = nil
 	entry.time, entry.phase = NextFreeTime(), Editor:GetPhase(tl)
 	ns.AddEntry(tl, entry)
@@ -1028,10 +1028,17 @@ local function RefreshDetail()
 	if entry.kind == "text" then detail.color:Refresh() end
 
 	-- An automatic entry stays quiet while a use planned by hand is close, and shows this.
+	-- It can be used together with another spell: saved for that spell's planned uses.
+	Row(detail.withRow, auto, 40, 12)
+	Row(detail.sayRow, auto and entry.with ~= nil, 22, 6)
+	if auto then
+		detail.with:Refresh()
+		detail.say:Refresh()
+	end
 	Row(detail.holdRow, auto, 60, 12)
 	if auto then
 		detail.hold:SetValue((entry.holdText and entry.holdText ~= "") and entry.holdText
-			or ns.Tracker.DefaultHoldText(entry.spellID))
+			or ns.Tracker.DefaultHoldText(entry.spellID, entry.with))
 	end
 
 	Row(detail.remove, true, 22, 18)
@@ -1328,14 +1335,62 @@ local function BuildDetail(parent)
 		RefreshList()
 	end)
 
+	-- "Use together with": the spells this timeline has at a fixed time.
+	local function SpellName(id) return C_Spell.GetSpellName(id) or ("Spell " .. id) end
+	detail.withRow = RowFrame(40)
+	local withLabel = W.Label(detail.withRow, "Use together with:", "GameFontHighlightSmall")
+	withLabel:SetPoint("TOPLEFT")
+	detail.with = W.MenuButton(detail.withRow, DETAIL_W - 4, function()
+		local entry = selectedEntry
+		if not entry or not entry.with then return "Nothing" end
+		return SpellName(entry.with)
+	end, function(_, root)
+		local function set(id)
+			selectedEntry.with = id
+			if not id then selectedEntry.say = nil end
+			Editor:Refresh()
+		end
+		root:CreateRadio("Nothing", function() return selectedEntry.with == nil end, function() set(nil) end)
+		local seen = { [selectedEntry.spellID] = true }
+		local function Offer(id)
+			if not id or seen[id] then return end
+			seen[id] = true
+			root:CreateRadio(SpellName(id), function(v) return selectedEntry.with == v end, set, id)
+		end
+		Offer(selectedEntry.with)
+		for _, e in ipairs(selectedTimeline and selectedTimeline.entries or {}) do
+			if e.kind == "spell" and not ns.IsDefensive(e) then Offer(e.spellID) end
+		end
+	end)
+	detail.with:SetPoint("TOPLEFT", 2, -16)
+	Tip(detail.with, "Use together with", "Saved for that spell: when it is planned at a fixed time and this one would not be back for it, you get the \"save it\" text below instead of a reminder, and both show together at the planned time. The list holds the spells this timeline has at a fixed time.")
+
+	detail.sayRow = RowFrame(22)
+	local sayLabel = W.Label(detail.sayRow, "Voice says:")
+	sayLabel:SetPoint("LEFT")
+	detail.say = W.MenuButton(detail.sayRow, 170, function()
+		local entry = selectedEntry
+		if not entry or not entry.with then return "" end
+		return SpellName(entry.say == "self" and entry.spellID or entry.with)
+	end, function(_, root)
+		local entry = selectedEntry
+		local function set(value)
+			selectedEntry.say = value or nil
+			detail.say:Refresh()
+		end
+		root:CreateRadio(SpellName(entry.with), function() return selectedEntry.say ~= "self" end, set, false)
+		root:CreateRadio(SpellName(entry.spellID), function() return selectedEntry.say == "self" end, set, "self")
+	end)
+	detail.say:SetPoint("LEFT", 84, 0)
+
 	detail.holdRow = RowFrame(60)
-	local holdLabel = W.Label(detail.holdRow, "Shown instead while a use of this spell\nplanned at a fixed time is close:", "GameFontHighlightSmall")
+	local holdLabel = W.Label(detail.holdRow, "Shown instead while it is saved for a\nuse planned at a fixed time:", "GameFontHighlightSmall")
 	holdLabel:SetPoint("TOPLEFT")
 	holdLabel:SetWidth(DETAIL_W)
 	detail.hold = W.EditBox(detail.holdRow, DETAIL_W - 4, function(text)
 		local entry = selectedEntry
 		if not entry or not entry.auto then return end
-		entry.holdText = (text ~= "" and text ~= ns.Tracker.DefaultHoldText(entry.spellID)) and text or nil
+		entry.holdText = (text ~= "" and text ~= ns.Tracker.DefaultHoldText(entry.spellID, entry.with)) and text or nil
 		Editor:Refresh()
 	end)
 	detail.hold:SetPoint("TOPLEFT", 2, -36)

@@ -265,6 +265,7 @@ end
 
 --- Early heads-up: "Combustion in 10".
 function Voice.OnEarly(entry, remaining)
+	entry = ns.Tracker.SpokenFor(entry)
 	local source = Voice.NameSource(entry)
 	if source == "off" then return end
 	local seconds = math.floor(remaining + 0.5)
@@ -282,6 +283,7 @@ end
 
 --- At the entry's time: its name, after "Cast" or "Use" when the phrase says so.
 function Voice.OnFire(entry)
+	entry = ns.Tracker.SpokenFor(entry)
 	local source = Voice.NameSource(entry)
 	if source == "off" then return end
 	local prefix = Voice.PrefixFor(entry)

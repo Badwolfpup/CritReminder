@@ -35,6 +35,7 @@ local holds = {} -- [spellID] = the "Don't use" text line shown for it
 local spoken = {} -- [entry] = last countdown number said (see Voice.Tick)
 local HOLD_SHOW = 6 -- seconds a "Don't use" warning stays up
 local HOLD_COLOR = { 1, 0.45, 0.3 }
+local PAIR_WINDOW = 30 -- seconds a spell is saved for its partner while its own length is not measured
 local sincePoll = 0
 local logging = false -- /cr tracklog: say in chat what the tracker sees and decides
 
@@ -119,9 +120,12 @@ function Tracker.IsVariable(spellID)
 	return record ~= nil and record.variable == true
 end
 
---- The "Don't use" text shown when the spell is ready but a planned use is close.
-function Tracker.DefaultHoldText(spellID)
-	return "Don't use " .. (C_Spell.GetSpellName(spellID) or "it")
+--- The "Don't use" text shown when the spell is ready but a planned use is close. With
+--- `partner` (the spell it is used together with): the text while it is saved for that.
+function Tracker.DefaultHoldText(spellID, partner)
+	local name = C_Spell.GetSpellName(spellID) or "it"
+	if partner then return "Save " .. name .. " for " .. (C_Spell.GetSpellName(partner) or "the next use") end
+	return "Don't use " .. name
 end
 
 --- One line for the editor: what is known about the spell's cooldown.
@@ -190,18 +194,47 @@ end
 --- Is a use of the spell planned by hand, in an own timeline or the raid note, close
 --- enough that the cooldown would not be back in time? Then the tracker keeps quiet
 --- until the spell has been used.
-local function Planned(spellID, now)
-	local length = Tracker.Length(spellID)
+--- Seconds until the next use of the spell planned by hand (own timeline or raid note)
+--- that has not happened yet, or nil.
+local function NextUse(spellID, now)
+	local soonest
 	for _, run in ipairs(ns.Engine:GetRuns()) do
 		local fightTime = now - run.start
 		for _, e in ipairs(run.entries) do
-			if e.spellID == spellID and run.state[e.id] ~= "fired" then
+			if e.spellID == spellID and not e.auto and run.state[e.id] ~= "fired" then
 				local remaining = (run.phaseStart[e.phase or 1] or 0) + e.time - fightTime
-				if not length or remaining <= length then return true end
+				if not soonest or remaining < soonest then soonest = remaining end
 			end
 		end
 	end
-	return false
+	return soonest
+end
+
+local function Planned(spellID, now)
+	local length = Tracker.Length(spellID)
+	local remaining = NextUse(spellID, now)
+	return remaining ~= nil and (not length or remaining <= length)
+end
+
+--- "Use together with": is the partner of this automatic entry planned so close that the
+--- entry's own cooldown would not be back for it? Returns the seconds until then, or nil.
+--- Until the own length is measured, the spell is saved for the last PAIR_WINDOW seconds.
+local function HeldFor(entry, now)
+	if not entry.with then return nil end
+	local remaining = NextUse(entry.with, now)
+	if not remaining then return nil end
+	return remaining <= (Tracker.Length(entry.spellID) or PAIR_WINDOW) and remaining or nil
+end
+
+--- The entry whose name is spoken in place of `entry`: a tracked spell saved for it that
+--- is set to be the one that is said. Otherwise `entry` itself.
+function Tracker.SpokenFor(entry)
+	if entry.auto or not entry.spellID then return entry end
+	for id, s in pairs(states) do
+		local auto = active[id]
+		if s.heldUntil and auto and auto.with == entry.spellID and auto.say == "self" then return auto end
+	end
+	return entry
 end
 
 local function Hide(s)
@@ -211,14 +244,14 @@ local function Hide(s)
 end
 
 --- The spell is ready, but a planned use is close: a short "Don't use" line instead.
-local function ShowHold(s, now)
+local function ShowHold(s, now, partner)
 	local entry = active[s.id]
 	local hold = holds[s.id]
 	if not hold then
 		hold = { id = "hold" .. s.id, kind = "text", time = 0, noNumber = true, showFor = HOLD_SHOW, color = HOLD_COLOR, hold = true }
 		holds[s.id] = hold
 	end
-	hold.text = (entry.holdText and entry.holdText ~= "") and entry.holdText or Tracker.DefaultHoldText(s.id)
+	hold.text = (entry.holdText and entry.holdText ~= "") and entry.holdText or Tracker.DefaultHoldText(s.id, partner)
 	ns.Display:RemoveReminder(hold)
 	ns.Display:AddReminder(hold, now, "countdown")
 	ns.Display:FireReminder(hold)
@@ -232,6 +265,14 @@ local function Announce(s, now)
 		Log(s.id, "ready, but a use is planned at a fixed time: \"don't use\" shown instead")
 		Hide(s)
 		ShowHold(s, now)
+		return
+	end
+	local together = HeldFor(entry, now)
+	if together then
+		Log(s.id, string.format("ready, saved for the spell it is used with (planned in %.0f s)", together))
+		Hide(s)
+		s.heldUntil = now + together
+		ShowHold(s, now, entry.with)
 		return
 	end
 	Log(s.id, "ready: reminder shown")
@@ -249,6 +290,31 @@ local function Poll()
 	local soonest, soonestRemaining
 	for id, s in pairs(states) do
 		local running = Tracker.IsOnCooldown(id)
+		local paired = active[id]
+		if not s.cooling and paired and paired.with then
+			-- Ready and used together with another spell: saved while that one is close,
+			-- and shown with it at its time (the voice says one of the two, see SpokenFor).
+			local remaining = NextUse(paired.with, now)
+			if s.heldUntil then
+				if remaining then
+					s.heldUntil = now + remaining
+				else
+					local due = now >= s.heldUntil - 1
+					s.heldUntil = nil
+					if due then
+						Log(id, "shown together with the spell it was saved for")
+						ns.Display:AddReminder(paired, now, "countdown")
+						ns.Display:FireReminder(paired)
+					else
+						Announce(s, now) -- the planned use is gone
+					end
+				end
+			elseif HeldFor(paired, now) then
+				Announce(s, now)
+			end
+		elseif s.heldUntil then
+			s.heldUntil = nil
+		end
 		if s.cooling and running ~= nil then
 			if running then
 				s.sawRunning = true
@@ -275,7 +341,7 @@ local function Poll()
 			local remaining = s.expected - now
 			local warn, early = ns.WarnSeconds(entry), ns.EarlySeconds(entry)
 			local due = (warn > 0 and remaining <= warn) or (early > 0 and remaining <= early)
-			if due and s.shown ~= "countdown" and not Planned(id, now) then
+			if due and s.shown ~= "countdown" and not Planned(id, now) and not HeldFor(entry, now) then
 				s.entry = entry
 				if warn > 0 and remaining <= warn then
 					if s.shown then
@@ -347,6 +413,7 @@ local function OnCast(spellID)
 	if not wanted[spellID] and not active[spellID] then return end
 	local s = State(spellID)
 	Hide(s)
+	s.heldUntil = nil
 	s.charges = Tracker.HasCharges(spellID)
 	-- A second cast while the first recharge still runs cannot be measured.
 	s.measureFrom = (not s.cooling and not s.charges) and now or nil
@@ -369,7 +436,10 @@ local function RefreshActive()
 	for id in pairs(was) do
 		if not active[id] then
 			Log(id, "timeline stopped: no longer reminded")
-			if states[id] then Hide(states[id]) end
+			if states[id] then
+				Hide(states[id])
+				states[id].heldUntil = nil
+			end
 		end
 	end
 	for id in pairs(active) do
