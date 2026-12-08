@@ -127,8 +127,12 @@ local function ButtonFont(key, color)
 		local font = CreateFont("CritReminderFont_" .. key)
 		font:CopyFontObject(GameFontHighlightSmall)
 		font:SetTextColor(color[1], color[2], color[3])
-		-- Dark text on the accent colour: the inherited black shadow would smear it.
-		if key == "primary" then font:SetShadowOffset(0, 0) end
+		-- Dark text on the accent colour reads thin. A shadow of the text's own colour,
+		-- one pixel to the right, makes the letters thicker (the game has no bold font).
+		if key == "primary" then
+			font:SetShadowColor(color[1], color[2], color[3], 1)
+			font:SetShadowOffset(1, 0)
+		end
 		fonts[key] = font
 	end
 	return fonts[key]

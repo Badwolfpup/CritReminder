@@ -182,6 +182,10 @@ function Settings:Build(parent)
 	end)
 	testVoice:SetPoint("LEFT", sayName.label, "RIGHT", 14, 0)
 
+	local ttsNote = W.Label(panel, "Text-to-speech can be quiet next to the game and other addons: 100 is as loud as it goes. A BigWigs voice is louder.", "GameFontDisableSmall")
+	ttsNote:SetPoint("TOPLEFT", sayName, "BOTTOMLEFT", 0, -8)
+	ttsNote:SetWidth(330)
+
 	-- Right column: font, colors, sounds, position
 	local col2 = W.Label(panel, "Font & color", "GameFontNormalLarge")
 	col2:SetPoint("TOPLEFT", 420, -6)

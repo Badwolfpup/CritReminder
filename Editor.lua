@@ -32,7 +32,7 @@ local RULER_H = 16
 local LIST_ROW_H = 22
 local TEXT_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 
-local frame, timelinesPanel, settingsPanel, emptyHint
+local frame, timelinesPanel, settingsPanel, aboutPanel, emptyHint
 ---@type Frame
 local rightPanel
 -- The track's view: its width follows the window; zooming in makes the content
@@ -1972,11 +1972,44 @@ local function BuildTimelinesPanel(parent)
 	frame.detail = detail -- for /dump debugging and the UI smoke test
 end
 
+--- Who made the addon and its voice clips, so everyone can choose what they use.
+local function BuildAboutPanel(parent)
+	local panel = CreateFrame("Frame", nil, parent)
+	local version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata("CritReminder", "Version")
+	local sections = {
+		{ "Crit Reminder" .. (version and (" " .. version) or ""),
+			"Timeline reminders for every class, and raid notes the raid leader builds and sends to the group." },
+		{ "Written by an AI",
+			"The code of this addon was written by Claude, an AI model made by Anthropic, directed and tested by the addon's author." },
+		{ "AI voices",
+			"The recorded voice clips that come with this addon were generated with xAI's text-to-speech service. They are AI voices, not recordings of people.\n\nUsing them is your choice: under \"Appearance & sound\" you can pick a BigWigs voice or the game's own text-to-speech instead, or turn the voice off." },
+		{ "Game data",
+			"Spell, talent and boss lists are generated from the game client's own data. Nothing is copied from other addons; BigWigs and DBM are only listened to for phase changes when you have them installed." },
+	}
+	local previous
+	for _, section in ipairs(sections) do
+		local title = W.Label(panel, section[1], "GameFontNormalLarge")
+		if previous then
+			title:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -22)
+		else
+			title:SetPoint("TOPLEFT", 14, -10)
+		end
+		local body = W.Label(panel, section[2])
+		body:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
+		body:SetWidth(640)
+		body:SetSpacing(3)
+		previous = body
+	end
+	return panel
+end
+
 local function ShowTab(name)
 	timelinesPanel:SetShown(name == "timelines")
 	settingsPanel:SetShown(name == "settings")
+	aboutPanel:SetShown(name == "about")
 	frame.tabTimelines.line:SetShown(name == "timelines")
 	frame.tabSettings.line:SetShown(name == "settings")
+	frame.tabAbout.line:SetShown(name == "about")
 	if name == "settings" then ns.Settings:Refresh() end
 end
 
@@ -2081,6 +2114,8 @@ local function Build()
 	frame.tabTimelines:SetPoint("LEFT", frame.titleBar, "LEFT", 130, 0)
 	frame.tabSettings = Tab("Appearance & sound", 140, "settings")
 	frame.tabSettings:SetPoint("LEFT", frame.tabTimelines, "RIGHT", 4, 0)
+	frame.tabAbout = Tab("About", 70, "about")
+	frame.tabAbout:SetPoint("LEFT", frame.tabSettings, "RIGHT", 4, 0)
 
 	local showControl = W.Button(frame, "", 140, 22, function()
 		ns.Control:SetShown(not ns.Control:IsShown())
@@ -2118,6 +2153,9 @@ local function Build()
 	settingsPanel = ns.Settings:Build(frame)
 	settingsPanel:SetPoint("TOPLEFT", 10, -40)
 	settingsPanel:SetPoint("BOTTOMRIGHT", -10, 10)
+	aboutPanel = BuildAboutPanel(frame)
+	aboutPanel:SetPoint("TOPLEFT", 10, -40)
+	aboutPanel:SetPoint("BOTTOMRIGHT", -10, 10)
 
 	ShowTab("timelines")
 end

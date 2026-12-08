@@ -1,64 +1,148 @@
--- VoiceTest (temporary): /cr voicetest. Plays the recorded test clips ("Five, four,
--- three, two, one, Arcane Surge") of every voice at each loudness level, to choose a
--- voice and a level by ear. The clips come from tools/gen_voice.py. Remove this file,
--- VoiceTestData.lua and Media/voicetest/ once a voice is chosen.
+-- VoiceTest (temporary): /cr voicetest. Plays recorded test fragments of the voices on
+-- the short list, put together as the addon would say them: a countdown, the name of a
+-- spell alone or after "Use" / "Cast" / "Don't use", and the early warning "name in
+-- ten". Every fragment is a file of its own (tools/gen_voice.py), played one after the
+-- other. Remove this file, VoiceTestData.lua and Media/voicetest/ once a voice is chosen.
 local _, ns = ...
 
 local VoiceTest = {}
 ns.VoiceTest = VoiceTest
 
 local FOLDER = "Interface\\AddOns\\CritReminder\\Media\\voicetest\\"
-local COLUMNS = 2
-local ROW_H = 24
-local win, last, handle
+local GAP = 0.04 -- seconds between two fragments of one phrase
+local NAME_W, BUTTON_W, ROW_H = 96, 96, 26
+
+-- What each button plays: fragments in order ("name" = the chosen spell).
+local PHRASES = {
+	{ label = "Countdown", countdown = true, tip = "Five to one, each number on its second, then the name." },
+	{ label = "Name", parts = { "name" } },
+	{ label = "Use ...", parts = { "use", "name" } },
+	{ label = "Cast ...", parts = { "cast", "name" } },
+	{ label = "Don't use ...", parts = { "dontuse", "name" } },
+	{ label = "... in ten", parts = { "name", "in10" }, tip = "The early warning." },
+}
+
+local win, last
+local levelIndex, spellIndex = 2, 1
+local levelButtons, spellButtons = {}, {}
+local token = 0 -- a newer phrase or Stop cancels what is still to come
+local handles = {}
 
 local function Stop()
-	if handle then StopSound(handle) end
-	handle = nil
+	token = token + 1
+	for _, handle in ipairs(handles) do StopSound(handle) end
+	handles = {}
 end
 
-local function Play(voice, level)
+local function PlayClip(voice, clip)
+	local level = ns.VoiceTestData.levels[levelIndex]
+	local ok, handle = PlaySoundFile(FOLDER .. voice.id .. "_" .. clip .. "_" .. level.key .. ".ogg", "Master")
+	if ok and handle then table.insert(handles, handle) end
+	return ok
+end
+
+--- Play fragments at set times: `list` holds { clip, seconds from now }.
+local function PlayAt(voice, list)
 	Stop()
-	local ok, soundHandle = PlaySoundFile(FOLDER .. voice.id .. "_" .. level.key .. ".ogg", "Master")
-	handle = ok and soundHandle or nil
-	if ok then
-		last:SetText("Playing: " .. voice.name .. " - " .. level.name)
-	else
-		last:SetText("Could not play " .. voice.name .. " - " .. level.name .. " (restart the game after new files)")
+	local mine = token
+	for _, item in ipairs(list) do
+		local clip, at = item[1], item[2]
+		if at <= 0 then
+			if not PlayClip(voice, clip) then
+				last:SetText("Could not play the clips (restart the game after new files)")
+				return
+			end
+		else
+			C_Timer.After(at, function()
+				if token == mine then PlayClip(voice, clip) end
+			end)
+		end
 	end
+end
+
+local function Play(voice, phrase)
+	local data = ns.VoiceTestData
+	local spell = data.spells[spellIndex]
+	local list = {}
+	if phrase.countdown then
+		for i = 5, 1, -1 do table.insert(list, { "n" .. i, 5 - i }) end
+		table.insert(list, { spell.key, 5 })
+	else
+		local at = 0
+		for _, part in ipairs(phrase.parts) do
+			local clip = part == "name" and spell.key or part
+			table.insert(list, { clip, at })
+			at = at + (voice.length[clip] or 0.6) + GAP
+		end
+	end
+	last:SetText("Playing: " .. voice.name .. " - " .. phrase.label .. " - " .. data.levels[levelIndex].name)
+	PlayAt(voice, list)
+end
+
+local function RefreshChoices()
+	for i, button in ipairs(levelButtons) do button:SetSelected(i == levelIndex) end
+	for i, button in ipairs(spellButtons) do button:SetSelected(i == spellIndex) end
 end
 
 local function Build()
 	local W = ns.W
 	local data = ns.VoiceTestData
-	local rows = math.max(1, math.ceil(#data.voices / COLUMNS))
-	win = W.Window("CritReminderVoiceTest", "Voice test", 40 + COLUMNS * 320, 150 + rows * ROW_H)
+	local width = 36 + NAME_W + #PHRASES * (BUTTON_W + 4)
+	win = W.Window("CritReminderVoiceTest", "Voice test", width, 214 + math.max(1, #data.voices) * ROW_H)
 	win:SetFrameStrata("DIALOG")
 
-	local intro = W.Label(win, "Each button plays \"Five, four, three, two, one, Arcane Surge\". Sounds play on the Master channel, so set Master volume as you raid.", "GameFontDisableSmall")
+	local intro = W.Label(win, "Every word is a recording of its own, put together when played. Sounds play on the Master channel, so set Master volume as you raid.", "GameFontDisableSmall")
 	intro:SetPoint("TOPLEFT", 18, -40)
-	intro:SetWidth(COLUMNS * 320)
+	intro:SetWidth(width - 36)
+
+	local levelLabel = W.Label(win, "Loudness:")
+	levelLabel:SetPoint("TOPLEFT", 18, -76)
+	for i, level in ipairs(data.levels) do
+		local button = W.Button(win, level.name, 80, 22, function()
+			levelIndex = i
+			RefreshChoices()
+		end)
+		button:SetPoint("LEFT", levelLabel, "LEFT", NAME_W + (i - 1) * 84, 0)
+		levelButtons[i] = button
+	end
+	local spellLabel = W.Label(win, "Spell name:")
+	spellLabel:SetPoint("TOPLEFT", levelLabel, "BOTTOMLEFT", 0, -14)
+	for i, spell in ipairs(data.spells) do
+		local button = W.Button(win, spell.name, 130, 22, function()
+			spellIndex = i
+			RefreshChoices()
+		end)
+		button:SetPoint("LEFT", spellLabel, "LEFT", NAME_W + (i - 1) * 134, 0)
+		spellButtons[i] = button
+	end
+	if levelIndex > #data.levels then levelIndex = math.max(1, #data.levels) end
 
 	if #data.voices == 0 then
 		local none = W.Label(win, "No clips yet: run tools/gen_voice.py and restart the game.")
-		none:SetPoint("TOPLEFT", 18, -76)
+		none:SetPoint("TOPLEFT", 18, -150)
 	end
 	for index, voice in ipairs(data.voices) do
-		local column = (index - 1) % COLUMNS
-		local row = math.floor((index - 1) / COLUMNS)
 		local name = W.Label(win, voice.name .. (voice.gender == "female" and " (f)" or voice.gender == "male" and " (m)" or ""))
-		name:SetPoint("TOPLEFT", 18 + column * 320, -80 - row * ROW_H)
-		name:SetWidth(84)
+		name:SetPoint("TOPLEFT", 18, -146 - (index - 1) * ROW_H)
+		name:SetWidth(NAME_W - 6)
 		name:SetWordWrap(false)
-		for i, level in ipairs(data.levels) do
-			local button = W.Button(win, level.name, 64, 20, function() Play(voice, level) end)
-			button:SetPoint("LEFT", name, "LEFT", 88 + (i - 1) * 68, 0)
+		for i, phrase in ipairs(PHRASES) do
+			local button = W.Button(win, phrase.label, BUTTON_W, 22, function() Play(voice, phrase) end)
+			button:SetPoint("LEFT", name, "LEFT", NAME_W + (i - 1) * (BUTTON_W + 4), 0)
+			if phrase.tip then
+				button:HookScript("OnEnter", function(self)
+					GameTooltip:SetOwner(self, "ANCHOR_TOP")
+					GameTooltip:AddLine(phrase.tip, 1, 1, 1, true)
+					GameTooltip:Show()
+				end)
+				button:HookScript("OnLeave", GameTooltip_Hide)
+			end
 		end
 	end
 
 	last = W.Label(win, "", "GameFontNormal")
 	last:SetPoint("BOTTOMLEFT", 18, 52)
-	last:SetWidth(COLUMNS * 320)
+	last:SetWidth(width - 36)
 
 	W.Footer(win)
 	local close = W.Button(win, "Close", 90, 24, function() win:Hide() end)
@@ -68,13 +152,17 @@ local function Build()
 	-- For comparison: the numbers as the addon says them today (BigWigs voice or text-to-speech).
 	local current = W.Button(win, "Compare: current countdown", 200, 24, function()
 		Stop()
+		local mine = token
 		last:SetText("Playing: the countdown as set under Appearance & sound")
 		for i = 5, 1, -1 do
-			C_Timer.After(5 - i, function() ns.Voice.SayNumber(i) end)
+			C_Timer.After(5 - i, function()
+				if token == mine then ns.Voice.SayNumber(i) end
+			end)
 		end
 	end)
 	current:SetPoint("BOTTOMLEFT", 16, 14)
 	win:SetScript("OnHide", Stop)
+	RefreshChoices()
 end
 
 function VoiceTest:Toggle()
