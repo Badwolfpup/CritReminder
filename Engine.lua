@@ -63,7 +63,7 @@ local function TickRun(run, fightTime, quiet)
 			local expires = run.start + base + entry.time
 			-- Speech is sent a moment early (Voice.Lead), so it is heard on time. What is
 			-- shown on screen and the sound effects stay exactly on time.
-			local lead = ns.Voice.Lead()
+			local lead = ns.Voice.Lead(entry)
 			local early = ns.EarlySeconds(entry)
 			run.said = run.said or { name = {}, early = {} }
 			-- A defensive shows the first spell of its list that is ready; the choice

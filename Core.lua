@@ -46,14 +46,17 @@ local DEFAULTS = {
 		atWarn = "NONE",
 	},
 	voice = {
-		mode = "bigwigs", -- "bigwigs" | "tts" | "off"; bigwigs falls back to tts
+		mode = "recorded", -- numbers: "recorded" | "bigwigs" | "tts" | "off"
+		names = "recorded", -- names and heads-ups: "recorded" | "tts" | "off"
+		recVoice = "ara", -- recorded voice (VoiceData.voices)
+		recLevel = "loud", -- loudness of the recorded voice (VoiceData.levels)
+		phrase = "auto", -- before a name: "auto" (Cast for spells, Use for items) | "cast" | "use" | "name"
 		bigwigsVoice = "English: Amy",
 		ttsVoice = nil, -- voiceID; nil = first available
 		ttsRate = 0, -- -10..10
 		ttsVolume = 100, -- 0..100; 100 is as loud as text-to-speech gets
 		ttsLead = 0.4, -- seconds: speech is sent this early, since synthesis takes a moment to start
 		from = 5,
-		sayName = true,
 	},
 	control = {
 		shown = true,
@@ -150,6 +153,14 @@ ns:On("ADDON_LOADED", function(name)
 	MergeDefaults(CritReminderDB, DEFAULTS)
 	ns.db = CritReminderDB
 	ns.W.ApplySkin(ns.db.skin) -- before any window is built
+	-- Settings from before the recorded voices: "read the name aloud" was a checkbox, and
+	-- the recorded voice becomes the source (it can be changed on the Audio tab).
+	local voice = ns.db.voice
+	if voice.sayName ~= nil then
+		voice.names = voice.sayName and "recorded" or "off"
+		if voice.mode ~= "off" then voice.mode = "recorded" end
+		voice.sayName = nil
+	end
 	if ns.db.display.nowText == "NU!" then ns.db.display.nowText = "NOW!" end
 	-- ONE-TIME MIGRATION (remove once the user's saved data is converted): the single
 	-- roster becomes the named roster "My roster", and existing notes get their own
@@ -668,8 +679,6 @@ SlashCmdList.CRITREMINDER = function(input)
 		ns.Tracker.ToggleLog()
 	elseif cmd == "cdtest" then
 		ns.Diagnostics:ToggleCooldownTest()
-	elseif cmd == "voicetest" then
-		ns.VoiceTest:Toggle()
 	elseif cmd == "seqtest" then
 		ns.Diagnostics:ToggleSeqTest(arg ~= "" and arg or nil)
 	else

@@ -32,7 +32,7 @@ local RULER_H = 16
 local LIST_ROW_H = 22
 local TEXT_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 
-local frame, timelinesPanel, settingsPanel, aboutPanel, emptyHint
+local frame, timelinesPanel, settingsPanel, audioPanel, aboutPanel, emptyHint
 ---@type Frame
 local rightPanel
 -- The track's view: its width follows the window; zooming in makes the content
@@ -1003,6 +1003,14 @@ local function RefreshDetail()
 
 	Row(detail.soundRow, true, 22, 14)
 	detail.sound:Refresh()
+	-- Own spells and items can have a voice and a phrase of their own.
+	local ownVoice = not isNote and (entry.kind == "spell" or entry.kind == "item")
+	Row(detail.voiceRow, ownVoice, 22, 8)
+	Row(detail.phraseRow, ownVoice, 22, 6)
+	if ownVoice then
+		detail.voice:Refresh()
+		detail.phrase:Refresh()
+	end
 
 	local hasText = entry.kind ~= "cd" and not isDef
 	Row(detail.textRow, hasText, 44, 12)
@@ -1239,6 +1247,61 @@ local function BuildDetail(parent)
 		end
 	end)
 	detail.sound:SetPoint("LEFT", soundLabel, "RIGHT", 10, 0)
+
+	detail.voiceRow = RowFrame(22)
+	local voiceLabel = W.Label(detail.voiceRow, "Voice:")
+	voiceLabel:SetPoint("LEFT")
+	local function VoiceText(key)
+		if key == "tts" then return "Text-to-speech" end
+		return ns.Voice.GetRecordedVoiceName(key)
+	end
+	detail.voice = W.MenuButton(detail.voiceRow, 170, function()
+		local entry = selectedEntry
+		if not entry then return "" end
+		return entry.voice and VoiceText(entry.voice) or "Default"
+	end, function(_, root)
+		local function isSel(key) return selectedEntry.voice == key end
+		local function set(key)
+			selectedEntry.voice = key
+			detail.voice:Refresh()
+			ns.Voice.OnFire(selectedEntry) -- hear it
+		end
+		root:CreateRadio("Default (set on the Audio tab)", function() return selectedEntry.voice == nil end, function()
+			selectedEntry.voice = nil
+			detail.voice:Refresh()
+		end)
+		for _, voice in ipairs(ns.Voice.GetRecordedVoices()) do
+			root:CreateRadio(voice.name .. " (" .. voice.gender .. ")", isSel, set, voice.id)
+		end
+		root:CreateRadio("Text-to-speech", isSel, set, "tts")
+	end)
+	detail.voice:SetPoint("LEFT", 84, 0)
+
+	detail.phraseRow = RowFrame(22)
+	local phraseLabel = W.Label(detail.phraseRow, "Says:")
+	phraseLabel:SetPoint("LEFT")
+	detail.phrase = W.MenuButton(detail.phraseRow, 170, function()
+		local entry = selectedEntry
+		if not entry then return "" end
+		local _, name = ns.GetEntryDisplay(entry)
+		local prefix = ns.Voice.PrefixFor(entry)
+		return (prefix == "cast" and "Cast " or prefix == "use" and "Use " or "") .. name
+	end, function(_, root)
+		local function isSel(key) return selectedEntry.phrase == key end
+		local function set(key)
+			selectedEntry.phrase = key
+			detail.phrase:Refresh()
+			ns.Voice.OnFire(selectedEntry) -- hear it
+		end
+		root:CreateRadio("Default (set on the Audio tab)", function() return selectedEntry.phrase == nil end, function()
+			selectedEntry.phrase = nil
+			detail.phrase:Refresh()
+		end)
+		for _, phrase in ipairs(ns.Voice.PHRASES) do
+			if phrase.key ~= "auto" then root:CreateRadio(phrase.name, isSel, set, phrase.key) end
+		end
+	end)
+	detail.phrase:SetPoint("LEFT", 84, 0)
 
 	detail.textRow = RowFrame(44)
 	detail.textLabel = W.Label(detail.textRow, "")
@@ -1982,7 +2045,7 @@ local function BuildAboutPanel(parent)
 		{ "Written by an AI",
 			"The code of this addon was written by Claude, an AI model made by Anthropic, directed and tested by the addon's author." },
 		{ "AI voices",
-			"The recorded voice clips that come with this addon were generated with xAI's text-to-speech service. They are AI voices, not recordings of people.\n\nUsing them is your choice: under \"Appearance & sound\" you can pick a BigWigs voice or the game's own text-to-speech instead, or turn the voice off." },
+			"The recorded voice clips that come with this addon were generated with xAI's text-to-speech service. They are AI voices, not recordings of people.\n\nUsing them is your choice: on the \"Audio\" tab you can pick a BigWigs voice for the countdown or the game's own text-to-speech instead, or turn the voice off." },
 		{ "Game data",
 			"Spell, talent and boss lists are generated from the game client's own data. Nothing is copied from other addons; BigWigs and DBM are only listened to for phase changes when you have them installed." },
 	}
@@ -2006,10 +2069,13 @@ end
 local function ShowTab(name)
 	timelinesPanel:SetShown(name == "timelines")
 	settingsPanel:SetShown(name == "settings")
+	audioPanel:SetShown(name == "audio")
 	aboutPanel:SetShown(name == "about")
 	frame.tabTimelines.line:SetShown(name == "timelines")
 	frame.tabSettings.line:SetShown(name == "settings")
+	frame.tabAudio.line:SetShown(name == "audio")
 	frame.tabAbout.line:SetShown(name == "about")
+	if name == "audio" then ns.Audio:Refresh() end
 	if name == "settings" then ns.Settings:Refresh() end
 end
 
@@ -2112,10 +2178,12 @@ local function Build()
 	end
 	frame.tabTimelines = Tab("Timelines", 90, "timelines")
 	frame.tabTimelines:SetPoint("LEFT", frame.titleBar, "LEFT", 130, 0)
-	frame.tabSettings = Tab("Appearance & sound", 140, "settings")
+	frame.tabSettings = Tab("Appearance", 100, "settings")
 	frame.tabSettings:SetPoint("LEFT", frame.tabTimelines, "RIGHT", 4, 0)
+	frame.tabAudio = Tab("Audio", 70, "audio")
+	frame.tabAudio:SetPoint("LEFT", frame.tabSettings, "RIGHT", 4, 0)
 	frame.tabAbout = Tab("About", 70, "about")
-	frame.tabAbout:SetPoint("LEFT", frame.tabSettings, "RIGHT", 4, 0)
+	frame.tabAbout:SetPoint("LEFT", frame.tabAudio, "RIGHT", 4, 0)
 
 	local showControl = W.Button(frame, "", 140, 22, function()
 		ns.Control:SetShown(not ns.Control:IsShown())
@@ -2153,6 +2221,9 @@ local function Build()
 	settingsPanel = ns.Settings:Build(frame)
 	settingsPanel:SetPoint("TOPLEFT", 10, -40)
 	settingsPanel:SetPoint("BOTTOMRIGHT", -10, 10)
+	audioPanel = ns.Audio:Build(frame)
+	audioPanel:SetPoint("TOPLEFT", 10, -40)
+	audioPanel:SetPoint("BOTTOMRIGHT", -10, 10)
 	aboutPanel = BuildAboutPanel(frame)
 	aboutPanel:SetPoint("TOPLEFT", 10, -40)
 	aboutPanel:SetPoint("BOTTOMRIGHT", -10, 10)

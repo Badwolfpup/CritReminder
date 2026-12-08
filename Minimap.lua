@@ -1,5 +1,5 @@
 -- Minimap button: left-click opens the editor, right-click shows or hides the control
--- frame. Can be switched off under "Appearance & sound".
+-- frame. Can be switched off under "Appearance".
 --
 -- When another addon has loaded LibDataBroker and LibDBIcon (most do), the button is
 -- registered through them, so button collectors (ElvUI, Ellesmere UI and the like) pick

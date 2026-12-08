@@ -1,4 +1,5 @@
--- Settings: appearance and sound options, shown as a tab in the editor.
+-- Settings: how the reminders look, shown as the "Appearance" tab of the editor. Voice
+-- and sound are on the "Audio" tab (Audio.lua).
 local _, ns = ...
 
 StaticPopupDialogs["CRITREMINDER_RELOAD_SKIN"] = {
@@ -85,108 +86,7 @@ function Settings:Build(parent)
 	showIcon:SetPoint("LEFT", flash, "LEFT", 170, 0)
 	table.insert(controls, showIcon)
 
-	-- Voice countdown
-	local v = ns.db.voice
-	local voiceHeader = W.Label(panel, "Voice countdown", "GameFontNormalLarge")
-	voiceHeader:SetPoint("TOPLEFT", flash, "BOTTOMLEFT", 4, -18)
-
-	local MODES = {
-		{ key = "bigwigs", name = "BigWigs voice" },
-		{ key = "tts", name = "WoW text-to-speech" },
-		{ key = "off", name = "Off" },
-	}
-	local modeLabel = W.Label(panel, "Source:")
-	modeLabel:SetPoint("TOPLEFT", voiceHeader, "BOTTOMLEFT", 0, -14)
-	local mode = W.MenuButton(panel, 190, function()
-		for _, m in ipairs(MODES) do
-			if m.key == v.mode then
-				if m.key == "bigwigs" and not ns.Voice.HasBigWigs() then
-					return m.name .. " (saknas)"
-				end
-				return m.name
-			end
-		end
-		return v.mode
-	end, function(_, root)
-		for _, m in ipairs(MODES) do
-			local label = m.name
-			if m.key == "bigwigs" and not ns.Voice.HasBigWigs() then
-				label = label .. " (BigWigs missing, using TTS)"
-			end
-			root:CreateRadio(label, function(key) return v.mode == key end, function(key)
-				v.mode = key
-				Settings:Refresh()
-			end, m.key)
-		end
-	end)
-	mode:SetPoint("LEFT", modeLabel, "LEFT", 90, 0)
-	table.insert(controls, mode)
-
-	local voiceLabel = W.Label(panel, "Voice:")
-	voiceLabel:SetPoint("TOPLEFT", modeLabel, "BOTTOMLEFT", 0, -16)
-	local voiceButton = W.MenuButton(panel, 190, function()
-		if v.mode == "bigwigs" and ns.Voice.HasBigWigs() then
-			return ns.Voice.GetBigWigsVoiceName(v.bigwigsVoice)
-		end
-		return ns.Voice.GetTtsVoiceName()
-	end, function(_, root)
-		if v.mode == "bigwigs" and ns.Voice.HasBigWigs() then
-			for _, bw in ipairs(ns.Voice.GetBigWigsVoices()) do
-				root:CreateRadio(bw.name, function(id) return v.bigwigsVoice == id end, function(id)
-					v.bigwigsVoice = id
-					Settings:Refresh()
-				end, bw.id)
-			end
-		else
-			for _, tts in ipairs(ns.Voice.GetTtsVoices()) do
-				root:CreateRadio(tts.name, function(id) return v.ttsVoice == id end, function(id)
-					v.ttsVoice = id
-					Settings:Refresh()
-				end, tts.voiceID)
-			end
-		end
-	end)
-	voiceButton:SetPoint("LEFT", voiceLabel, "LEFT", 90, 0)
-	table.insert(controls, voiceButton)
-
-	local from = W.Stepper(panel, "Count from (s)", 1, 10, 1,
-		function() return v.from end, function(n) v.from = n end)
-	from:SetPoint("TOPLEFT", voiceLabel, "BOTTOMLEFT", 0, -10)
-	table.insert(controls, from)
-
-	local rate = W.Stepper(panel, "Speech rate (TTS)", -10, 10, 1,
-		function() return v.ttsRate end, function(n) v.ttsRate = n end)
-	rate:SetPoint("TOPLEFT", from, "BOTTOMLEFT", 0, -4)
-	table.insert(controls, rate)
-
-	-- 100 is the loudest text-to-speech goes; this can only turn the voice down.
-	local volume = W.Stepper(panel, "Speech volume (TTS)", 0, 100, 5,
-		function() return v.ttsVolume end, function(n) v.ttsVolume = n end)
-	volume:SetPoint("TOPLEFT", rate, "BOTTOMLEFT", 0, -4)
-	table.insert(controls, volume)
-
-	-- Text-to-speech takes a moment to start: send it this much early so it is heard on time.
-	local lead = W.Stepper(panel, "Speech lead (TTS)", 0, 1, 0.1,
-		function() return v.ttsLead end, function(n) v.ttsLead = n end,
-		function(n) return string.format("%.1f s", n) end)
-	lead:SetPoint("TOPLEFT", volume, "BOTTOMLEFT", 0, -4)
-	table.insert(controls, lead)
-
-	local sayName = W.Checkbox(panel, "Read the name aloud at zero (TTS)", function() return v.sayName end,
-		function(value) v.sayName = value end)
-	sayName:SetPoint("TOPLEFT", lead, "BOTTOMLEFT", -4, -6)
-	table.insert(controls, sayName)
-
-	local testVoice = W.Button(panel, "Test voice", 100, 22, function()
-		ns.Voice.Test()
-	end)
-	testVoice:SetPoint("LEFT", sayName.label, "RIGHT", 14, 0)
-
-	local ttsNote = W.Label(panel, "Text-to-speech can be quiet next to the game and other addons: 100 is as loud as it goes. A BigWigs voice is louder.", "GameFontDisableSmall")
-	ttsNote:SetPoint("TOPLEFT", sayName, "BOTTOMLEFT", 0, -8)
-	ttsNote:SetWidth(330)
-
-	-- Right column: font, colors, sounds, position
+	-- Right column: font, colors, queue, position
 	local col2 = W.Label(panel, "Font & color", "GameFontNormalLarge")
 	col2:SetPoint("TOPLEFT", 420, -6)
 
@@ -243,33 +143,8 @@ function Settings:Build(parent)
 	local queueSize = Stepper(panel, "Queue icon size", "queueIconSize", 16, 64, 2)
 	queueSize:SetPoint("TOPLEFT", queueCount, "BOTTOMLEFT", 0, -4)
 
-	local soundHeader = W.Label(panel, "Sound", "GameFontNormalLarge")
-	soundHeader:SetPoint("TOPLEFT", queueSize, "BOTTOMLEFT", 0, -18)
-
-	local function SoundMenu(labelText, key)
-		local label = W.Label(panel, labelText)
-		local button = W.MenuButton(panel, 190, function()
-			return ns.GetSoundName(ns.db.sound[key])
-		end, function(_, root)
-			for _, sound in ipairs(ns.GetSounds()) do
-				root:CreateRadio(sound.name, function(k) return ns.db.sound[key] == k end, function(k)
-					ns.db.sound[key] = k
-					ns.PlaySoundKey(k)
-					Settings:Refresh()
-				end, sound.key)
-			end
-		end)
-		button:SetPoint("LEFT", label, "LEFT", 130, 0)
-		table.insert(controls, button)
-		return label
-	end
-	local zero = SoundMenu("At zero:", "atZero")
-	zero:SetPoint("TOPLEFT", soundHeader, "BOTTOMLEFT", 0, -14)
-	local warn = SoundMenu("When the text shows:", "atWarn")
-	warn:SetPoint("TOPLEFT", zero, "BOTTOMLEFT", 0, -16)
-
 	local posHeader = W.Label(panel, "Position", "GameFontNormalLarge")
-	posHeader:SetPoint("TOPLEFT", warn, "BOTTOMLEFT", 0, -22)
+	posHeader:SetPoint("TOPLEFT", queueSize, "BOTTOMLEFT", 0, -22)
 
 	local lock = W.Button(panel, "", 150, 22, function(self)
 		ns.Display:SetLocked(not ns.db.display.locked)

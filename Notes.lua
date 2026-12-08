@@ -164,6 +164,7 @@ function Notes.BuildView(note, myName, myRole)
 			elseif e.kind == "event" and e.event == "hold" then
 				-- Text only, no countdown: appears HOLD_LEAD s early and stays HOLD_SHOW s.
 				v.kind, v.text, v.color = "text", (e.text and e.text ~= "") and e.text or Notes.GetEvent("hold").label, HOLD_COLOR
+				if not e.text or e.text == "" then v.word = "ev_hold" end -- the recorded voice has it
 				v.time = math.max(0, e.time - Notes.HOLD_LEAD)
 				v.warn, v.early, v.sound = 0, nil, e.sound or "NONE" -- text only: silent unless chosen
 				v.noNumber, v.showFor = true, Notes.HOLD_SHOW
@@ -175,6 +176,7 @@ function Notes.BuildView(note, myName, myRole)
 					local event = Notes.GetEvent(e.event)
 					v.kind, v.text = "text", (e.text and e.text ~= "") and e.text or (event and event.label or "?")
 					v.color = { 1, 1, 1 }
+					if event and (not e.text or e.text == "") then v.word = "ev_" .. event.key end
 				end
 				CopyWarnings(e, v)
 			elseif e.kind == "text" then

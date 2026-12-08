@@ -196,6 +196,8 @@ function IE.Export(timeline)
 		if e.kind == "spell" and e.role then line = line .. " @role=" .. e.role end
 		if e.role == "def" and e.alts and #e.alts > 0 then line = line .. " @alts=" .. table.concat(e.alts, ",") end
 		if e.auto and e.holdText and e.holdText ~= "" then line = line .. " @hold=" .. e.holdText end
+		if not isNote and e.voice then line = line .. " @voice=" .. e.voice end
+		if not isNote and e.phrase then line = line .. " @phrase=" .. e.phrase end
 		if e.phase and e.phase > 1 then line = line .. " @ph=" .. e.phase end
 		if isNote then line = line .. " @id=" .. e.id end
 		table.insert(lines, line)
@@ -243,6 +245,11 @@ local function ParseEntry(line)
 		if options.hold and options.hold ~= "" then entry.holdText = options.hold end
 	end
 	if kind == "spell" and (options.role == "def" or options.role == "util") then entry.role = options.role end
+	-- Own voice and phrase of an entry (own timelines).
+	if options.voice and options.voice:match("^%l+$") then entry.voice = options.voice end
+	if options.phrase == "cast" or options.phrase == "use" or options.phrase == "name" or options.phrase == "auto" then
+		entry.phrase = options.phrase
+	end
 	if kind == "spell" or kind == "item" then
 		local id = tonumber(value)
 		local trinket = kind == "item" and tonumber(value:lower():match("^trinket([12])$"))

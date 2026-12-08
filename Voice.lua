@@ -1,13 +1,16 @@
 -- Voice: spoken countdown ("5, 4, 3, 2, 1") before each reminder, an optional early
--- heads-up ("Combustion in 10"), and optionally the reminder's name at zero.
+-- heads-up ("Combustion in 10"), and the reminder's name at zero ("Cast Combustion").
 --
--- Sources:
---   bigwigs - BigWigs' own countdown voices through its public API (BigWigsAPI).
---             Nothing is copied; the sounds are played from BigWigs' install.
---   tts     - WoW's built-in text-to-speech (C_VoiceChat.SpeakText, Windows voices).
---   off     - no countdown.
--- Name at zero and the heads-up always use text-to-speech, since BigWigs voices
--- only say numbers.
+-- Sources, chosen apart for the numbers (db.voice.mode) and for names (db.voice.names):
+--   recorded - the addon's own voice clips (Media/voice, tools/gen_voice_pack.py). Every
+--              word is a file of its own; a phrase is its words played one after another.
+--   bigwigs  - numbers only: BigWigs' countdown voices through its public API
+--              (BigWigsAPI). Nothing is copied; the sounds play from BigWigs' install.
+--   tts      - WoW's built-in text-to-speech (C_VoiceChat.SpeakText, Windows voices).
+--              Also says what has no recording: own texts, player names, other spells.
+--   off
+-- An entry of an own timeline can have a voice (entry.voice: a recorded voice or "tts")
+-- and a phrase (entry.phrase) of its own.
 local _, ns = ...
 
 local Voice = {}
@@ -86,12 +89,6 @@ function Voice.GetTtsVoiceName()
 	return "No voice found"
 end
 
---- Seconds to send speech ahead of time, so the voice is heard on time rather than
---- after text-to-speech has warmed up.
-function Voice.Lead()
-	return ns.Clamp(ns.db.voice.ttsLead or 0, 0, 1)
-end
-
 function Voice.Speak(text)
 	local id = TtsVoiceID()
 	if not id or not text or text == "" then return end
@@ -99,17 +96,153 @@ function Voice.Speak(text)
 	C_VoiceChat.SpeakText(id, text, v.ttsRate, v.ttsVolume, true)
 end
 
---- Say one countdown number with the configured source.
-function Voice.SayNumber(n)
+--------------------------------------------------------------------------------
+-- Recorded voices
+--
+
+local FOLDER = "Interface\\AddOns\\CritReminder\\Media\\voice\\"
+local WORD_GAP = 0.04 -- seconds between two words of a phrase
+local HEALTHSTONES = { [5512] = true, [224464] = true }
+
+--- What is said before a name. "auto": "Cast" for spells, "Use" for items.
+Voice.PHRASES = {
+	{ key = "auto", name = "Automatic: Cast for spells, Use for items" },
+	{ key = "cast", name = "Cast ..." },
+	{ key = "use", name = "Use ..." },
+	{ key = "name", name = "Only the name" },
+}
+local PREFIX_TEXT = { cast = "Cast", use = "Use" }
+
+function Voice.GetRecordedVoices()
+	return ns.VoiceData and ns.VoiceData.voices or {}
+end
+
+function Voice.GetLevels()
+	return ns.VoiceData and ns.VoiceData.levels or {}
+end
+
+function Voice.IsRecordedVoice(id)
+	for _, voice in ipairs(Voice.GetRecordedVoices()) do
+		if voice.id == id then return true end
+	end
+	return false
+end
+
+function Voice.GetRecordedVoiceName(id)
+	for _, voice in ipairs(Voice.GetRecordedVoices()) do
+		if voice.id == id then return voice.name end
+	end
+	return "?"
+end
+
+--- The recorded voice for `entry` (its own, else the default), or nil when there are none.
+function Voice.RecordedVoice(entry)
+	if entry and entry.voice and Voice.IsRecordedVoice(entry.voice) then return entry.voice end
+	local chosen = ns.db.voice.recVoice
+	if Voice.IsRecordedVoice(chosen) then return chosen end
+	local first = Voice.GetRecordedVoices()[1]
+	return first and first.id
+end
+
+local function Level()
+	local chosen = ns.db.voice.recLevel
+	for _, level in ipairs(Voice.GetLevels()) do
+		if level.key == chosen then return chosen end
+	end
+	return "loud"
+end
+
+local function PlayWord(voice, word)
+	return PlaySoundFile(FOLDER .. voice .. "\\" .. Level() .. "\\" .. word .. ".ogg", "Master") and true or false
+end
+
+--- Play words one after another. False when the first one cannot be played (no such
+--- file), so the caller can fall back to text-to-speech.
+function Voice.PlayWords(voice, words)
+	if not voice or not words[1] or not PlayWord(voice, words[1]) then return false end
+	local lengths = ns.VoiceData.length[voice] or {}
+	local at = 0
+	for i = 2, #words do
+		at = at + (lengths[words[i - 1]] or 0.6) + WORD_GAP
+		local word = words[i]
+		C_Timer.After(at, function() PlayWord(voice, word) end)
+	end
+	return true
+end
+
+--- The recorded word for what an entry is, or nil when there is none (own texts, own
+--- display texts, spells without a recording).
+function Voice.WordFor(entry)
+	local data = ns.VoiceData
+	if not data then return nil end
+	if entry.word then return entry.word end -- raid note events in the player's view
+	if entry.kind == "spell" then
+		if ns.IsDefensive(entry) then
+			local pick = ns.picked[entry]
+			if pick == false then return "nodef" end
+			local id = pick or entry.spellID
+			return id and data.spells[id] or (not id and "ev_defensive") or nil
+		end
+		-- An own display text replaces the name. The label of a raid note's cooldown is
+		-- "Spell on Name": the recorded voice says the spell.
+		if entry.label and entry.label ~= "" and not entry.fromNote then return nil end
+		return data.spells[entry.spellID]
+	elseif entry.kind == "item" and entry.itemID then
+		if entry.label and entry.label ~= "" then return nil end
+		local slot = ns.ItemSlot(entry.itemID)
+		if slot then return "trinket" .. (slot - 12) end
+		if HEALTHSTONES[entry.itemID] then return "healthstone" end
+		if select(4, C_Item.GetItemInfoInstant(entry.itemID)) == "INVTYPE_TRINKET" then return "trinket" end
+		return "potion"
+	end
+	return nil
+end
+
+--- "cast", "use" or nil: the word before the name of `entry` at its time.
+function Voice.PrefixFor(entry)
+	if entry.kind ~= "spell" and entry.kind ~= "item" then return nil end
+	if ns.IsDefensive(entry) and (ns.picked[entry] == false or not (ns.picked[entry] or entry.spellID)) then
+		return nil -- "No defensive ready" / "Defensive"
+	end
+	local phrase = entry.phrase or ns.db.voice.phrase or "auto"
+	if phrase == "name" then return nil end
+	if phrase == "auto" then return entry.kind == "item" and "use" or "cast" end
+	return PREFIX_TEXT[phrase] and phrase or nil
+end
+
+--- Where the name of `entry` comes from: "recorded", "tts" or "off".
+function Voice.NameSource(entry)
+	if entry and entry.voice == "tts" then return "tts" end
+	if entry and entry.voice and Voice.IsRecordedVoice(entry.voice) then return "recorded" end
+	local names = ns.db.voice.names
+	if names == "recorded" and #Voice.GetRecordedVoices() == 0 then return "tts" end
+	return names or "recorded"
+end
+
+--- Seconds to send speech ahead of time. Text-to-speech takes a moment to start, so it
+--- is sent early to be heard on time; a recording starts at once.
+function Voice.Lead(entry)
+	if Voice.NameSource(entry) ~= "tts" then return 0 end
+	return ns.Clamp(ns.db.voice.ttsLead or 0, 0, 1)
+end
+
+--- Say one countdown number with the configured source. `entry`: whose countdown it is.
+function Voice.SayNumber(n, entry)
 	local v = ns.db.voice
+	if v.mode == "off" then return end
 	if v.mode == "bigwigs" and Voice.HasBigWigs() then
 		local sound = BigWigsAPI:GetCountdownSound(v.bigwigsVoice or DEFAULT_BIGWIGS_VOICE, n)
 		if sound then
 			PlaySoundFile(sound, "Master")
 		end
-	elseif v.mode == "tts" or (v.mode == "bigwigs" and not Voice.HasBigWigs()) then
-		Voice.Speak(tostring(n))
+		return
 	end
+	-- BigWigs chosen but not installed: the recorded voice stands in.
+	if v.mode ~= "tts" and not (entry and entry.voice == "tts") and ns.VoiceData and n <= ns.VoiceData.countTo then
+		local voice = Voice.RecordedVoice(entry)
+		if voice and PlayWord(voice, "n" .. n) then return end
+	end
+	Voice.Speak(tostring(n))
 end
 
 --------------------------------------------------------------------------------
@@ -126,33 +259,50 @@ function Voice.Tick(spoken, upcoming)
 	local n = Voice.NextNumber(spoken[upcoming.entry], upcoming.remaining, upcoming.from or v.from)
 	if n then
 		spoken[upcoming.entry] = n
-		Voice.SayNumber(n)
+		Voice.SayNumber(n, upcoming.entry)
 	end
 end
 
---- Early heads-up: "Combustion in 10". Always text-to-speech, since BigWigs voices
---- only contain numbers.
+--- Early heads-up: "Combustion in 10".
 function Voice.OnEarly(entry, remaining)
-	if ns.db.voice.mode == "off" then return end
+	local source = Voice.NameSource(entry)
+	if source == "off" then return end
+	local seconds = math.floor(remaining + 0.5)
+	if source == "recorded" then
+		local word = Voice.WordFor(entry)
+		if word then
+			local words = { word }
+			if seconds >= 1 and seconds <= ns.VoiceData.inTo then words[2] = "in" .. seconds end
+			if Voice.PlayWords(Voice.RecordedVoice(entry), words) then return end
+		end
+	end
 	local _, name = ns.GetEntryDisplay(entry)
-	Voice.Speak(string.format("%s in %d", name, math.floor(remaining + 0.5)))
+	Voice.Speak(string.format("%s in %d", name, seconds))
 end
 
+--- At the entry's time: its name, after "Cast" or "Use" when the phrase says so.
 function Voice.OnFire(entry)
-	if not ns.db.voice.sayName then return end
+	local source = Voice.NameSource(entry)
+	if source == "off" then return end
+	local prefix = Voice.PrefixFor(entry)
+	if source == "recorded" then
+		local word = Voice.WordFor(entry)
+		if word then
+			local words = prefix and { prefix, word } or { word }
+			if Voice.PlayWords(Voice.RecordedVoice(entry), words) then return end
+		end
+	end
 	local _, name = ns.GetEntryDisplay(entry)
-	Voice.Speak(name)
+	Voice.Speak(prefix and (PREFIX_TEXT[prefix] .. " " .. name) or name)
 end
 
 --- Settings test: a full countdown followed by a spoken name.
 function Voice.Test()
 	local from = ns.db.voice.from
 	for i = from, 1, -1 do
-		C_Timer.After(from - i, function()
-			if ns.db.voice.mode ~= "off" then Voice.SayNumber(i) end
-		end)
+		C_Timer.After(from - i, function() Voice.SayNumber(i) end)
 	end
 	C_Timer.After(from, function()
-		if ns.db.voice.sayName then Voice.Speak(C_Spell.GetSpellName(190319) or "Combustion") end
+		Voice.OnFire({ kind = "spell", spellID = 365350 }) -- Arcane Surge
 	end)
 end

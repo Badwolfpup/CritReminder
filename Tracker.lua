@@ -294,7 +294,7 @@ local function Poll()
 					Log(id, string.format("early warning, %.1f s left by the measured length", remaining))
 				end
 			end
-			if s.shown and not s.said and remaining <= ns.Voice.Lead() then
+			if s.shown and not s.said and remaining <= ns.Voice.Lead(entry) then
 				s.said = true
 				ns.Voice.OnFire(entry)
 			end

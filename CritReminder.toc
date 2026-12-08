@@ -12,6 +12,7 @@ Core.lua
 Data.lua
 GameData.lua
 Notes.lua
+VoiceData.lua
 Voice.lua
 Engine.lua
 Display.lua
@@ -27,7 +28,6 @@ Comms.lua
 Choices.lua
 Editor.lua
 Settings.lua
+Audio.lua
 Diagnostics.lua
-VoiceTestData.lua
-VoiceTest.lua
 Minimap.lua
