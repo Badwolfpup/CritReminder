@@ -48,7 +48,7 @@ local function StyleLine(line)
 		line.name:SetTextColor(unpack(d.fontColor))
 	end
 	-- Optional icon just left of the (right-aligned) name. Text entries have none.
-	local icon = d.showIcon and entry and ns.GetEntryDisplay(entry)
+	local icon = d.showIcon and entry and ns.GetEntryDisplay(ns.Tracker.SpokenFor(entry))
 	line.icon:SetShown(icon and true or false)
 	if icon then
 		line.icon:SetTexture(icon)
@@ -253,7 +253,7 @@ function Display:AddReminder(entry, expires, phase, isPreview, previewWarn)
 	line.preview = isPreview
 	line.previewWarn = previewWarn or 0
 	StyleLine(line) -- sets fonts; SetText errors on a FontString without one
-	local _, name = ns.GetEntryDisplay(entry)
+	local _, name = ns.GetEntryDisplay(ns.Tracker.SpokenFor(entry))
 	line.name:SetText(name)
 	StyleLine(line) -- again: the icon sits left of the text, whose width is known only now
 	line.number:SetText(entry.noNumber and "" or string.format("%.1f", math.max(0, expires - GetTime())))
@@ -267,7 +267,7 @@ end
 function Display:UpdateReminder(entry)
 	local line = FindLine(entry)
 	if not line or line.fired then return end
-	local _, name = ns.GetEntryDisplay(entry)
+	local _, name = ns.GetEntryDisplay(ns.Tracker.SpokenFor(entry))
 	line.name:SetText(name)
 	StyleLine(line)
 end

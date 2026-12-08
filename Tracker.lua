@@ -227,7 +227,21 @@ local function HeldFor(entry, now)
 	return remaining <= (Tracker.Length(entry.spellID) or PAIR_WINDOW) and remaining or nil
 end
 
---- The entry whose name is spoken in place of `entry`: a tracked spell saved for it that
+--- Mark a tracked spell as saved for its partner until `untilTime` (nil: no longer). When
+--- the tracked spell is the one named of the two, the partner's line on screen follows.
+local function SetHeld(s, untilTime)
+	local changed = (s.heldUntil == nil) ~= (untilTime == nil)
+	s.heldUntil = untilTime
+	local auto = active[s.id]
+	if not changed or not auto or not auto.with or auto.say ~= "self" then return end
+	for _, run in ipairs(ns.Engine:GetRuns()) do
+		for _, e in ipairs(run.entries) do
+			if e.spellID == auto.with and not e.auto then ns.Display:UpdateReminder(e) end
+		end
+	end
+end
+
+--- The entry that is named, on screen and by the voice, in place of `entry`: a tracked spell saved for it that
 --- is set to be the one that is said. Otherwise `entry` itself.
 function Tracker.SpokenFor(entry)
 	if entry.auto or not entry.spellID then return entry end
@@ -275,7 +289,7 @@ local function Announce(s, now)
 	if together then
 		Log(s.id, string.format("ready, saved for the spell it is used with (planned in %.0f s)", together))
 		Hide(s)
-		s.heldUntil = now + together
+		SetHeld(s, now + together)
 		if not s.warned then ShowHold(s, now, entry.with) end
 		s.warned = nil
 		return
@@ -298,19 +312,18 @@ local function Poll()
 		local running = Tracker.IsOnCooldown(id)
 		local paired = active[id]
 		if not s.cooling and paired and paired.with then
-			-- Ready and used together with another spell: saved while that one is close,
-			-- and shown with it at its time (the voice says one of the two, see SpokenFor).
+			-- Ready and used together with another spell: saved while that one is close.
+			-- At its time only one of the two is named, on screen and by the voice (see
+			-- SpokenFor); the tracked spell gets no line of its own.
 			local remaining = NextUse(paired.with, now)
 			if s.heldUntil then
 				if remaining then
 					s.heldUntil = now + remaining
 				else
 					local due = now >= s.heldUntil - 1
-					s.heldUntil = nil
+					SetHeld(s, nil)
 					if due then
-						Log(id, "shown together with the spell it was saved for")
-						ns.Display:AddReminder(paired, now, "countdown")
-						ns.Display:FireReminder(paired)
+						Log(id, "the spell it was saved for is due: used together, no reminder of its own")
 					else
 						Announce(s, now) -- the planned use is gone
 					end
@@ -319,7 +332,7 @@ local function Poll()
 				Announce(s, now)
 			end
 		elseif s.heldUntil then
-			s.heldUntil = nil
+			SetHeld(s, nil)
 		end
 		if s.cooling and running ~= nil then
 			if running then
@@ -429,7 +442,8 @@ local function OnCast(spellID)
 	if not wanted[spellID] and not active[spellID] then return end
 	local s = State(spellID)
 	Hide(s)
-	s.heldUntil, s.warned = nil, nil
+	SetHeld(s, nil)
+	s.warned = nil
 	s.charges = Tracker.HasCharges(spellID)
 	-- A second cast while the first recharge still runs cannot be measured.
 	s.measureFrom = (not s.cooling and not s.charges) and now or nil
@@ -468,8 +482,11 @@ local function RefreshActive()
 					s.cooling, s.sawRunning, s.castAt, s.measureFrom = true, true, lastCast[id] or now, nil
 					s.expected = lastCast[id] and Expected(s, lastCast[id]) or nil
 					Log(id, "timeline started: on cooldown")
+				elseif Planned(id, now) or HeldFor(active[id], now) then
+					Announce(s, now) -- saved for a planned use: say so
 				else
-					Announce(s, now)
+					-- Ready at the start: no reminder, you cast it when the fight begins.
+					Log(id, "timeline started: ready, nothing shown")
 				end
 			end
 		end
