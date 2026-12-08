@@ -46,7 +46,7 @@ local function Build()
 	for index, voice in ipairs(data.voices) do
 		local column = (index - 1) % COLUMNS
 		local row = math.floor((index - 1) / COLUMNS)
-		local name = W.Label(win, voice.name)
+		local name = W.Label(win, voice.name .. (voice.gender == "female" and " (f)" or voice.gender == "male" and " (m)" or ""))
 		name:SetPoint("TOPLEFT", 18 + column * 320, -80 - row * ROW_H)
 		name:SetWidth(84)
 		name:SetWordWrap(false)
