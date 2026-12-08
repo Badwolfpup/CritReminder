@@ -1,0 +1,629 @@
+-- Core: namespace, saved variables, event dispatch, shared helpers, slash command.
+local ADDON, ns = ...
+
+ns.name = ADDON
+_G.CritReminder = ns -- exposed for /dump debugging
+
+--------------------------------------------------------------------------------
+-- Defaults
+--
+
+local DEFAULTS = {
+	dbVersion = 1,
+	nextId = 1,
+	timelines = {},
+	-- Raid rosters: the note builder's library of players to add to notes. Never sent.
+	-- { name, players = { { name, class, role, specID, cds = { [spellID] = { talents = {}, cd } } } } }
+	rosters = {},
+	activeRoster = 1,
+	choices = {}, -- [noteKey][entryId] = spellID chosen for a raid-note event
+	choiceDefaults = {}, -- [classToken][category] = spellID
+	hiddenSpells = {}, -- [classToken][spellID] = true: hidden from the spell picker by the player
+	hiddenItems = {}, -- [itemID] = true: hidden from the utility picker by the player
+	display = {
+		point = { "CENTER", "CENTER", 0, 180 },
+		locked = true,
+		queuePoint = { "CENTER", "CENTER", 0, 60 },
+		queueCount = 3, -- 0..3 upcoming entries shown as small icons
+		queueIconSize = 32,
+		scale = 1,
+		spacing = 4,
+		growUp = false,
+		font = "Fonts\\FRIZQT__.TTF",
+		fontSize = 18,
+		fontOutline = "OUTLINE",
+		fontColor = { 1, 1, 1 },
+		countdownSize = 20,
+		countdownColor = { 1, 0.82, 0 },
+		warnTime = 10, -- default countdown (entry.warn == nil)
+		nowDuration = 2,
+		nowText = "NOW!",
+		flashOnNow = true,
+		showIcon = true, -- spell/item icon in front of the text line
+	},
+	sound = {
+		atZero = "RAID_WARNING",
+		atWarn = "NONE",
+	},
+	voice = {
+		mode = "bigwigs", -- "bigwigs" | "tts" | "off"; bigwigs falls back to tts
+		bigwigsVoice = "English: Amy",
+		ttsVoice = nil, -- voiceID; nil = first available
+		ttsRate = 0, -- -10..10
+		ttsVolume = 100, -- 0..100; 100 is as loud as text-to-speech gets
+		ttsLead = 0.4, -- seconds: speech is sent this early, since synthesis takes a moment to start
+		from = 5,
+		sayName = true,
+	},
+	control = {
+		shown = true,
+		point = { "CENTER", "CENTER", 0, -220 },
+		selected = nil,
+	},
+	editor = {
+		point = nil,
+	},
+	-- Minimap button, in the form LibDBIcon wants: hide, and the angle around the minimap.
+	minimap = {
+		hide = false,
+		minimapPos = 215,
+	},
+	-- Cooldown lengths the tracker measured itself: [specID][spellID] = { length, samples }.
+	learned = {},
+}
+
+local function MergeDefaults(target, defaults)
+	for key, value in pairs(defaults) do
+		if type(value) == "table" then
+			if type(target[key]) ~= "table" then
+				target[key] = {}
+			end
+			-- Array-like defaults (points, colors) are copied whole only when missing.
+			if #value > 0 then
+				if #target[key] == 0 then
+					for i, v in ipairs(value) do target[key][i] = v end
+				end
+			else
+				MergeDefaults(target[key], value)
+			end
+		elseif target[key] == nil then
+			target[key] = value
+		end
+	end
+end
+
+--------------------------------------------------------------------------------
+-- Events and internal messages
+--
+
+local eventFrame = CreateFrame("Frame")
+local eventHandlers = {}
+local messageHandlers = {}
+
+eventFrame:SetScript("OnEvent", function(_, event, ...)
+	local list = eventHandlers[event]
+	if not list then return end
+	for i = 1, #list do
+		list[i](...)
+	end
+end)
+
+--- Register a handler for a game event. Several modules may listen to the same event.
+function ns:On(event, handler)
+	if not eventHandlers[event] then
+		eventHandlers[event] = {}
+		eventFrame:RegisterEvent(event)
+	end
+	table.insert(eventHandlers[event], handler)
+end
+
+--- Listen to an internal addon message (e.g. "RUN_STARTED").
+function ns:Listen(message, handler)
+	messageHandlers[message] = messageHandlers[message] or {}
+	table.insert(messageHandlers[message], handler)
+end
+
+function ns:Send(message, ...)
+	local list = messageHandlers[message]
+	if not list then return end
+	for i = 1, #list do
+		list[i](...)
+	end
+end
+
+--- Modules register an init function; all run after saved variables are loaded.
+local initQueue = {}
+function ns:OnInit(fn)
+	table.insert(initQueue, fn)
+end
+
+ns:On("ADDON_LOADED", function(name)
+	if name ~= ADDON then return end
+	-- The addon used to be called Mage Reminder. Its saved data is adopted once if
+	-- MageReminder.lua was copied to CritReminder.lua in WTF\...\SavedVariables.
+	if CritReminderDB == nil and type(MageReminderDB) == "table" then
+		CritReminderDB = MageReminderDB
+	end
+	MageReminderDB = nil
+	CritReminderDB = CritReminderDB or {}
+	MergeDefaults(CritReminderDB, DEFAULTS)
+	ns.db = CritReminderDB
+	if ns.db.display.nowText == "NU!" then ns.db.display.nowText = "NOW!" end
+	-- ONE-TIME MIGRATION (remove once the user's saved data is converted): the single
+	-- roster becomes the named roster "My roster", and existing notes get their own
+	-- player list from the players their entries name.
+	local oldRoster = rawget(ns.db, "roster")
+	if type(oldRoster) == "table" then
+		ns.db.roster = nil
+		if #oldRoster > 0 then
+			table.insert(ns.db.rosters, 1, { name = "My roster", players = oldRoster })
+			ns.db.activeRoster = 1
+		end
+		for _, tl in ipairs(ns.db.timelines) do
+			if tl.kind == "note" and not tl.players then
+				tl.players = {}
+				for _, e in ipairs(tl.entries) do
+					local player = ns.Notes.IsPlayerTarget(e.who) and ns.Notes.FindIn(oldRoster, e.who)
+					if player then ns.Notes.AddPlayer(tl, player) end
+				end
+			end
+		end
+	end
+	-- Tracked cooldowns were first a plain list of spell IDs; they are entries now.
+	for _, tl in ipairs(ns.db.timelines) do
+		if tl.tracked then
+			tl.autos = tl.autos or {}
+			for _, spellID in ipairs(tl.tracked) do
+				table.insert(tl.autos, { id = ns.NewId(), kind = "spell", spellID = spellID, time = 0, auto = true })
+			end
+			tl.tracked = nil
+		end
+	end
+	-- One failing module must not stop the others from initialising.
+	for _, fn in ipairs(initQueue) do
+		local ok, err = pcall(fn)
+		if not ok then
+			geterrorhandler()(err)
+		end
+	end
+end)
+
+--------------------------------------------------------------------------------
+-- Helpers
+--
+
+function ns.Print(msg)
+	print("|cff69ccf0Crit Reminder|r: " .. tostring(msg))
+end
+
+--- 85 -> "1:25"
+function ns.FormatTime(seconds)
+	seconds = math.max(0, math.floor((seconds or 0) + 0.5))
+	return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
+end
+
+--- "1:25" or "85" -> 85. Returns nil for invalid input.
+function ns.ParseTime(text)
+	if type(text) ~= "string" then return nil end
+	text = text:gsub("%s", "")
+	local m, s = text:match("^(%d+):(%d%d?)$")
+	if m then
+		return tonumber(m) * 60 + tonumber(s)
+	end
+	local n = tonumber(text)
+	if n and n >= 0 then
+		return math.floor(n + 0.5)
+	end
+	return nil
+end
+
+function ns.Clamp(value, low, high)
+	if value < low then return low end
+	if value > high then return high end
+	return value
+end
+
+function ns.NewId()
+	local id = ns.db.nextId
+	ns.db.nextId = id + 1
+	return id
+end
+
+--- Current specialization ID (62 Arcane, 63 Fire, 64 Frost), or nil.
+function ns.GetSpecID()
+	local index = C_SpecializationInfo.GetSpecialization()
+	if not index then return nil end
+	local specID = C_SpecializationInfo.GetSpecializationInfo(index)
+	return specID
+end
+
+ns.QUESTION_ICON = 134400 -- INV_Misc_QuestionMark
+
+-- An item entry can name a trinket slot instead of an item: itemID -13 or -14 means
+-- "whatever is equipped in that slot", so the entry survives swapping trinkets.
+ns.TRINKET_SLOTS = { 13, 14 }
+
+--- The inventory slot an item entry's itemID stands for, or nil for a real item.
+function ns.ItemSlot(itemID)
+	if itemID and itemID < 0 then return -itemID end
+	return nil
+end
+
+--- "Trinket 1" / "Trinket 2" for a trinket slot.
+function ns.SlotName(slot)
+	return "Trinket " .. (slot - 12)
+end
+
+--- Resolve what to show for an entry: icon (fileID or nil) and label text.
+function ns.GetEntryDisplay(entry)
+	local icon, name
+	if entry.kind == "spell" and entry.spellID then
+		local info = C_Spell.GetSpellInfo(entry.spellID)
+		if info then
+			icon, name = info.iconID, info.name
+		else
+			icon, name = ns.QUESTION_ICON, "Spell " .. entry.spellID
+		end
+	elseif entry.kind == "item" and entry.itemID then
+		local itemID = entry.itemID
+		local slot = ns.ItemSlot(itemID)
+		if slot then itemID = GetInventoryItemID("player", slot) end
+		if itemID then
+			icon = C_Item.GetItemIconByID(itemID) or ns.QUESTION_ICON
+			name = C_Item.GetItemNameByID(itemID)
+			if not name then
+				C_Item.RequestLoadItemDataByID(itemID)
+				name = slot and ns.SlotName(slot) or ("Item " .. itemID)
+			end
+		else
+			icon, name = ns.QUESTION_ICON, ns.SlotName(slot) -- nothing equipped in the slot
+		end
+	elseif entry.kind == "text" then
+		icon = nil
+		name = entry.text or ""
+	elseif entry.kind == "cd" or entry.kind == "event" then
+		return ns.Notes.EntryDisplay(entry)
+	end
+	if entry.label and entry.label ~= "" then
+		name = entry.label
+	end
+	return icon, name or "?"
+end
+
+--------------------------------------------------------------------------------
+-- Warnings
+--
+-- Each entry has up to two warnings before its time:
+--   early - optional heads-up ("Combustion in 10"); entry.early, nil/0 = off
+--   warn  - countdown with spoken numbers; entry.warn, nil = the global default
+--           (display.warnTime), 0 = off
+-- Phases in order: "queued" (only in the queue) -> "early" -> "countdown" -> "now".
+
+ns.MAX_WARN = 60
+ns.MAX_EARLY = 120
+
+function ns.WarnSeconds(entry)
+	if entry.warn == nil then return ns.db.display.warnTime or 0 end
+	return entry.warn
+end
+
+function ns.EarlySeconds(entry)
+	return entry.early or 0
+end
+
+--- Phase of `entry` with `remaining` seconds left until its time.
+function ns.EntryPhase(entry, remaining)
+	if remaining <= 0 then return "now" end
+	local warn = ns.WarnSeconds(entry)
+	if warn > 0 and remaining <= warn then return "countdown" end
+	local early = ns.EarlySeconds(entry)
+	if early > 0 and remaining <= early then return "early" end
+	return "queued"
+end
+
+--------------------------------------------------------------------------------
+-- Timelines
+--
+
+ns.KIND_LABELS = {
+	dummy = "Target dummy",
+	custom = "Custom",
+	raid = "Raid timeline",
+	note = "Raid note",
+}
+
+-- Raid difficulties a timeline or note can be made for (one per timeline).
+ns.DIFFICULTIES = {
+	{ id = 17, name = "LFR", short = "LFR" },
+	{ id = 14, name = "Normal", short = "N" },
+	{ id = 15, name = "Heroic", short = "H" },
+	{ id = 16, name = "Mythic", short = "M" },
+}
+
+function ns.GetDifficulty(id)
+	for _, d in ipairs(ns.DIFFICULTIES) do
+		if d.id == id then return d end
+	end
+	return { id = id, name = tostring(id), short = "?" }
+end
+
+--- Boss of the current raid by ENCOUNTER_START id (from GameData.lua).
+function ns.GetBoss(encounterID)
+	for _, boss in ipairs(ns.GameData.raid.bosses) do
+		if boss.encounterID == encounterID then return boss end
+	end
+end
+
+function ns.PlayerName()
+	return (UnitName("player"))
+end
+
+--- Create and store a timeline. Raid timelines and notes need a boss and difficulty.
+function ns.CreateTimeline(kind, encounterID, difficultyID)
+	local count = 0
+	for _, tl in ipairs(ns.db.timelines) do
+		if tl.kind == kind then count = count + 1 end
+	end
+	local timeline = {
+		id = ns.NewId(),
+		kind = kind,
+		name = ns.KIND_LABELS[kind] .. " " .. (count + 1),
+		enabled = (kind ~= "custom") and count == 0,
+		specID = nil,
+		length = 300,
+		entries = {},
+	}
+	if kind == "raid" or kind == "note" then
+		local boss = ns.GetBoss(encounterID)
+		timeline.encounterID = encounterID
+		timeline.difficultyID = difficultyID or 15
+		timeline.phases = ns.DefaultPhases(encounterID)
+		ns.SyncLength(timeline)
+		timeline.name = (boss and boss.name or "Boss") .. " " .. ns.GetDifficulty(timeline.difficultyID).name
+		if kind == "note" then
+			timeline.name = timeline.name .. " note"
+			-- Identity that survives sending: an updated note replaces the old one.
+			timeline.key = (ns.PlayerName() or "?") .. "-" .. timeline.id .. "-" .. math.floor(GetServerTime())
+			timeline.author = ns.PlayerName()
+			-- A new note starts with everyone in the active raid roster; add and remove from there.
+			timeline.players = ns.Roster and ns.Notes.CopyPlayers(ns.Roster.Players()) or {}
+		end
+		-- Only one active timeline (and one active note) per boss and difficulty.
+		timeline.enabled = ns.FindActive(kind, encounterID, timeline.difficultyID) == nil
+	end
+	table.insert(ns.db.timelines, timeline)
+	return timeline
+end
+
+--------------------------------------------------------------------------------
+-- Phases
+--
+-- Raid timelines and notes are split into phases. Entry times count from the start
+-- of their phase (entry.phase, 1 when missing). Each phase has an expected length;
+-- in a fight the boss mod's stage changes start the next phase for real.
+
+ns.MAX_PHASES = 9
+local STAGE_LENGTH, INTERMISSION_LENGTH, SINGLE_LENGTH = 180, 45, 420
+
+function ns.IsPhased(timeline)
+	return timeline.kind == "raid" or timeline.kind == "note"
+end
+
+--- Suggested phases for a boss, from the dungeon journal's stage headers.
+function ns.DefaultPhases(encounterID)
+	local boss = ns.GetBoss(encounterID)
+	local list = {}
+	for _, p in ipairs(boss and boss.phases or {}) do
+		local length = p.name == "Intermission" and INTERMISSION_LENGTH or STAGE_LENGTH
+		table.insert(list, { name = p.name, length = length })
+	end
+	if #list == 0 then list[1] = { name = "Fight", length = SINGLE_LENGTH } end
+	return list
+end
+
+--- The phases of a timeline. Timelines without phases have one phase, the whole fight.
+function ns.GetPhases(timeline)
+	if not timeline.phases then
+		if not ns.IsPhased(timeline) then
+			return { { name = "Fight", length = timeline.length } }
+		end
+		timeline.phases = { { name = "Fight", length = timeline.length } } -- older saved data
+	end
+	return timeline.phases
+end
+
+function ns.SyncLength(timeline)
+	if not timeline.phases then return end
+	local total = 0
+	for _, p in ipairs(timeline.phases) do total = total + p.length end
+	timeline.length = total
+end
+
+function ns.PhaseLength(timeline, index)
+	local phase = ns.GetPhases(timeline)[index or 1]
+	return phase and phase.length or timeline.length
+end
+
+--- Expected start of a phase, in seconds from the pull.
+function ns.PhaseStart(timeline, index)
+	local start = 0
+	local phases = ns.GetPhases(timeline)
+	for i = 1, math.min((index or 1) - 1, #phases) do start = start + phases[i].length end
+	return start
+end
+
+--- Expected time of an entry from the pull.
+function ns.AbsoluteTime(timeline, entry)
+	return ns.PhaseStart(timeline, entry.phase) + entry.time
+end
+
+--- "1:10", or "P2 1:10" when the timeline has more than one phase.
+function ns.FormatPhaseTime(timeline, phase, t)
+	if #ns.GetPhases(timeline) > 1 then
+		return "P" .. (phase or 1) .. " " .. ns.FormatTime(t)
+	end
+	return ns.FormatTime(t)
+end
+
+--- Phase index and time in it for a time from the pull (expected phase lengths).
+function ns.SplitTime(timeline, absolute)
+	local phases = ns.GetPhases(timeline)
+	local start = 0
+	for i, p in ipairs(phases) do
+		if absolute < start + p.length or i == #phases then return i, absolute - start end
+		start = start + p.length
+	end
+	return 1, absolute
+end
+
+--- Add a phase after `index`; returns its index.
+function ns.AddPhase(timeline, index)
+	local phases = ns.GetPhases(timeline)
+	if #phases >= ns.MAX_PHASES then return nil end
+	index = (index or #phases) + 1
+	table.insert(phases, index, { name = "Phase " .. index, length = STAGE_LENGTH })
+	for _, e in ipairs(timeline.entries) do
+		if (e.phase or 1) >= index then e.phase = (e.phase or 1) + 1 end
+	end
+	ns.SyncLength(timeline)
+	return index
+end
+
+--- Remove a phase and its entries. The last phase cannot be removed.
+function ns.RemovePhase(timeline, index)
+	local phases = ns.GetPhases(timeline)
+	if #phases <= 1 then return false end
+	table.remove(phases, index)
+	for i = #timeline.entries, 1, -1 do
+		local e = timeline.entries[i]
+		local p = e.phase or 1
+		if p == index then
+			table.remove(timeline.entries, i)
+		elseif p > index then
+			e.phase = p - 1
+		end
+	end
+	ns.SyncLength(timeline)
+	return true
+end
+
+--- The enabled timeline of `kind` for a boss and difficulty, if any.
+function ns.FindActive(kind, encounterID, difficultyID)
+	for _, tl in ipairs(ns.db.timelines) do
+		if tl.kind == kind and tl.enabled and tl.encounterID == encounterID and tl.difficultyID == difficultyID then
+			return tl
+		end
+	end
+end
+
+--- Enable `timeline` and disable others of the same kind for the same boss and difficulty.
+function ns.SetActive(timeline, enabled)
+	if enabled and (timeline.kind == "raid" or timeline.kind == "note") then
+		for _, tl in ipairs(ns.db.timelines) do
+			if tl ~= timeline and tl.kind == timeline.kind and tl.encounterID == timeline.encounterID
+				and tl.difficultyID == timeline.difficultyID then
+				tl.enabled = false
+			end
+		end
+	end
+	timeline.enabled = enabled
+end
+
+function ns.DeleteTimeline(timeline)
+	if ns.Engine:IsTimelineRunning(timeline) then
+		ns.Engine:Stop("deleted")
+	end
+	for i, tl in ipairs(ns.db.timelines) do
+		if tl == timeline then
+			table.remove(ns.db.timelines, i)
+			break
+		end
+	end
+	if ns.db.control.selected == timeline.id then
+		ns.db.control.selected = nil
+	end
+	ns:Send("TIMELINES_CHANGED")
+end
+
+function ns.GetTimelineById(id)
+	for _, tl in ipairs(ns.db.timelines) do
+		if tl.id == id then return tl end
+	end
+end
+
+function ns.SpecMatches(timeline)
+	return timeline.specID == nil or timeline.specID == ns.GetSpecID()
+end
+
+function ns.AddEntry(timeline, entry)
+	entry.id = ns.NewId()
+	table.insert(timeline.entries, entry)
+	ns.SortEntries(timeline)
+	return entry
+end
+
+function ns.RemoveEntry(timeline, entry)
+	for i, e in ipairs(timeline.entries) do
+		if e == entry then
+			table.remove(timeline.entries, i)
+			return
+		end
+	end
+end
+
+function ns.SortEntries(timeline)
+	table.sort(timeline.entries, function(a, b)
+		local pa, pb = a.phase or 1, b.phase or 1
+		if pa ~= pb then return pa < pb end
+		if a.time == b.time then return a.id < b.id end
+		return a.time < b.time
+	end)
+end
+
+--------------------------------------------------------------------------------
+-- Slash command
+--
+
+SLASH_CRITREMINDER1 = "/cr"
+SLASH_CRITREMINDER2 = "/critreminder"
+SLASH_CRITREMINDER3 = "/mr" -- old name, kept so muscle memory still works
+SlashCmdList.CRITREMINDER = function(input)
+	local cmd, arg = (input or ""):match("^%s*(%S*)%s*(.-)%s*$")
+	cmd = (cmd or ""):lower()
+	if cmd == "" then
+		ns.Editor:Toggle()
+	elseif cmd == "unlock" or cmd == "lock" then
+		ns.Display:SetLocked(cmd == "lock")
+	elseif cmd == "test" then
+		ns.Display:ShowPreview()
+	elseif cmd == "control" then
+		ns.Control:SetShown(true)
+	elseif cmd == "stop" then
+		ns.Engine:Stop("manual")
+	elseif cmd == "phase" then
+		if ns.Engine:NextPhase() then
+			ns.Print("Phase " .. ns.Engine:GetPhase() .. " started.")
+		else
+			ns.Print("Nothing is running.")
+		end
+	elseif cmd == "spelltest" then
+		ns.Diagnostics:ToggleSpellTest()
+	elseif cmd == "tracklog" then
+		ns.Tracker.ToggleLog()
+	elseif cmd == "cdtest" then
+		ns.Diagnostics:ToggleCooldownTest()
+	elseif cmd == "seqtest" then
+		ns.Diagnostics:ToggleSeqTest(arg ~= "" and arg or nil)
+	else
+		ns.Print("/cr - open the editor")
+		ns.Print("/cr unlock | lock - move the text, queue and control frame")
+		ns.Print("/cr test - show example text and queue")
+		ns.Print("/cr control - show the control frame for custom timelines")
+		ns.Print("/cr stop - stop the running timeline")
+		ns.Print("/cr phase - start the next phase now (normally BigWigs or DBM does this)")
+		ns.Print("/cr spelltest - test: are your casts and cooldowns visible in combat?")
+		ns.Print("/cr tracklog - print what the cooldown tracker sees and decides")
+		ns.Print("/cr cdtest - test: can a cooldown be seen as running or ready in combat?")
+		ns.Print("/cr seqtest [key] - test: /castsequence button from the selected timeline")
+	end
+end

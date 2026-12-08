@@ -1,0 +1,1831 @@
+-- Editor: main window (/mr). Lists timelines, edits entries on a draggable track.
+local _, ns = ...
+
+local Editor = {}
+ns.Editor = Editor
+
+local W -- ns.W, set on build
+local WINDOW_W = 954
+local WINDOW_BASE_H = 620 -- window height without the track, which grows with its rows
+local SIDEBAR_W = 300
+local SIDEBAR_GAP = 14
+local LIST_H = 250 -- entry list; taller when the window is maximized
+local TICK_PX = 52 -- width of one grid step when zoomed in
+local ZOOMS = { 0, 15, 10, 5 } -- seconds per grid step; 0 = the whole phase fits
+local VIEW_BAR_H = 22 -- scroll bar and zoom buttons under the track
+local LANE_LABEL_W = 74 -- lane names left of the track
+local LANES = 3
+local MARKER = 24 -- icon size
+local BORDER = 1 -- frame around the icon
+local GAP = 2 -- space between two markers, sideways and between rows
+local OUTER = MARKER + 2 * BORDER
+local ROW_H = OUTER + GAP -- one row of markers inside a lane
+local MAX_ROWS = 3 -- entries at the same time stack this deep in a lane
+local COLLAPSED_H = 12 -- a collapsed lane: only a dash per entry
+local MINI_W = 2
+local RULER_H = 16
+local LIST_ROW_H = 22
+local TEXT_ICON = "Interface\\Icons\\INV_Misc_Note_01"
+
+local frame, timelinesPanel, settingsPanel, emptyHint
+---@type Frame
+local rightPanel
+-- The track's view: its width follows the window; zooming in makes the content
+-- wider than the track, and scrollX is how far it is scrolled.
+local trackW = 522
+local pps = 1 -- pixels per second
+local contentW = trackW
+local scrollX = 0
+local revealEntry -- scroll this entry into view on the next refresh
+local viewBar = {}
+local shownBands = {} -- bands of the track as last drawn
+---@type Frame|{raidTitle: FontString}
+local sidebar
+local sidebarButtons, sidebarHeaders = {}, {}
+local header = {}
+---@type Frame
+local track
+---@type Frame|BackdropTemplate
+local dragLabel
+local markers, ticks = {}, {}
+---@type ScrollFrame
+local list
+---@type Frame
+local listContent
+local listRows = {}
+local detail = {}
+local selectedTimeline, selectedEntry
+local selectedPhase = 1 -- phase tab shown for raid timelines and notes
+local phaseBar = {} -- phase tabs and controls above the track
+
+--------------------------------------------------------------------------------
+-- Helpers
+--
+
+local function EntryIcon(entry)
+	local icon = ns.GetEntryDisplay(entry)
+	return icon or TEXT_ICON
+end
+
+local function EntryKindLabel(entry)
+	if entry.kind == "spell" then
+		return (entry.role == "def" and "Defensive") or (entry.role == "util" and "Utility") or "Offensive"
+	end
+	if entry.kind == "item" then return "Utility" end
+	if entry.kind == "cd" then return "Cooldown" end
+	if entry.kind == "event" then return "Raid event" end
+	return "Text"
+end
+
+local function Zoom()
+	return ns.db.editor.zoom or 0
+end
+
+--- Seconds per grid step: the zoom step, or when everything fits, the finest one
+--- that still leaves room for the time labels.
+local function TickStep()
+	if Zoom() ~= 0 then return Zoom() end
+	for _, step in ipairs({ 5, 10, 15, 30, 60, 120 }) do
+		if step * pps >= 34 then return step end
+	end
+	return 300
+end
+
+--- Length of what the track shows: the selected phase, or the whole timeline.
+local function ViewLength()
+	if ns.IsPhased(selectedTimeline) then return ns.PhaseLength(selectedTimeline, selectedPhase) end
+	return selectedTimeline.length
+end
+
+--- Entries on the track and in the list: those of the selected phase.
+local function ViewEntries()
+	if not ns.IsPhased(selectedTimeline) then return selectedTimeline.entries end
+	local list = {}
+	for _, e in ipairs(selectedTimeline.entries) do
+		if (e.phase or 1) == selectedPhase then table.insert(list, e) end
+	end
+	return list
+end
+
+--- Scale and scroll limits for the selected timeline and zoom.
+local function UpdateScale()
+	local length = math.max(1, ViewLength())
+	if Zoom() == 0 then pps = trackW / length else pps = TICK_PX / Zoom() end
+	contentW = length * pps
+	scrollX = ns.Clamp(scrollX, 0, math.max(0, contentW - trackW))
+end
+
+local function TimeToX(t)
+	return t * pps - scrollX
+end
+
+--------------------------------------------------------------------------------
+-- Sidebar
+--
+
+local ROW_W = SIDEBAR_W - 30 -- room for the scroll bar
+local sidebarContent -- scroll child
+local bossRows = {}
+local bossAddRow
+local groupCaptions = {} -- "My timelines" / "Raid notes" headings under the expanded boss
+local expandedBoss -- encounterID expanded in the sidebar
+
+local function SidebarButton(index)
+	local button = sidebarButtons[index]
+	if not button then
+		button = CreateFrame("Button", nil, sidebarContent)
+		button:SetSize(ROW_W, 22)
+		button.bg = button:CreateTexture(nil, "BACKGROUND")
+		button.bg:SetAllPoints()
+		button.bg:SetColorTexture(W.C.selected[1], W.C.selected[2], W.C.selected[3], 1)
+		local hl = button:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints()
+		hl:SetColorTexture(1, 1, 1, 0.08)
+		button.dot = button:CreateTexture(nil, "ARTWORK")
+		button.dot:SetSize(8, 8)
+		button.dot:SetPoint("LEFT", 6, 0)
+		button.text = W.Label(button, "")
+		button.text:SetPoint("LEFT", button.dot, "RIGHT", 6, 0)
+		button.text:SetPoint("RIGHT", -4, 0)
+		button.text:SetWordWrap(false)
+		button:SetScript("OnClick", function(self)
+			Editor:SelectTimeline(self.timeline)
+		end)
+		sidebarButtons[index] = button
+	end
+	button:Show()
+	return button
+end
+
+local function SidebarHeader(kind)
+	local h = sidebarHeaders[kind]
+	if not h then
+		h = CreateFrame("Frame", nil, sidebarContent)
+		h:SetSize(ROW_W, 24)
+		h.text = W.Label(h, ns.KIND_LABELS[kind], "GameFontNormal")
+		h.text:SetPoint("LEFT", 2, 0)
+		h.add = W.Button(h, "+ New", 50, 20, function()
+			local tl = ns.CreateTimeline(kind)
+			if kind == "custom" then
+				if not ns.db.control.selected then
+					ns.db.control.selected = tl.id
+				end
+				if ns.db.control.shown then
+					ns.Control:SetShown(true)
+				end
+			end
+			ns:Send("TIMELINES_CHANGED")
+			Editor:SelectTimeline(tl)
+		end)
+		h.add:SetPoint("RIGHT")
+		sidebarHeaders[kind] = h
+	end
+	return h
+end
+
+local function BossRow(index, boss)
+	local row = bossRows[index]
+	if not row then
+		row = CreateFrame("Button", nil, sidebarContent)
+		row:SetSize(ROW_W, 24)
+		local hl = row:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints()
+		hl:SetColorTexture(1, 1, 1, 0.08)
+		row.portrait = row:CreateTexture(nil, "ARTWORK")
+		row.portrait:SetSize(22, 22)
+		row.portrait:SetPoint("LEFT", 2, 0)
+		row.text = W.Label(row, "", "GameFontHighlightSmall")
+		row.text:SetPoint("LEFT", row.portrait, "RIGHT", 6, 0)
+		row.text:SetPoint("RIGHT", -18, 0)
+		row.text:SetWordWrap(false)
+		row.count = W.Label(row, "", "GameFontDisableSmall")
+		row.count:SetPoint("RIGHT", -2, 0)
+		row:SetScript("OnClick", function(self)
+			expandedBoss = (expandedBoss ~= self.encounterID) and self.encounterID or nil
+			Editor:Refresh()
+		end)
+		bossRows[index] = row
+	end
+	row.encounterID = boss.encounterID
+	row.portrait:SetTexture(boss.portrait)
+	row.text:SetText(boss.name)
+	row:Show()
+	return row
+end
+
+--- Difficulty for new raid timelines/notes: the one last used.
+local function NewDifficulty()
+	return ns.db.editor.difficulty or 15
+end
+
+local function CreateForBoss(kind)
+	local tl = ns.CreateTimeline(kind, expandedBoss, NewDifficulty())
+	ns:Send("TIMELINES_CHANGED")
+	Editor:SelectTimeline(tl)
+end
+
+local function BossAddRow()
+	if not bossAddRow then
+		bossAddRow = CreateFrame("Frame", nil, sidebarContent)
+		bossAddRow:SetSize(ROW_W, 22)
+		local half = (ROW_W - 8) / 2
+		local function Tip(button, title, body)
+			button:SetScript("OnEnter", function(self)
+				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+				GameTooltip:AddLine(title, 1, 1, 1)
+				GameTooltip:AddLine(body, W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
+				GameTooltip:Show()
+			end)
+			button:SetScript("OnLeave", GameTooltip_Hide)
+		end
+		local own = W.Button(bossAddRow, "+ My timeline", half, 20, function() CreateForBoss("raid") end)
+		own:SetPoint("LEFT", 4, 0)
+		Tip(own, "My timeline", "Your own reminders for this boss: your spells, trinkets, potions and texts. "
+			.. "Only you see it; it is never sent to anyone.")
+		local note = W.Button(bossAddRow, "+ Raid note", half, 20, function() CreateForBoss("note") end)
+		note:SetPoint("LEFT", own, "RIGHT", 4, 0)
+		Tip(note, "Raid note", "The raid leader's plan for the whole raid: who uses which cooldown and when. "
+			.. "It is sent to the group, and each player sees only their own part.")
+	end
+	bossAddRow:Show()
+	return bossAddRow
+end
+
+local function GroupCaption(index, text, y)
+	local caption = groupCaptions[index]
+	if not caption then
+		caption = W.Caption(sidebarContent, "")
+		groupCaptions[index] = caption
+	end
+	caption:SetText(text:upper()) -- captions are upper case, as W.Caption makes them
+	caption:ClearAllPoints()
+	caption:SetPoint("TOPLEFT", sidebarContent, "TOPLEFT", 14, y - 4)
+	caption:Show()
+end
+
+local function PlaceTimelineButton(used, tl, y, indent)
+	local b = SidebarButton(used)
+	b.timeline = tl
+	b:SetPoint("TOPLEFT", sidebarContent, "TOPLEFT", indent, y)
+	b:SetWidth(ROW_W - indent)
+	if tl.kind == "raid" or tl.kind == "note" then -- the heading above says which
+		b.text:SetText(ns.GetDifficulty(tl.difficultyID).short .. "  " .. tl.name)
+	else
+		b.text:SetText(tl.name)
+	end
+	b.bg:SetShown(tl == selectedTimeline)
+	local active = (tl.kind == "custom" and ns.db.control.selected == tl.id) or (tl.kind ~= "custom" and tl.enabled)
+	if active then
+		b.dot:SetColorTexture(W.C.on[1], W.C.on[2], W.C.on[3], 1)
+	else
+		b.dot:SetColorTexture(W.C.off[1], W.C.off[2], W.C.off[3], 1)
+	end
+end
+
+local function RefreshSidebar()
+	for _, b in ipairs(sidebarButtons) do b:Hide() end
+	for _, r in ipairs(bossRows) do r:Hide() end
+	for _, c in ipairs(groupCaptions) do c:Hide() end
+	if bossAddRow then bossAddRow:Hide() end
+	if selectedTimeline and selectedTimeline.encounterID then
+		expandedBoss = expandedBoss or selectedTimeline.encounterID
+	end
+	local y = -4
+	local used = 0
+	for _, kind in ipairs({ "dummy", "custom" }) do
+		local h = SidebarHeader(kind)
+		h:SetPoint("TOPLEFT", sidebarContent, "TOPLEFT", 0, y)
+		y = y - 26
+		for _, tl in ipairs(ns.db.timelines) do
+			if tl.kind == kind then
+				used = used + 1
+				PlaceTimelineButton(used, tl, y, 0)
+				y = y - 24
+			end
+		end
+		y = y - 10
+	end
+
+	sidebar.raidTitle:SetPoint("TOPLEFT", sidebarContent, "TOPLEFT", 2, y - 4)
+	y = y - 26
+	for index, boss in ipairs(ns.GameData.raid.bosses) do
+		local row = BossRow(index, boss)
+		row:SetPoint("TOPLEFT", sidebarContent, "TOPLEFT", 0, y)
+		y = y - 26
+		local count = 0
+		-- Under the expanded boss: own timelines under one heading, raid notes under another.
+		for group, kind in ipairs({ "raid", "note" }) do
+			local first = true
+			for _, tl in ipairs(ns.db.timelines) do
+				if tl.encounterID == boss.encounterID and tl.kind == kind then
+					count = count + 1
+					if expandedBoss == boss.encounterID then
+						if first then
+							GroupCaption(group, kind == "raid" and "My timelines" or "Raid notes", y)
+							y = y - 20
+							first = false
+						end
+						used = used + 1
+						PlaceTimelineButton(used, tl, y, 12)
+						y = y - 24
+					end
+				end
+			end
+		end
+		row.count:SetText(count > 0 and tostring(count) or "")
+		if expandedBoss == boss.encounterID then
+			BossAddRow():SetPoint("TOPLEFT", sidebarContent, "TOPLEFT", 0, y)
+			y = y - 28
+		end
+	end
+	sidebarContent:SetHeight(-y + 4)
+end
+
+--------------------------------------------------------------------------------
+-- Track (draggable markers)
+--
+
+--- Left edge of an entry's marker (frame included): exactly on its time, so it lines
+--- up with the grid. The last ones stop at the right edge of the track.
+local function MarkerLeft(entry, width)
+	return ns.Clamp(entry.time * pps, 0, math.max(0, contentW - width)) - scrollX
+end
+
+local function PositionMarker(marker)
+	local size = marker.mini and MINI_W or MARKER
+	local x = MarkerLeft(marker.entry, size + 2 * BORDER)
+	local y = marker.top - BORDER
+	marker.left = x
+	marker:ClearAllPoints()
+	marker:SetPoint("TOPLEFT", track, "TOPLEFT", x + BORDER, y)
+	if marker.mini then
+		marker.tail:Hide()
+		return
+	end
+	-- The lighter tail is the warning: how long before its time the entry shows.
+	local lead = math.max(ns.EarlySeconds(marker.entry), ns.WarnSeconds(marker.entry))
+	local width = math.min(lead * pps, x + scrollX)
+	marker.tail:ClearAllPoints()
+	marker.tail:SetPoint("TOPRIGHT", track, "TOPLEFT", x, y - (MARKER - 6) / 2)
+	marker.tail:SetSize(math.max(1, width), 6)
+	marker.tail:SetShown(width >= 1)
+end
+
+--- Saved per kind of timeline, since the lanes differ ("Cooldowns" vs "Offensive").
+local function LaneKey(lane)
+	return (selectedTimeline.kind == "note" and "note" or "my") .. lane
+end
+
+--- Own timelines: Offensive, Defensive, Utility, Text. Raid notes: Cooldowns, Events, Text.
+local function LaneNames()
+	if selectedTimeline.kind == "note" then return { "Cooldowns", "Events", "Text" } end
+	return { "Offensive", "Defensive", "Utility", "Text" }
+end
+
+local function IsLaneCollapsed(lane)
+	local collapsed = ns.db.editor.collapsed
+	return collapsed ~= nil and collapsed[LaneKey(lane)] == true
+end
+
+local function ToggleLane(lane)
+	if not selectedTimeline then return end
+	ns.db.editor.collapsed = ns.db.editor.collapsed or {}
+	local key = LaneKey(lane)
+	ns.db.editor.collapsed[key] = not ns.db.editor.collapsed[key] or nil
+	Editor:Refresh()
+end
+
+--- Lane of an entry; see LaneNames.
+local function LaneOf(entry)
+	if entry.kind == "cd" then return 1 end
+	if entry.kind == "event" then return 2 end
+	if entry.kind == "spell" then return (entry.role == "def" and 2) or (entry.role == "util" and 3) or 1 end
+	if entry.kind == "item" then return 3 end
+	return selectedTimeline.kind == "note" and 3 or 4
+end
+
+local function ShowDragLabel(marker)
+	dragLabel:ClearAllPoints()
+	dragLabel:SetPoint("BOTTOM", marker, "TOP", 0, 2)
+	dragLabel.text:SetText(ns.FormatTime(marker.entry.time))
+	dragLabel:SetWidth(dragLabel.text:GetStringWidth() + 12)
+	dragLabel:Show()
+end
+
+local function Marker_OnDragUpdate(marker)
+	local cursorX = GetCursorPosition() / track:GetEffectiveScale()
+	local t = (cursorX - marker.grab - track:GetLeft() + scrollX) / pps
+	t = ns.Clamp(math.floor(t + 0.5), 0, ViewLength())
+	if t ~= marker.entry.time then
+		marker.entry.time = t
+		marker.moved = true
+		PositionMarker(marker)
+		if detail.time then detail.time:SetValue(ns.FormatTime(t)) end
+	end
+	ShowDragLabel(marker)
+end
+
+local function Marker_OnMouseDown(marker, button)
+	if button ~= "LeftButton" then return end
+	GameTooltip:Hide()
+	Editor:SelectEntry(marker.entry, true)
+	marker.moved = false
+	-- Keep the marker under the cursor where it was grabbed; its left edge is its time.
+	local cursorX = GetCursorPosition() / track:GetEffectiveScale()
+	marker.grab = ns.Clamp(cursorX - track:GetLeft() - (marker.left or 0), 0, OUTER)
+	marker:SetFrameLevel(track:GetFrameLevel() + 20)
+	marker:SetScript("OnUpdate", Marker_OnDragUpdate)
+end
+
+local function Marker_OnMouseUp(marker)
+	marker:SetScript("OnUpdate", nil)
+	dragLabel:Hide()
+	if marker.moved then
+		ns.SortEntries(selectedTimeline)
+		Editor:Refresh()
+	end
+end
+
+local function Marker_OnEnter(marker)
+	if marker:GetScript("OnUpdate") then return end
+	local _, name = ns.GetEntryDisplay(marker.entry)
+	GameTooltip:SetOwner(marker, "ANCHOR_TOP")
+	GameTooltip:AddLine(ns.FormatTime(marker.entry.time) .. "  " .. name, 1, 1, 1)
+	GameTooltip:AddLine("Drag to change time", 0.7, 0.7, 0.7)
+	GameTooltip:Show()
+end
+
+local function GetMarker(index)
+	local marker = markers[index]
+	if not marker then
+		marker = W.IconButton(track.clip, MARKER)
+		marker.border = marker:CreateTexture(nil, "BACKGROUND")
+		marker.border:SetPoint("TOPLEFT", -BORDER, BORDER)
+		marker.border:SetPoint("BOTTOMRIGHT", BORDER, -BORDER)
+		marker.tail = track.clip:CreateTexture(nil, "ARTWORK")
+		marker.tail:SetColorTexture(W.C.accent[1], W.C.accent[2], W.C.accent[3], 0.45)
+		marker:SetScript("OnMouseDown", Marker_OnMouseDown)
+		marker:SetScript("OnMouseUp", Marker_OnMouseUp)
+		marker:SetScript("OnEnter", Marker_OnEnter)
+		marker:SetScript("OnLeave", GameTooltip_Hide)
+		markers[index] = marker
+	end
+	marker:Show()
+	return marker
+end
+
+local function GetTick(index)
+	local tick = ticks[index]
+	if not tick then
+		tick = {
+			line = track:CreateTexture(nil, "BORDER"),
+			label = track:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall"),
+		}
+		tick.line:SetColorTexture(1, 1, 1, 0.06)
+		tick.line:SetWidth(1)
+		ticks[index] = tick
+	end
+	tick.line:Show()
+	tick.label:Show()
+	return tick
+end
+
+local function CdMode()
+	return ns.db.editor.cdRows == "player" and "player" or "stack"
+end
+
+--- The track's bands, top to bottom, and which band an entry belongs to. Normally a
+--- band is a lane. With "per healer" the cooldown lane of a raid note is one band per
+--- healer who has a cooldown in the note, and one for everybody else.
+local function BuildBands()
+	local tl = selectedTimeline
+	local isNote = tl.kind == "note"
+	local names = LaneNames()
+	local list, byLane, byPlayer, others = {}, {}, {}, nil
+	local function Add(band)
+		band.rows, band.ends = 1, {}
+		table.insert(list, band)
+		return band
+	end
+	for lane = 1, #names do
+		local collapsed = IsLaneCollapsed(lane)
+		if lane == 1 and isNote and not collapsed and CdMode() == "player" then
+			local has, other = {}, false
+			for _, e in ipairs(tl.entries) do
+				if e.kind == "cd" then
+					local p = e.who and ns.Notes.FindPlayer(tl, e.who)
+					if p and p.role == "HEALER" then has[p] = true else other = true end
+				end
+			end
+			for _, p in ipairs(tl.players or {}) do
+				if has[p] then
+					byPlayer[p] = Add({ lane = 1, label = ns.Notes.ShortName(p.name), class = p.class })
+				end
+			end
+			if other or #list == 0 then
+				others = Add({ lane = 1, label = #list == 0 and names[1] or "Others" })
+			end
+		else
+			byLane[lane] = Add({ lane = lane, label = names[lane], header = true, collapsed = collapsed })
+		end
+	end
+	return list, function(entry)
+		local lane = LaneOf(entry)
+		if byLane[lane] then return byLane[lane] end
+		local p = entry.who and ns.Notes.FindPlayer(tl, entry.who)
+		return p and byPlayer[p] or others or list[1]
+	end
+end
+
+local function Band_OnEnter(self)
+	GameTooltip:SetOwner(self, "ANCHOR_TOP")
+	GameTooltip:AddLine(self.name, 1, 1, 1)
+	GameTooltip:AddLine(self.collapsed and "Click to show this row" or "Click to collapse " .. self.laneName,
+		W.C.muted[1], W.C.muted[2], W.C.muted[3])
+	GameTooltip:Show()
+end
+
+--- Background and name of a band; placed by RefreshTrack, since bands change height.
+--- Clicking the name collapses the lane to a thin strip, or opens it again.
+local function GetBand(index)
+	local band = track.bands[index]
+	if not band then
+		band = { bg = track:CreateTexture(nil, "BORDER") }
+		band.bg:SetColorTexture(W.C.field[1], W.C.field[2], W.C.field[3], 1)
+		local button = CreateFrame("Button", nil, track)
+		button:SetSize(LANE_LABEL_W - 4, OUTER)
+		local hl = button:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints()
+		hl:SetColorTexture(1, 1, 1, 0.08)
+		button.text = W.Label(button, "", "GameFontHighlightSmall")
+		button.text:SetPoint("LEFT", 2, 0)
+		button.text:SetPoint("RIGHT", -2, 0)
+		button.text:SetJustifyH("LEFT")
+		button.text:SetWordWrap(false)
+		button:SetScript("OnClick", function(self) ToggleLane(self.lane) end)
+		button:SetScript("OnEnter", Band_OnEnter)
+		button:SetScript("OnLeave", GameTooltip_Hide)
+		band.button = button
+		track.bands[index] = band
+	end
+	band.bg:Show()
+	band.button:Show()
+	return band
+end
+
+local function RefreshViewBar()
+	local zoom = Zoom()
+	viewBar.zoomLabel:SetText(zoom == 0 and "Fit" or (zoom .. " s"))
+	viewBar.zoomOut:SetEnabled(zoom ~= ZOOMS[1])
+	viewBar.zoomIn:SetEnabled(zoom ~= ZOOMS[#ZOOMS])
+	local isNote = selectedTimeline.kind == "note"
+	viewBar.rows:SetShown(isNote)
+	viewBar.rows:SetText(CdMode() == "player" and "Rows: per healer" or "Rows: stacked")
+	-- The scroll strip fills what the buttons leave; its thumb is the part in view.
+	local stripW = trackW - 106 - (isNote and 126 or 0)
+	local scrollable = contentW > trackW + 0.5
+	viewBar.strip:SetShown(scrollable)
+	viewBar.strip:SetWidth(stripW)
+	if scrollable then
+		local thumbW = math.max(24, stripW * trackW / contentW)
+		viewBar.travel = stripW - thumbW
+		viewBar.thumb:SetWidth(thumbW)
+		viewBar.thumb:ClearAllPoints()
+		viewBar.thumb:SetPoint("LEFT", viewBar.strip, "LEFT", viewBar.travel * scrollX / (contentW - trackW), 0)
+	end
+end
+
+local function RefreshTrack()
+	for _, m in ipairs(markers) do m:Hide() m.tail:Hide() end
+	for _, t in ipairs(ticks) do t.line:Hide() t.label:Hide() end
+	for _, b in ipairs(track.bands) do b.bg:Hide() b.button:Hide() end
+	viewBar.frame:SetShown(selectedTimeline ~= nil)
+	if not selectedTimeline then return end
+
+	UpdateScale()
+	local entries = ViewEntries()
+	if revealEntry then
+		for _, entry in ipairs(entries) do
+			if entry == revealEntry then
+				local x = entry.time * pps
+				if x < scrollX then
+					scrollX = x - TICK_PX
+				elseif x + OUTER > scrollX + trackW then
+					scrollX = x + OUTER + TICK_PX - trackW
+				end
+				scrollX = ns.Clamp(scrollX, 0, math.max(0, contentW - trackW))
+			end
+		end
+		revealEntry = nil
+	end
+
+	-- Rows: entries whose markers would cover each other go on the next row of their
+	-- band, up to MAX_ROWS; beyond that they share the row that is free soonest.
+	local bands, bandOf = BuildBands()
+	local rowOf, entryBand = {}, {}
+	for index, entry in ipairs(entries) do
+		local band = bandOf(entry)
+		entryBand[index] = band
+		if not band.collapsed then
+			local x = MarkerLeft(entry, OUTER)
+			local ends = band.ends
+			local row
+			for r = 1, MAX_ROWS do
+				if not ends[r] or ends[r] + GAP <= x then
+					row = r
+					break
+				end
+				if not row or ends[r] < ends[row] then row = r end
+			end
+			ends[row] = x + OUTER
+			rowOf[index] = row
+			if row > band.rows then band.rows = row end
+		end
+	end
+
+	-- Bands are as tall as their rows need; the window follows.
+	local y = -RULER_H
+	for index, band in ipairs(bands) do
+		local height = band.collapsed and COLLAPSED_H or band.rows * ROW_H
+		band.top = y
+		local widgets = GetBand(index)
+		widgets.bg:ClearAllPoints()
+		widgets.bg:SetPoint("TOPLEFT", 0, y)
+		widgets.bg:SetPoint("TOPRIGHT", 0, y)
+		widgets.bg:SetHeight(height - GAP)
+		local button = widgets.button
+		button.lane = band.lane
+		button.name = band.label
+		button.laneName = band.header and "this row" or "the cooldown rows"
+		button.collapsed = band.collapsed
+		if band.header then
+			button.text:SetText((band.collapsed and "> " or "v ") .. band.label)
+			button.text:SetTextColor(W.C.muted[1], W.C.muted[2], W.C.muted[3])
+		elseif band.class then
+			button.text:SetText(ns.ClassColored(band.class, band.label))
+			button.text:SetTextColor(1, 1, 1)
+		else
+			button.text:SetText(band.label)
+			button.text:SetTextColor(W.C.muted[1], W.C.muted[2], W.C.muted[3])
+		end
+		button:ClearAllPoints()
+		button:SetPoint("TOPLEFT", track, "TOPLEFT", -LANE_LABEL_W, y)
+		button:SetHeight(math.min(height - GAP, OUTER))
+		y = y - height
+	end
+	shownBands = bands
+	track:SetHeight(-y)
+	Editor.FitWindow()
+
+	-- Grid: only the steps in view.
+	local length = ViewLength()
+	local step = TickStep()
+	local i = 0
+	for t = math.floor(scrollX / pps / step) * step, length, step do
+		local x = TimeToX(t)
+		if x > trackW + 0.5 then break end
+		if x >= -0.5 then
+			i = i + 1
+			local tick = GetTick(i)
+			tick.line:ClearAllPoints()
+			tick.line:SetPoint("TOP", track, "TOPLEFT", x, -RULER_H)
+			tick.line:SetPoint("BOTTOM", track, "BOTTOMLEFT", x, 0)
+			tick.label:ClearAllPoints()
+			tick.label:SetPoint("TOP", track, "TOPLEFT", x, -2)
+			tick.label:SetText(ns.FormatTime(t))
+		end
+	end
+
+	for index, entry in ipairs(entries) do
+		local band = entryBand[index]
+		local marker = GetMarker(index)
+		marker.entry = entry
+		marker.lane = band.lane
+		marker.band = band
+		marker.row = rowOf[index] or 1
+		marker.mini = band.collapsed
+		marker.top = band.top - (marker.row - 1) * ROW_H
+		marker.icon:SetTexture(EntryIcon(entry))
+		marker.icon:SetShown(not marker.mini)
+		if marker.mini then
+			-- Collapsed lane: just a dash at the entry's time.
+			marker:SetSize(MINI_W, COLLAPSED_H - GAP - 2 * BORDER)
+		else
+			marker:SetSize(MARKER, MARKER)
+		end
+		if entry == selectedEntry then
+			marker.border:SetColorTexture(0.949, 0.722, 0.294, 1)
+		elseif marker.mini then
+			marker.border:SetColorTexture(W.C.accent[1], W.C.accent[2], W.C.accent[3], 1)
+		else
+			marker.border:SetColorTexture(W.C.bar[1], W.C.bar[2], W.C.bar[3], 1)
+		end
+		marker:SetFrameLevel(track:GetFrameLevel() + (entry == selectedEntry and 10 or 2))
+		PositionMarker(marker)
+	end
+	RefreshViewBar()
+end
+
+--- Scroll the track sideways (pixels of content from the left).
+local function ScrollTo(x)
+	x = ns.Clamp(x, 0, math.max(0, contentW - trackW))
+	if x == scrollX then return end
+	scrollX = x
+	RefreshTrack()
+end
+
+function Editor.SetZoom(zoom)
+	-- Keep the selected entry, or else the middle of the view, in the middle.
+	local anchor = selectedEntry and selectedEntry.time or (scrollX + trackW / 2) / pps
+	ns.db.editor.zoom = zoom ~= 0 and zoom or nil
+	if not selectedTimeline then return end
+	UpdateScale()
+	scrollX = anchor * pps - trackW / 2
+	Editor:Refresh()
+end
+
+--- One zoom step in (1) or out (-1).
+function Editor.StepZoom(direction)
+	for i, zoom in ipairs(ZOOMS) do
+		if zoom == Zoom() then
+			local nextZoom = ZOOMS[i + direction]
+			if nextZoom then Editor.SetZoom(nextZoom) end
+			return
+		end
+	end
+	Editor.SetZoom(0)
+end
+
+--------------------------------------------------------------------------------
+-- Entry list
+--
+
+local function GetListRow(index)
+	local row = listRows[index]
+	if not row then
+		row = CreateFrame("Button", nil, listContent)
+		row:SetSize(260, LIST_ROW_H)
+		row.bg = row:CreateTexture(nil, "BACKGROUND")
+		row.bg:SetAllPoints()
+		row.bg:SetColorTexture(W.C.selected[1], W.C.selected[2], W.C.selected[3], 1)
+		local hl = row:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints()
+		hl:SetColorTexture(1, 1, 1, 0.08)
+		row.time = W.Label(row, "", "GameFontNormal")
+		row.time:SetPoint("LEFT", 4, 0)
+		row.time:SetWidth(40)
+		row.icon = row:CreateTexture(nil, "ARTWORK")
+		row.icon:SetSize(18, 18)
+		row.icon:SetPoint("LEFT", 46, 0)
+		row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+		row.name = W.Label(row, "")
+		row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
+		row.name:SetPoint("RIGHT", -4, 0)
+		row.name:SetWordWrap(false)
+		row:SetScript("OnClick", function(self)
+			Editor:SelectEntry(self.entry)
+		end)
+		listRows[index] = row
+	end
+	row:Show()
+	return row
+end
+
+local function RefreshList()
+	for _, r in ipairs(listRows) do r:Hide() end
+	if not selectedTimeline then return end
+	local entries = ViewEntries()
+	for index, entry in ipairs(entries) do
+		local row = GetListRow(index)
+		row.entry = entry
+		row:SetPoint("TOPLEFT", listContent, "TOPLEFT", 0, -(index - 1) * LIST_ROW_H)
+		row.time:SetText(ns.FormatTime(entry.time))
+		row.icon:SetTexture(EntryIcon(entry))
+		local _, name = ns.GetEntryDisplay(entry)
+		row.name:SetText(name)
+		if entry.kind == "text" and entry.color then
+			row.name:SetTextColor(unpack(entry.color))
+		else
+			row.name:SetTextColor(1, 1, 1)
+		end
+		row.bg:SetShown(entry == selectedEntry)
+	end
+	listContent:SetHeight(math.max(1, #entries * LIST_ROW_H))
+end
+
+--------------------------------------------------------------------------------
+-- Detail panel (selected entry)
+--
+
+--- Two short lines for the detail panel, e.g. "Early: 10 s" / "Countdown: 5 s".
+local function WarnSummary(entry)
+	local early, warn = ns.EarlySeconds(entry), ns.WarnSeconds(entry)
+	local parts = {}
+	if early > 0 then table.insert(parts, "Early: " .. early .. " s") end
+	if warn > 0 then table.insert(parts, "Countdown: " .. warn .. " s") end
+	if #parts == 0 then return "No warning" end
+	return table.concat(parts, "\n")
+end
+
+local function RefreshDetail()
+	local entry = selectedEntry
+	detail.frame:SetShown(entry ~= nil)
+	detail.none:SetShown(selectedTimeline ~= nil and entry == nil)
+	if not entry then return end
+
+	local icon, name = ns.GetEntryDisplay(entry)
+	detail.icon:SetTexture(icon or TEXT_ICON)
+	detail.name:SetText(name)
+	local kindText = EntryKindLabel(entry)
+	if selectedTimeline.kind == "note" then
+		kindText = kindText .. " - for " .. ns.Notes.TargetLabel(entry.who)
+	end
+	detail.kind:SetText(kindText)
+	detail.time:SetValue(ns.FormatTime(entry.time))
+
+	local hasText = entry.kind ~= "cd"
+	detail.textLabel:SetShown(hasText)
+	detail.text:SetShown(hasText)
+	if entry.kind == "text" then
+		detail.textLabel:SetText("Text to show:")
+		detail.text:SetValue(entry.text or "")
+	elseif entry.kind == "event" then
+		detail.textLabel:SetText("Custom text (optional):")
+		detail.text:SetValue(entry.text or "")
+	else
+		detail.textLabel:SetText("Custom display text (optional):")
+		detail.text:SetValue(entry.label or "")
+	end
+	detail.color:SetShown(entry.kind == "text")
+	if entry.kind == "text" then detail.color:Refresh() end
+	detail.sound:Refresh()
+	detail.warn:SetText(WarnSummary(entry))
+end
+
+local function BuildDetail(parent)
+	local f = CreateFrame("Frame", nil, parent)
+	f:SetSize(270, 230)
+	detail.frame = f
+
+	detail.icon = f:CreateTexture(nil, "ARTWORK")
+	detail.icon:SetSize(36, 36)
+	detail.icon:SetPoint("TOPLEFT", 0, 0)
+	detail.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	detail.name = W.Label(f, "", "GameFontHighlightLarge")
+	detail.name:SetPoint("TOPLEFT", detail.icon, "TOPRIGHT", 8, -2)
+	detail.name:SetWidth(220)
+	detail.name:SetWordWrap(false)
+	detail.kind = W.Label(f, "", "GameFontDisableSmall")
+	detail.kind:SetPoint("TOPLEFT", detail.name, "BOTTOMLEFT", 0, -2)
+	detail.change = W.Button(f, "Edit...", 80, 20, function()
+		if selectedEntry and selectedTimeline.kind == "note" then
+			ns.NoteDialog:Open(selectedTimeline, selectedEntry.kind, selectedEntry)
+		elseif selectedEntry then
+			ns.EntryDialog:Open(selectedTimeline, nil, selectedEntry)
+		end
+	end)
+	detail.change:SetPoint("LEFT", detail.kind, "RIGHT", 10, 0)
+
+	local timeLabel = W.Label(f, "Time (m:ss):")
+	timeLabel:SetPoint("TOPLEFT", detail.icon, "BOTTOMLEFT", 0, -14)
+	detail.time = W.EditBox(f, 60, function(text)
+		local t = ns.ParseTime(text)
+		if t and selectedEntry then
+			selectedEntry.time = ns.Clamp(t, 0, ViewLength())
+			ns.SortEntries(selectedTimeline)
+		end
+		Editor:Refresh()
+	end)
+	detail.time:SetPoint("LEFT", timeLabel, "RIGHT", 12, 0)
+
+	-- Warnings are edited in the dialog ("Edit..."); here they are only summarised.
+	detail.warn = W.Label(f, "", "GameFontHighlightSmall")
+	detail.warn:SetPoint("LEFT", detail.time, "RIGHT", 14, 0)
+	detail.warn:SetWidth(120)
+
+	detail.textLabel = W.Label(f, "")
+	detail.textLabel:SetPoint("TOPLEFT", timeLabel, "BOTTOMLEFT", 0, -16)
+	detail.text = W.EditBox(f, 260, function(text)
+		if not selectedEntry then return end
+		if selectedEntry.kind == "text" then
+			selectedEntry.text = text
+		elseif selectedEntry.kind == "event" then
+			selectedEntry.text = (text ~= "") and text or nil
+		else
+			selectedEntry.label = (text ~= "") and text or nil
+		end
+		Editor:Refresh()
+	end)
+	detail.text:SetPoint("TOPLEFT", detail.textLabel, "BOTTOMLEFT", 4, -4)
+
+	detail.color = W.ColorSwatch(f, "Text color", function()
+		-- Called once while building, before any entry is selected.
+		if not selectedEntry then return nil end
+		selectedEntry.color = selectedEntry.color or { 1, 1, 1 }
+		return selectedEntry.color
+	end, function()
+		RefreshList()
+	end)
+	detail.color:SetPoint("TOPLEFT", detail.text, "BOTTOMLEFT", -4, -10)
+
+	local soundLabel = W.Label(f, "Sound at 0:")
+	soundLabel:SetPoint("TOPLEFT", detail.text, "BOTTOMLEFT", -4, -42)
+	detail.sound = W.MenuButton(f, 150, function()
+		return selectedEntry and ns.GetSoundName(selectedEntry.sound) or ""
+	end, function(_, root)
+		local function isSel(key) return selectedEntry.sound == key end
+		local function set(key)
+			selectedEntry.sound = key
+			ns.PlaySoundKey(key)
+			detail.sound:Refresh()
+		end
+		root:CreateRadio("Default (" .. ns.GetSoundName(ns.db.sound.atZero) .. ")", function() return selectedEntry.sound == nil end,
+			function() selectedEntry.sound = nil detail.sound:Refresh() end)
+		for _, sound in ipairs(ns.GetSounds()) do
+			root:CreateRadio(sound.name, isSel, set, sound.key)
+		end
+	end)
+	detail.sound:SetPoint("LEFT", soundLabel, "RIGHT", 10, 0)
+
+	local delete = W.Button(f, "Remove", 80, 22, function()
+		ns.RemoveEntry(selectedTimeline, selectedEntry)
+		selectedEntry = nil
+		Editor:Refresh()
+	end, "danger")
+	delete:SetPoint("TOPLEFT", soundLabel, "BOTTOMLEFT", 0, -16)
+
+	detail.none = W.Label(parent, "Select a row in the list or an icon on the timeline,\nor add something with the buttons above.", "GameFontDisable")
+	return f
+end
+
+--------------------------------------------------------------------------------
+-- Header (selected timeline)
+--
+
+--------------------------------------------------------------------------------
+-- Phase tabs (raid timelines and notes)
+--
+
+local PHASE_TABS_W = 380
+
+local function RefreshPhaseBar()
+	local tl = selectedTimeline
+	local phased = tl and ns.IsPhased(tl)
+	phaseBar.frame:SetShown(phased and true or false)
+	if not phased then return end
+	local phases = ns.GetPhases(tl)
+	if selectedPhase > #phases then selectedPhase = #phases end
+	local width = math.min(110, math.floor(PHASE_TABS_W / #phases))
+	for i, tab in ipairs(phaseBar.tabs) do
+		local p = phases[i]
+		if p then
+			tab:SetWidth(width)
+			tab:ClearAllPoints()
+			tab:SetPoint("LEFT", phaseBar.frame, "LEFT", (i - 1) * width, 0)
+			tab:SetText(i .. " " .. p.name)
+			tab:SetSelected(i == selectedPhase)
+			tab:Show()
+		else
+			tab:Hide()
+		end
+	end
+	phaseBar.add:ClearAllPoints()
+	phaseBar.add:SetPoint("LEFT", phaseBar.frame, "LEFT", #phases * width + 4, 0)
+	phaseBar.add:SetEnabled(#phases < ns.MAX_PHASES)
+	phaseBar.name:SetValue(phases[selectedPhase].name)
+	phaseBar.remove:SetEnabled(#phases > 1)
+end
+
+local function Phase_OnEnter(tab)
+	local tl = selectedTimeline
+	local p = tl and ns.GetPhases(tl)[tab.index]
+	if not p then return end
+	GameTooltip:SetOwner(tab, "ANCHOR_TOP")
+	GameTooltip:AddLine(p.name, 1, 1, 1)
+	GameTooltip:AddLine("Expected start " .. ns.FormatTime(ns.PhaseStart(tl, tab.index))
+		.. ", length " .. ns.FormatTime(p.length), 0.8, 0.8, 0.8)
+	GameTooltip:AddLine("Times in this tab count from the start of the phase. In the fight, BigWigs or DBM "
+		.. "starts the next phase; without them the expected start is used.", 0.7, 0.7, 0.7, true)
+	GameTooltip:Show()
+end
+
+StaticPopupDialogs["CRITREMINDER_DELETE_PHASE"] = {
+	text = "Remove phase \"%s\" and its events?",
+	button1 = "Remove",
+	button2 = "Cancel",
+	OnAccept = function(_, timeline)
+		ns.RemovePhase(timeline, selectedPhase)
+		selectedEntry = nil
+		Editor:Refresh()
+	end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+	preferredIndex = 3,
+}
+
+local function BuildPhaseBar(parent)
+	local f = CreateFrame("Frame", nil, parent)
+	f:SetPoint("TOPLEFT", 12, -76)
+	f:SetSize(trackW + LANE_LABEL_W, 22)
+	phaseBar.frame = f
+	phaseBar.tabs = {}
+	for i = 1, ns.MAX_PHASES do
+		local tab = W.Button(f, "", 100, 22, function(self)
+			selectedPhase = self.index
+			selectedEntry = nil
+			scrollX = 0
+			Editor:Refresh()
+		end)
+		tab.index = i
+		tab:SetScript("OnEnter", Phase_OnEnter)
+		tab:SetScript("OnLeave", GameTooltip_Hide)
+		phaseBar.tabs[i] = tab
+	end
+	phaseBar.add = W.Button(f, "+", 24, 22, function()
+		local index = ns.AddPhase(selectedTimeline, selectedPhase)
+		if index then
+			selectedPhase, selectedEntry = index, nil
+			Editor:Refresh()
+		end
+	end)
+	phaseBar.remove = W.Button(f, "Remove", 70, 22, function()
+		local p = ns.GetPhases(selectedTimeline)[selectedPhase]
+		StaticPopup_Show("CRITREMINDER_DELETE_PHASE", p.name, nil, selectedTimeline)
+	end, "danger")
+	phaseBar.remove:SetPoint("RIGHT", f, "RIGHT", 0, 0)
+	phaseBar.name = W.EditBox(f, 100, function(text)
+		if text ~= "" and selectedTimeline then
+			ns.GetPhases(selectedTimeline)[selectedPhase].name = text
+		end
+		Editor:Refresh()
+	end)
+	phaseBar.name:SetPoint("RIGHT", phaseBar.remove, "LEFT", -8, 0)
+end
+
+local function RefreshHeader()
+	local tl = selectedTimeline
+	timelinesPanel.right:SetShown(tl ~= nil)
+	emptyHint:SetShown(tl == nil)
+	if not tl then return end
+	local isRaid = tl.kind == "raid" or tl.kind == "note"
+	local kindText = ns.KIND_LABELS[tl.kind]
+	if isRaid then
+		local boss = ns.GetBoss(tl.encounterID)
+		kindText = kindText .. " - " .. (boss and boss.name or "?")
+		if tl.kind == "note" and tl.author and tl.author ~= ns.PlayerName() then
+			kindText = kindText .. "  |cff888888(from " .. tl.author .. ")|r"
+		end
+	end
+	header.kind:SetText(kindText)
+	header.name:SetValue(tl.name)
+	header.spec:Refresh()
+	header.difficulty:Refresh()
+	header.difficulty:SetShown(isRaid)
+	header.spec:SetShown(tl.kind ~= "note")
+	header.spec:ClearAllPoints()
+	header.spec:SetPoint("LEFT", isRaid and header.difficulty or header.name, "RIGHT", 10, 0)
+	header.enabled:ClearAllPoints()
+	header.enabled:SetPoint("LEFT", tl.kind == "note" and header.difficulty or header.spec, "RIGHT", 10, 0)
+	header.send:SetShown(tl.kind == "note")
+	for _, b in ipairs(header.timelineButtons) do b:SetShown(tl.kind ~= "note") end
+	for _, b in ipairs(header.noteButtons) do b:SetShown(tl.kind == "note") end
+	header.length:SetValue(ns.FormatTime(ViewLength()))
+	header.lengthLabel:SetText(isRaid and "Phase length:" or "Length (m:ss):")
+	RefreshPhaseBar()
+	header.enabled:SetShown(tl.kind ~= "custom")
+	header.enabled:Refresh()
+	header.useControl:SetShown(tl.kind == "custom")
+	header.useControl:SetEnabled(ns.db.control.selected ~= tl.id)
+	header.useControl:SetText(ns.db.control.selected == tl.id and "Selected in control frame" or "Use in control frame")
+	local running = ns.Engine:IsTimelineRunning(tl)
+	header.play:SetText(running and "Stop" or "Play")
+	header.play:SetEnabled(ns.Engine.HasContent(tl) or running)
+end
+
+--- Row under the add buttons: the automatic entries of an own timeline (spells reminded
+--- each time they are ready, no fixed time). Click to edit, right-click to remove.
+local function TrackedIcon(index)
+	local row = header.tracked
+	local icon = row.icons[index]
+	if not icon then
+		icon = W.IconButton(row, 22)
+		icon:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		icon:SetScript("OnEnter", function(self)
+			local _, name = ns.GetEntryDisplay(self.entry)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(name, 1, 1, 1)
+			GameTooltip:AddLine("Tracked automatically: you are reminded each time it is ready, counted from when you use it.",
+				W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
+			GameTooltip:AddLine(ns.Tracker.Describe(self.entry.spellID), W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
+			GameTooltip:AddLine("Click to edit, right-click to stop tracking", 0.7, 0.7, 0.7)
+			GameTooltip:Show()
+		end)
+		icon:SetScript("OnLeave", GameTooltip_Hide)
+		icon:SetScript("OnClick", function(self, button)
+			GameTooltip:Hide()
+			if button == "RightButton" then
+				ns.Tracker.Remove(selectedTimeline, self.entry.spellID)
+			else
+				ns.EntryDialog:Open(selectedTimeline, nil, self.entry)
+			end
+		end)
+		row.icons[index] = icon
+	end
+	return icon
+end
+
+local function RefreshTracked()
+	local row = header.tracked
+	local tl = selectedTimeline
+	row:SetShown(tl ~= nil and tl.kind ~= "note")
+	if not tl or tl.kind == "note" then return end
+	local autos = tl.autos or {}
+	local last = row.label
+	for i, entry in ipairs(autos) do
+		local icon = TrackedIcon(i)
+		icon.entry = entry
+		icon.icon:SetTexture(EntryIcon(entry))
+		icon:ClearAllPoints()
+		icon:SetPoint("LEFT", last, "RIGHT", i == 1 and 8 or 3, 0)
+		icon:Show()
+		last = icon
+	end
+	for i = #autos + 1, #row.icons do row.icons[i]:Hide() end
+	row.hint:ClearAllPoints()
+	row.hint:SetPoint("LEFT", last, "RIGHT", 8, 0)
+	row.hint:SetShown(#autos == 0)
+end
+
+local function BuildHeader(parent)
+	header.kind = W.Label(parent, "", "GameFontNormalSmall")
+	header.kind:SetPoint("TOPLEFT", 2, 0)
+
+	header.name = W.EditBox(parent, 170, function(text)
+		if not selectedTimeline then return end
+		if text ~= "" then selectedTimeline.name = text end
+		ns:Send("TIMELINES_CHANGED")
+		Editor:Refresh()
+	end)
+	header.name:SetPoint("TOPLEFT", 6, -14)
+
+	header.spec = W.MenuButton(parent, 110, function()
+		return selectedTimeline and ns.GetSpecName(selectedTimeline.specID) or ""
+	end, function(_, root)
+		local function isSel(id) return selectedTimeline.specID == id end
+		local function set(id) selectedTimeline.specID = id header.spec:Refresh() end
+		root:CreateRadio("All specs", function() return selectedTimeline.specID == nil end, function()
+			selectedTimeline.specID = nil
+			header.spec:Refresh()
+		end)
+		for _, spec in ipairs(ns.GetPlayerSpecs()) do
+			root:CreateRadio(spec.name, isSel, set, spec.id)
+		end
+	end)
+	header.spec:SetPoint("LEFT", header.name, "RIGHT", 10, 0)
+
+	-- Difficulty as a segmented control.
+	local SEG_W = 50
+	header.difficulty = CreateFrame("Frame", nil, parent)
+	header.difficulty:SetSize(SEG_W * #ns.DIFFICULTIES, 22)
+	local segments = {}
+	for i, d in ipairs(ns.DIFFICULTIES) do
+		local seg = W.Button(header.difficulty, d.name, SEG_W, 22, function()
+			selectedTimeline.difficultyID = d.id
+			ns.db.editor.difficulty = d.id
+			-- Keep one active timeline per boss and difficulty.
+			if selectedTimeline.enabled then ns.SetActive(selectedTimeline, true) end
+			Editor:Refresh()
+		end)
+		seg:SetPoint("LEFT", (i - 1) * SEG_W, 0)
+		seg.difficultyID = d.id
+		segments[i] = seg
+	end
+	function header.difficulty:Refresh()
+		for _, seg in ipairs(segments) do
+			seg:SetSelected(selectedTimeline ~= nil and selectedTimeline.difficultyID == seg.difficultyID)
+		end
+	end
+	header.difficulty:SetPoint("LEFT", header.name, "RIGHT", 10, 0)
+
+	header.enabled = W.Checkbox(parent, "Active", function()
+		return selectedTimeline and selectedTimeline.enabled
+	end, function(value)
+		ns.SetActive(selectedTimeline, value)
+		RefreshSidebar()
+	end)
+	header.enabled:SetPoint("LEFT", header.spec, "RIGHT", 10, 0)
+
+	header.useControl = W.Button(parent, "Use in control frame", 160, 22, function()
+		ns.Control:Select(selectedTimeline)
+		ns.Control:SetShown(true)
+		Editor:Refresh()
+	end)
+	header.useControl:SetPoint("LEFT", header.spec, "RIGHT", 10, 0)
+
+	local lengthLabel = W.Label(parent, "Length (m:ss):")
+	header.lengthLabel = lengthLabel
+	lengthLabel:SetPoint("TOPLEFT", header.name, "BOTTOMLEFT", -4, -10)
+	header.length = W.EditBox(parent, 50, function(text)
+		local t = ns.ParseTime(text)
+		if t and selectedTimeline then
+			local phased = ns.IsPhased(selectedTimeline)
+			local minLength = phased and 5 or 30
+			for _, e in ipairs(ViewEntries()) do
+				if e.time > minLength then minLength = e.time end
+			end
+			if phased then
+				ns.GetPhases(selectedTimeline)[selectedPhase].length = ns.Clamp(t, minLength, 1800)
+				ns.SyncLength(selectedTimeline)
+			else
+				selectedTimeline.length = ns.Clamp(t, minLength, 1800)
+			end
+		end
+		Editor:Refresh()
+	end)
+	header.length:SetPoint("LEFT", lengthLabel, "RIGHT", 10, 0)
+
+	header.play = W.Button(parent, "Play", 90, 22, nil, "primary")
+	header.play:SetScript("OnClick", function()
+		if ns.Engine:IsTimelineRunning(selectedTimeline) then
+			ns.Engine:Stop("manual")
+		else
+			ns.Engine:Start(selectedTimeline, "custom")
+		end
+	end)
+	header.play:SetPoint("LEFT", header.length, "RIGHT", 16, 0)
+
+	header.send = W.Button(parent, "Send to raid", 110, 22, function()
+		ns.Comms:SendNote(selectedTimeline)
+	end)
+	header.send:SetPoint("LEFT", header.play, "RIGHT", 6, 0)
+
+	-- Export/delete share the second row with length/play, clear of the
+	-- spec/active/control widgets on the first row.
+	local delete = W.Button(parent, "Delete", 70, 22, function()
+		StaticPopup_Show("CRITREMINDER_DELETE_TIMELINE", selectedTimeline.name, nil, selectedTimeline)
+	end, "danger")
+	delete:SetPoint("RIGHT", parent, "RIGHT", -4, 0)
+	delete:SetPoint("TOP", header.play, "TOP", 0, 0)
+
+	local export = W.Button(parent, "Export", 80, 22, function()
+		ns.ImportExport.ShowExport(selectedTimeline)
+	end)
+	export:SetPoint("RIGHT", delete, "LEFT", -4, 0)
+
+	-- Anchored next to the add buttons in BuildTimelinesPanel.
+	local hint = W.Label(parent, "", "GameFontDisableSmall")
+	hint:SetWidth(290)
+	header.hint = hint
+end
+
+StaticPopupDialogs["CRITREMINDER_DELETE_TIMELINE"] = {
+	text = "Delete timeline \"%s\"?",
+	button1 = "Delete",
+	button2 = "Cancel",
+	OnAccept = function(_, timeline)
+		if selectedTimeline == timeline then
+			selectedTimeline, selectedEntry = nil, nil
+		end
+		ns.DeleteTimeline(timeline)
+		Editor:Refresh()
+	end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+	preferredIndex = 3,
+}
+
+--------------------------------------------------------------------------------
+-- Adding entries
+--
+
+local function NextFreeTime()
+	local entries = ViewEntries()
+	local t
+	if selectedEntry and (not ns.IsPhased(selectedTimeline) or (selectedEntry.phase or 1) == selectedPhase) then
+		t = selectedEntry.time + 10
+	elseif #entries > 0 then
+		t = entries[#entries].time + 10
+	else
+		t = ns.IsPhased(selectedTimeline) and selectedPhase > 1 and 5 or 30
+	end
+	return ns.Clamp(t, 0, ViewLength())
+end
+
+local function OpenAddDialog(kind)
+	ns.EntryDialog:Open(selectedTimeline, kind, nil, NextFreeTime())
+end
+
+--------------------------------------------------------------------------------
+-- Build
+--
+
+local function UpdateHint()
+	local tl = selectedTimeline
+	if not tl then return end
+	if tl.kind == "dummy" then
+		header.hint:SetText("Starts when you enter combat outside instances, if the timeline is active.")
+	elseif tl.kind == "custom" then
+		header.hint:SetText("Started with the Start button in the control frame.")
+	elseif tl.kind == "raid" then
+		header.hint:SetText("Starts at the pull of this boss on this difficulty, if active.")
+	else
+		header.hint:SetText("")
+	end
+end
+
+local function Tip(button, title, body)
+	button:HookScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine(title, 1, 1, 1)
+		GameTooltip:AddLine(body, W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
+		GameTooltip:Show()
+	end)
+	button:HookScript("OnLeave", GameTooltip_Hide)
+end
+
+--- Under the track: scroll strip, cooldown row mode (raid notes) and zoom.
+local function BuildViewBar(parent)
+	local bar = CreateFrame("Frame", nil, parent)
+	bar:SetPoint("TOPLEFT", track, "BOTTOMLEFT", 0, -4)
+	bar:SetPoint("TOPRIGHT", track, "BOTTOMRIGHT", 0, -4)
+	bar:SetHeight(VIEW_BAR_H)
+	viewBar.frame = bar
+
+	viewBar.zoomIn = W.Button(bar, "+", 22, 20, function() Editor.StepZoom(1) end)
+	viewBar.zoomIn:SetPoint("RIGHT")
+	Tip(viewBar.zoomIn, "Zoom in", "15, 10 or 5 seconds per step. Shift + mouse wheel on the track does the same.")
+	viewBar.zoomLabel = W.Button(bar, "Fit", 46, 20, function() Editor.SetZoom(0) end, "ghost")
+	viewBar.zoomLabel:SetPoint("RIGHT", viewBar.zoomIn, "LEFT", -4, 0)
+	Tip(viewBar.zoomLabel, "Zoom", "Click to fit the whole phase in the window.")
+	viewBar.zoomOut = W.Button(bar, "-", 22, 20, function() Editor.StepZoom(-1) end)
+	viewBar.zoomOut:SetPoint("RIGHT", viewBar.zoomLabel, "LEFT", -4, 0)
+	Tip(viewBar.zoomOut, "Zoom out", "Shift + mouse wheel on the track does the same.")
+
+	viewBar.rows = W.Button(bar, "", 116, 20, function()
+		ns.db.editor.cdRows = ns.db.editor.cdRows ~= "player" and "player" or nil
+		Editor:Refresh()
+	end)
+	viewBar.rows:SetPoint("RIGHT", viewBar.zoomOut, "LEFT", -10, 0)
+	Tip(viewBar.rows, "Cooldown rows", "Stacked: cooldowns at the same time go under each other, whoever they belong to.\nPer healer: every healer with a cooldown gets rows of their own, everybody else shares \"Others\".")
+
+	-- Scroll strip with a thumb to drag; a click beside the thumb jumps there.
+	local strip = CreateFrame("Button", nil, bar)
+	strip:SetPoint("LEFT")
+	strip:SetHeight(8)
+	local stripBg = strip:CreateTexture(nil, "BACKGROUND")
+	stripBg:SetAllPoints()
+	stripBg:SetColorTexture(W.C.field[1], W.C.field[2], W.C.field[3], 1)
+	viewBar.strip = strip
+	local thumb = CreateFrame("Button", nil, strip)
+	thumb:SetHeight(8)
+	local thumbFill = thumb:CreateTexture(nil, "ARTWORK")
+	thumbFill:SetAllPoints()
+	thumbFill:SetColorTexture(W.C.accent[1], W.C.accent[2], W.C.accent[3], 0.6)
+	local thumbHl = thumb:CreateTexture(nil, "HIGHLIGHT")
+	thumbHl:SetAllPoints()
+	thumbHl:SetColorTexture(1, 1, 1, 0.25)
+	viewBar.thumb = thumb
+	local function CursorX()
+		return GetCursorPosition() / strip:GetEffectiveScale()
+	end
+	thumb:SetScript("OnMouseDown", function(self)
+		local startCursor, startScroll = CursorX(), scrollX
+		self:SetScript("OnUpdate", function()
+			if viewBar.travel and viewBar.travel > 0 then
+				ScrollTo(startScroll + (CursorX() - startCursor) * (contentW - trackW) / viewBar.travel)
+			end
+		end)
+	end)
+	thumb:SetScript("OnMouseUp", function(self)
+		self:SetScript("OnUpdate", nil)
+	end)
+	strip:SetScript("OnMouseDown", function(self)
+		local at = (CursorX() - (self:GetLeft() or 0)) / math.max(1, self:GetWidth())
+		ScrollTo(at * contentW - trackW / 2)
+	end)
+end
+
+--- Window size and what is shown: the boss list can be hidden and the window can
+--- fill the screen; the track takes the width that is left.
+local function ApplyLayout()
+	local e = ns.db.editor
+	local frameW = e.maximized and UIParent:GetWidth() or WINDOW_W
+	frame:SetWidth(frameW)
+	if e.maximized then
+		frame:ClearAllPoints()
+		frame:SetPoint("CENTER")
+		frame:SetHeight(UIParent:GetHeight())
+	end
+	sidebar:SetShown(not e.sidebarHidden)
+	rightPanel:ClearAllPoints()
+	if e.sidebarHidden then
+		rightPanel:SetPoint("TOPLEFT", timelinesPanel, "TOPLEFT", 0, 0)
+	else
+		rightPanel:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", SIDEBAR_GAP, 0)
+	end
+	rightPanel:SetPoint("BOTTOMRIGHT")
+	-- 20 = panel margins, 24 = space around the track inside its card.
+	local used = 20 + 24 + LANE_LABEL_W + (e.sidebarHidden and 0 or SIDEBAR_W + SIDEBAR_GAP)
+	trackW = math.max(300, frameW - used)
+	track:SetWidth(trackW)
+	phaseBar.frame:SetWidth(trackW + LANE_LABEL_W)
+	frame.maximize:SetText(e.maximized and "Restore" or "Maximize")
+	frame.hideList:SetText(e.sidebarHidden and "Show boss list" or "Hide boss list")
+end
+
+local function BuildTimelinesPanel(parent)
+	local panel = CreateFrame("Frame", nil, parent)
+	panel:SetPoint("TOPLEFT", 10, -40)
+	panel:SetPoint("BOTTOMRIGHT", -10, 10)
+	timelinesPanel = panel
+
+	sidebar = CreateFrame("Frame", nil, panel)
+	sidebar:SetPoint("TOPLEFT")
+	sidebar:SetPoint("BOTTOMLEFT")
+	sidebar:SetWidth(SIDEBAR_W)
+	local sbBg = sidebar:CreateTexture(nil, "BACKGROUND")
+	sbBg:SetAllPoints()
+	sbBg:SetColorTexture(W.C.panel[1], W.C.panel[2], W.C.panel[3], 1)
+	local import = W.Button(sidebar, "Import from text...", SIDEBAR_W - 16, 22, function()
+		ns.ImportExport.ShowImport()
+	end, "ghost")
+	import:SetPoint("BOTTOM", 0, 8)
+	local roster = W.Button(sidebar, "Raid roster...", SIDEBAR_W - 16, 22, function()
+		ns.Roster:Toggle()
+	end)
+	roster:SetPoint("BOTTOM", import, "TOP", 0, 4)
+
+	local scroll = CreateFrame("ScrollFrame", nil, sidebar, "UIPanelScrollFrameTemplate")
+	scroll:SetPoint("TOPLEFT", 4, -4)
+	scroll:SetPoint("BOTTOMRIGHT", -24, 64)
+	sidebarContent = CreateFrame("Frame", nil, scroll)
+	sidebarContent:SetSize(ROW_W, 10)
+	scroll:SetScrollChild(sidebarContent)
+	sidebar.raidTitle = W.Caption(sidebarContent, "Raid - " .. ns.GameData.raid.name)
+
+	local right = CreateFrame("Frame", nil, panel)
+	right:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", SIDEBAR_GAP, 0)
+	right:SetPoint("BOTTOMRIGHT")
+	panel.right = right
+	rightPanel = right
+
+	emptyHint = W.Label(panel, "Create a timeline with \"+ New\" on the left, or click a boss.\n\nTarget dummy: starts automatically when you enter combat.\nCustom: started by hand from the control frame.\nBoss: your own timeline, or a raid note for the whole raid.", "GameFontDisable")
+	emptyHint:SetPoint("CENTER", panel, "CENTER", SIDEBAR_W / 2, 40)
+
+	BuildHeader(right)
+
+	-- Track
+	track = CreateFrame("Frame", nil, right)
+	track:SetSize(trackW, RULER_H + LANES * ROW_H)
+	track:SetPoint("TOPLEFT", 12 + LANE_LABEL_W, -106)
+	-- Markers live in a clipping frame, so those scrolled out of view are cut off.
+	track.clip = CreateFrame("Frame", nil, track)
+	track.clip:SetAllPoints()
+	track.clip:SetClipsChildren(true)
+	track.bands = {}
+	BuildPhaseBar(right)
+	BuildViewBar(right)
+	-- Card behind the phase tabs, the track and its scroll bar.
+	local card = right:CreateTexture(nil, "BACKGROUND")
+	card:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -68)
+	card:SetPoint("BOTTOMRIGHT", track, "BOTTOMRIGHT", 12, -8 - VIEW_BAR_H - 4)
+	card:SetColorTexture(W.C.panel[1], W.C.panel[2], W.C.panel[3], 1)
+	-- Empty track: click deselects, dragging moves the view when zoomed in.
+	track:EnableMouse(true)
+	track:SetScript("OnMouseDown", function(self, button)
+		Editor:SelectEntry(nil)
+		if button == "LeftButton" and contentW > trackW then
+			self.panCursor = GetCursorPosition() / self:GetEffectiveScale()
+			self.panScroll = scrollX
+			self:SetScript("OnUpdate", function()
+				local cursorX = GetCursorPosition() / self:GetEffectiveScale()
+				ScrollTo(self.panScroll - (cursorX - self.panCursor))
+			end)
+		end
+	end)
+	track:SetScript("OnMouseUp", function(self)
+		self:SetScript("OnUpdate", nil)
+	end)
+	-- Mouse wheel moves the view; with Shift it zooms.
+	track:EnableMouseWheel(true)
+	track:SetScript("OnMouseWheel", function(_, delta)
+		if IsShiftKeyDown() then
+			Editor.StepZoom(delta > 0 and 1 or -1)
+		else
+			ScrollTo(scrollX - delta * TICK_PX)
+		end
+	end)
+
+	dragLabel = CreateFrame("Frame", nil, track, "BackdropTemplate")
+	dragLabel:SetHeight(18)
+	dragLabel:SetFrameLevel(track:GetFrameLevel() + 30)
+	dragLabel:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
+	dragLabel:SetBackdropColor(W.C.bar[1], W.C.bar[2], W.C.bar[3], 0.95)
+	dragLabel.text = W.Label(dragLabel, "", "GameFontNormal")
+	dragLabel.text:SetPoint("CENTER")
+	dragLabel:Hide()
+
+	-- Add buttons
+	local addSpell = W.Button(right, "+ Offensive", 90, 22, function() OpenAddDialog("off") end)
+	addSpell:SetPoint("TOPLEFT", track, "BOTTOMLEFT", -LANE_LABEL_W - 6, -18 - VIEW_BAR_H - 4)
+	local addDef = W.Button(right, "+ Defensive", 90, 22, function() OpenAddDialog("def") end)
+	addDef:SetPoint("LEFT", addSpell, "RIGHT", 6, 0)
+	local addItem = W.Button(right, "+ Utility", 90, 22, function() OpenAddDialog("item") end)
+	addItem:SetPoint("LEFT", addDef, "RIGHT", 6, 0)
+	local addText = W.Button(right, "+ Text", 90, 22, function() OpenAddDialog("text") end)
+	addText:SetPoint("LEFT", addItem, "RIGHT", 6, 0)
+	header.hint:SetPoint("LEFT", addText, "RIGHT", 14, 0)
+	header.timelineButtons = { addSpell, addDef, addItem, addText }
+	-- What each kind is for, as on the tabs of the entry dialog.
+	for tab, button in pairs({ off = addSpell, def = addDef, item = addItem, text = addText }) do
+		button:HookScript("OnEnter", function(self)
+			local info = ns.EntryDialog.TABS[tab]
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(info.label, 1, 1, 1)
+			GameTooltip:AddLine(info.help, 0.7, 0.7, 0.7, true)
+			GameTooltip:Show()
+		end)
+		button:HookScript("OnLeave", GameTooltip_Hide)
+	end
+
+	-- Raid notes have their own entry kinds, same place.
+	local addCd = W.Button(right, "+ Cooldown", 100, 22, function()
+		ns.NoteDialog:Open(selectedTimeline, "cd", nil, NextFreeTime())
+	end)
+	addCd:SetPoint("TOPLEFT", track, "BOTTOMLEFT", -LANE_LABEL_W - 6, -18 - VIEW_BAR_H - 4)
+	local addEvent = W.Button(right, "+ Raid event", 100, 22, function()
+		ns.NoteDialog:Open(selectedTimeline, "event", nil, NextFreeTime())
+	end)
+	addEvent:SetPoint("LEFT", addCd, "RIGHT", 6, 0)
+	local addNoteText = W.Button(right, "+ Note text", 100, 22, function()
+		ns.NoteDialog:Open(selectedTimeline, "text", nil, NextFreeTime())
+	end)
+	addNoteText:SetPoint("LEFT", addEvent, "RIGHT", 6, 0)
+	local mySpells = W.Button(right, "My spells...", 100, 22, function()
+		ns.Choices:Open(selectedTimeline)
+	end)
+	mySpells:SetPoint("LEFT", addNoteText, "RIGHT", 14, 0)
+	-- The note's own players (sent with the note); added from a raid roster.
+	local players = W.Button(right, "Players...", 90, 22, function()
+		ns.Roster:Open(selectedTimeline)
+	end)
+	players:SetPoint("LEFT", mySpells, "RIGHT", 6, 0)
+	header.noteButtons = { addCd, addEvent, addNoteText, mySpells, players }
+
+	-- Automatic entries (own timelines), filled by RefreshTracked.
+	local tracked = CreateFrame("Frame", nil, right)
+	tracked:SetPoint("TOPLEFT", addSpell, "BOTTOMLEFT", 2, -6)
+	tracked:SetSize(500, 24)
+	tracked.label = W.Label(tracked, "Tracked automatically:", "GameFontHighlightSmall")
+	tracked.label:SetTextColor(W.C.accent[1], W.C.accent[2], W.C.accent[3])
+	tracked.label:SetPoint("LEFT")
+	tracked.icons = {}
+	tracked.hint = W.Label(tracked, "none - choose \"Track automatically\" when you add a spell", "GameFontDisableSmall")
+	header.tracked = tracked
+
+	-- Entry list
+	list = CreateFrame("ScrollFrame", nil, right, "UIPanelScrollFrameTemplate")
+	list:SetPoint("TOPLEFT", addSpell, "BOTTOMLEFT", 0, -40)
+	list:SetSize(262, LIST_H)
+	local listBg = right:CreateTexture(nil, "BACKGROUND")
+	listBg:SetPoint("TOPLEFT", list, "TOPLEFT", -2, 2)
+	listBg:SetPoint("BOTTOMRIGHT", list, "BOTTOMRIGHT", 2, -2)
+	listBg:SetColorTexture(W.C.panel[1], W.C.panel[2], W.C.panel[3], 1)
+	listContent = CreateFrame("Frame", nil, list)
+	listContent:SetSize(260, 10)
+	list:SetScrollChild(listContent)
+
+	-- Detail
+	local d = BuildDetail(right)
+	d:SetPoint("TOPLEFT", list, "TOPRIGHT", 36, 0)
+	detail.none:SetPoint("TOPLEFT", list, "TOPRIGHT", 36, -4)
+end
+
+local function ShowTab(name)
+	timelinesPanel:SetShown(name == "timelines")
+	settingsPanel:SetShown(name == "settings")
+	frame.tabTimelines.line:SetShown(name == "timelines")
+	frame.tabSettings.line:SetShown(name == "settings")
+	if name == "settings" then ns.Settings:Refresh() end
+end
+
+--- The window is as tall as the track needs; the top edge stays where it is.
+--- Maximized, the window keeps its size and the entry list takes what is left.
+function Editor.FitWindow()
+	local trackH = track:GetHeight()
+	if ns.db.editor.maximized then
+		list:SetHeight(math.max(100, frame:GetHeight() - WINDOW_BASE_H - trackH + LIST_H))
+		return
+	end
+	list:SetHeight(LIST_H)
+	local height = WINDOW_BASE_H + trackH
+	if math.abs(frame:GetHeight() - height) < 0.5 then return end
+	local left, top = frame:GetLeft(), frame:GetTop()
+	frame:SetHeight(height)
+	if left and top then
+		frame:ClearAllPoints()
+		frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+	end
+end
+
+function Editor.SetMaximized(on)
+	ns.db.editor.maximized = on and true or nil
+	if not on then
+		-- Back to where the window was.
+		local p = ns.db.editor.point
+		frame:ClearAllPoints()
+		if p and p[1] then
+			frame:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+		else
+			frame:SetPoint("CENTER")
+		end
+	end
+	Editor:Refresh()
+end
+
+function Editor.SetSidebarHidden(hidden)
+	ns.db.editor.sidebarHidden = hidden and true or nil
+	Editor:Refresh()
+end
+
+--- For tests: the view, the lanes (rows, collapsed), the bands and each marker.
+function Editor.TrackState()
+	local state = {
+		height = track:GetHeight(), trackW = trackW, contentW = contentW, pps = pps, scrollX = scrollX,
+		step = TickStep(), lanes = {}, bands = {}, markers = {},
+	}
+	for _, band in ipairs(shownBands) do
+		local lane = state.lanes[band.lane] or { rows = 0 }
+		lane.rows = math.max(lane.rows, band.rows)
+		lane.collapsed = band.collapsed
+		state.lanes[band.lane] = lane
+		table.insert(state.bands, { lane = band.lane, label = band.label, rows = band.rows })
+	end
+	for _, m in ipairs(markers) do
+		if m:IsShown() then
+			state.markers[m.entry] = { lane = m.lane, row = m.row, left = m.left, mini = m.mini, band = m.band.label }
+		end
+	end
+	return state
+end
+
+Editor.ToggleLane = ToggleLane
+
+local function Build()
+	W = ns.W
+	frame = W.Window("CritReminderEditor", "Crit Reminder", WINDOW_W, WINDOW_BASE_H + RULER_H + LANES * ROW_H)
+	frame:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		if ns.db.editor.maximized then return end -- keep the place to restore to
+		ns.db.editor.point = ns.db.editor.point or {}
+		ns.SavePoint(self, ns.db.editor.point)
+	end)
+	-- Closing mid-drag means the marker never gets OnMouseUp; end the drag here.
+	frame:SetScript("OnHide", function()
+		for _, m in ipairs(markers) do
+			m:SetScript("OnUpdate", nil)
+		end
+		if track then track:SetScript("OnUpdate", nil) end
+		if viewBar.thumb then viewBar.thumb:SetScript("OnUpdate", nil) end
+		if dragLabel then dragLabel:Hide() end
+	end)
+	local p = ns.db.editor.point
+	if p and p[1] then
+		frame:ClearAllPoints()
+		frame:SetPoint(p[1], UIParent, p[2], p[3], p[4])
+	end
+
+	-- Title bar: name in the accent colour, tabs, and the frame controls on the right.
+	frame.title:SetTextColor(W.C.accent[1], W.C.accent[2], W.C.accent[3])
+	local function Tab(text, width, name)
+		local tab = W.Button(frame, text, width, 24, function() ShowTab(name) end, "ghost")
+		tab.line = tab:CreateTexture(nil, "OVERLAY")
+		tab.line:SetPoint("BOTTOMLEFT", 0, -3)
+		tab.line:SetPoint("BOTTOMRIGHT", 0, -3)
+		tab.line:SetHeight(2)
+		tab.line:SetColorTexture(W.C.accent[1], W.C.accent[2], W.C.accent[3], 1)
+		return tab
+	end
+	frame.tabTimelines = Tab("Timelines", 90, "timelines")
+	frame.tabTimelines:SetPoint("LEFT", frame.titleBar, "LEFT", 130, 0)
+	frame.tabSettings = Tab("Appearance & sound", 140, "settings")
+	frame.tabSettings:SetPoint("LEFT", frame.tabTimelines, "RIGHT", 4, 0)
+
+	local showControl = W.Button(frame, "", 140, 22, function()
+		ns.Control:SetShown(not ns.Control:IsShown())
+	end)
+	frame.maximize = W.Button(frame, "Maximize", 80, 22, function()
+		Editor.SetMaximized(not ns.db.editor.maximized)
+	end)
+	frame.maximize:SetPoint("RIGHT", frame.close, "LEFT", -6, 0)
+	showControl:SetPoint("RIGHT", frame.maximize, "LEFT", -6, 0)
+	local function RefreshControlButton()
+		showControl:SetText(ns.Control:IsShown() and "Hide control frame" or "Show control frame")
+	end
+	RefreshControlButton()
+	ns:Listen("CONTROL_SHOWN", RefreshControlButton)
+	frame:HookScript("OnShow", RefreshControlButton)
+
+	local lock = W.Button(frame, "", 130, 22, function()
+		ns.Display:SetLocked(not ns.db.display.locked)
+	end)
+	lock:SetPoint("RIGHT", showControl, "LEFT", -6, 0)
+	local function RefreshLock()
+		lock:SetText(ns.db.display.locked and "Unlock & move" or "Lock position")
+		RefreshControlButton() -- unlocking shows the control frame for positioning
+	end
+	RefreshLock()
+	ns:Listen("DISPLAY_LOCK_CHANGED", RefreshLock)
+
+	-- Hides the boss list on the left, so the track gets the whole width.
+	frame.hideList = W.Button(frame, "Hide boss list", 110, 22, function()
+		Editor.SetSidebarHidden(not ns.db.editor.sidebarHidden)
+	end)
+	frame.hideList:SetPoint("RIGHT", lock, "LEFT", -6, 0)
+
+	BuildTimelinesPanel(frame)
+	settingsPanel = ns.Settings:Build(frame)
+	settingsPanel:SetPoint("TOPLEFT", 10, -40)
+	settingsPanel:SetPoint("BOTTOMRIGHT", -10, 10)
+
+	ShowTab("timelines")
+end
+
+--------------------------------------------------------------------------------
+-- Public
+--
+
+--- The phase new entries go into (raid timelines and notes), else nil.
+function Editor:GetPhase(timeline)
+	if timeline and ns.IsPhased(timeline) and timeline == selectedTimeline then return selectedPhase end
+	return nil
+end
+
+function Editor:SelectTimeline(timeline)
+	if timeline ~= selectedTimeline then selectedPhase, scrollX = 1, 0 end
+	selectedTimeline = timeline
+	selectedEntry = nil
+	ns.db.editor.selected = timeline and timeline.id or nil
+	self:Refresh()
+end
+
+--- Select an entry. While dragging (fromDrag) only cheap updates run, so the
+--- marker being dragged is not rebuilt under the cursor.
+function Editor:SelectEntry(entry, fromDrag)
+	selectedEntry = entry
+	if entry and selectedTimeline and ns.IsPhased(selectedTimeline) then selectedPhase = entry.phase or 1 end
+	if not fromDrag then revealEntry = entry end
+	if fromDrag then
+		RefreshDetail()
+		RefreshList()
+		for _, m in ipairs(markers) do
+			if m:IsShown() then
+				if m.entry == entry then
+					m.border:SetColorTexture(0.949, 0.722, 0.294, 1)
+				else
+					m.border:SetColorTexture(W.C.bar[1], W.C.bar[2], W.C.bar[3], 1)
+				end
+			end
+		end
+	else
+		self:Refresh()
+	end
+end
+
+function Editor:Refresh()
+	if not frame or not frame:IsShown() then return end
+	if selectedTimeline and not ns.GetTimelineById(selectedTimeline.id) then
+		selectedTimeline, selectedEntry = nil, nil
+	end
+	ApplyLayout()
+	RefreshSidebar()
+	RefreshHeader()
+	RefreshTracked()
+	UpdateHint()
+	RefreshTrack()
+	RefreshList()
+	RefreshDetail()
+end
+
+function Editor:Toggle()
+	if not frame then Build() end
+	if frame:IsShown() then
+		frame:Hide()
+		return
+	end
+	if not selectedTimeline then
+		selectedTimeline = ns.GetTimelineById(ns.db.editor.selected)
+	end
+	frame:Show()
+	self:Refresh()
+end
+
+ns:OnInit(function()
+	ns:Listen("RUN_STARTED", function() Editor:Refresh() end)
+	ns:Listen("RUN_STOPPED", function() Editor:Refresh() end)
+	ns:Listen("TIMELINES_CHANGED", function() Editor:Refresh() end)
+	-- Item names arrive asynchronously; redraw so "Item 12345" becomes the real name.
+	ns:On("GET_ITEM_INFO_RECEIVED", function() Editor:Refresh() end)
+end)

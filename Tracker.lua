@@ -1,0 +1,408 @@
+-- Tracker: reminds you of chosen cooldowns from when you actually use them.
+--
+-- A personal timeline can hold automatic entries ("timeline.autos"): spell entries with
+-- no time, added in the entry dialog with "Track automatically". While that timeline
+-- runs, each of them is announced when its spell is ready: at the start if it is up, and
+-- after every use when it comes back. They carry the same options as timed entries
+-- (early warning, countdown, sound, display text).
+--
+-- What the game allows in combat (tested in game with /cr cdtest):
+--   * our own casts are visible (UNIT_SPELLCAST_SUCCEEDED),
+--   * whether a cooldown is running is readable (isActive and isOnGCD of
+--     C_Spell.GetSpellCooldown), also for charge spells, where it means "no charge left",
+--   * how long is left is hidden, and so is the number of charges.
+-- So "ready now" comes straight from the game, and the countdown before it is counted
+-- from the cast with a length this addon measured itself (cast -> ready), saved per spec.
+-- The spell data is not used for lengths: it says 0 for some spells that have a cooldown,
+-- and it knows nothing about talents or set bonuses. When the measured lengths differ
+-- (cooldown reduction), there is no countdown for that spell, only "ready now".
+local _, ns = ...
+
+local Tracker = {}
+ns.Tracker = Tracker
+
+local POLL = 0.1
+local SETTLE = 1 -- seconds after a cast before "not on cooldown" is believed
+local MAX_SAMPLES = 5
+local VARIABLE_SPREAD = 3 -- seconds between shortest and longest sample: no countdown
+
+local frame = CreateFrame("Frame")
+local lastCast = {} -- [spellID] = GetTime() of the latest own cast
+local wanted = {} -- [spellID] = true: tracked in some timeline, so measured whenever cast
+local active = {} -- [spellID] = the automatic entry of a timeline that is running now
+local states = {} -- [spellID] = state while it is cooling down or active
+local holds = {} -- [spellID] = the "Don't use" text line shown for it
+local spoken = {} -- [entry] = last countdown number said (see Voice.Tick)
+local HOLD_SHOW = 6 -- seconds a "Don't use" warning stays up
+local HOLD_COLOR = { 1, 0.45, 0.3 }
+local sincePoll = 0
+local logging = false -- /cr tracklog: say in chat what the tracker sees and decides
+
+local function Log(spellID, text)
+	if not logging then return end
+	ns.Print(string.format("|cff888888track|r %s: %s", C_Spell.GetSpellName(spellID) or tostring(spellID), text))
+end
+
+function Tracker.ToggleLog()
+	logging = not logging
+	ns.Print(logging and "Tracker log on: casts and decisions for tracked cooldowns are printed. /cr tracklog again turns it off."
+		or "Tracker log off.")
+	if not logging then return end
+	local names = {}
+	for id in pairs(active) do table.insert(names, C_Spell.GetSpellName(id) or tostring(id)) end
+	ns.Print("Tracked by a running timeline right now: " .. (#names > 0 and table.concat(names, ", ") or "nothing (no timeline with tracked cooldowns is running)"))
+end
+
+--------------------------------------------------------------------------------
+-- Reading the game
+--
+
+--- Is the spell's own cooldown running (for charge spells: no charge left)?
+--- nil when the game does not say.
+function Tracker.IsOnCooldown(spellID)
+	local ok, running = pcall(function()
+		local info = C_Spell.GetSpellCooldown(spellID)
+		if info == nil or issecretvalue(info) then return nil end
+		local onGCD, isActive = info.isOnGCD, info.isActive
+		if issecretvalue(onGCD) or issecretvalue(isActive) or isActive == nil then return nil end
+		return (not onGCD) and isActive and true or false
+	end)
+	if not ok then return nil end
+	return running
+end
+
+--- Does the spell have more than one charge? (Readable in combat too.)
+function Tracker.HasCharges(spellID)
+	local ok, result = pcall(function()
+		local info = C_Spell.GetSpellCharges(spellID)
+		if info == nil or issecretvalue(info) then return false end
+		local max = info.maxCharges
+		return not issecretvalue(max) and type(max) == "number" and max > 1
+	end)
+	return ok and result or false
+end
+
+--------------------------------------------------------------------------------
+-- Measured cooldown lengths (per spec)
+--
+
+local function Store()
+	local spec = ns.GetSpecID() or 0
+	ns.db.learned[spec] = ns.db.learned[spec] or {}
+	return ns.db.learned[spec]
+end
+
+--- Remember one measured cooldown (cast -> ready) of a spell.
+function Tracker.Learn(spellID, seconds)
+	if seconds < 2 then return end -- the global cooldown, not a cooldown
+	local store = Store()
+	local record = store[spellID] or { samples = {} }
+	store[spellID] = record
+	table.insert(record.samples, math.floor(seconds * 10 + 0.5) / 10)
+	while #record.samples > MAX_SAMPLES do table.remove(record.samples, 1) end
+	local sorted = {}
+	for i, v in ipairs(record.samples) do sorted[i] = v end
+	table.sort(sorted)
+	record.length = sorted[math.ceil(#sorted / 2)]
+	record.variable = (sorted[#sorted] - sorted[1]) > VARIABLE_SPREAD or nil
+end
+
+--- The measured length in seconds (the middle of the last samples), or nil.
+function Tracker.Length(spellID)
+	local record = Store()[spellID]
+	return record and record.length or nil
+end
+
+--- True when the last measurements differ too much for a countdown.
+function Tracker.IsVariable(spellID)
+	local record = Store()[spellID]
+	return record ~= nil and record.variable == true
+end
+
+--- The "Don't use" text shown when the spell is ready but a planned use is close.
+function Tracker.DefaultHoldText(spellID)
+	return "Don't use " .. (C_Spell.GetSpellName(spellID) or "it")
+end
+
+--- One line for the editor: what is known about the spell's cooldown.
+function Tracker.Describe(spellID)
+	if Tracker.HasCharges(spellID) then
+		return "Has charges: you are told when a charge is back after you ran out."
+	end
+	local record = Store()[spellID]
+	if not record or not record.length then
+		return "Not measured yet: the first time you are only told when it is ready."
+	end
+	if record.variable then
+		local low, high = math.huge, 0
+		for _, v in ipairs(record.samples) do low, high = math.min(low, v), math.max(high, v) end
+		return string.format("Cooldown varies (%d-%d s): no countdown, you are told when it is ready.", low, high)
+	end
+	return "Measured cooldown: " .. ns.FormatTime(record.length) .. " (countdown before it is ready)."
+end
+
+--------------------------------------------------------------------------------
+-- Tracked spells of a timeline
+--
+
+--- The automatic entry of a timeline for a spell, or nil.
+function Tracker.FindAuto(timeline, spellID)
+	for i, entry in ipairs(timeline.autos or {}) do
+		if entry.spellID == spellID then return entry, i end
+	end
+end
+
+function Tracker.IsTracked(timeline, spellID)
+	return Tracker.FindAuto(timeline, spellID) ~= nil
+end
+
+--- Add an automatic entry (a spell entry without a time). One per spell.
+function Tracker.AddAuto(timeline, entry)
+	if timeline.kind == "note" or not entry.spellID or Tracker.FindAuto(timeline, entry.spellID) then return nil end
+	entry.id = ns.NewId()
+	entry.kind, entry.auto, entry.time, entry.phase = "spell", true, 0, nil
+	timeline.autos = timeline.autos or {}
+	table.insert(timeline.autos, entry)
+	ns:Send("TIMELINES_CHANGED")
+	return entry
+end
+
+function Tracker.Add(timeline, spellID)
+	return Tracker.AddAuto(timeline, { spellID = spellID })
+end
+
+function Tracker.Remove(timeline, spellID)
+	local _, index = Tracker.FindAuto(timeline, spellID)
+	if not index then return end
+	table.remove(timeline.autos, index)
+	ns:Send("TIMELINES_CHANGED")
+end
+
+--------------------------------------------------------------------------------
+-- Running
+--
+
+local function EntrySound(entry)
+	if entry.sound ~= nil then return entry.sound end
+	return ns.db.sound.atZero
+end
+
+--- Is a use of the spell planned by hand, in an own timeline or the raid note, close
+--- enough that the cooldown would not be back in time? Then the tracker keeps quiet
+--- until the spell has been used.
+local function Planned(spellID, now)
+	local length = Tracker.Length(spellID)
+	for _, run in ipairs(ns.Engine:GetRuns()) do
+		local fightTime = now - run.start
+		for _, e in ipairs(run.entries) do
+			if e.spellID == spellID and run.state[e.id] ~= "fired" then
+				local remaining = (run.phaseStart[e.phase or 1] or 0) + e.time - fightTime
+				if not length or remaining <= length then return true end
+			end
+		end
+	end
+	return false
+end
+
+local function Hide(s)
+	if s.shown and s.entry then ns.Display:RemoveReminder(s.entry) end
+	if s.entry then spoken[s.entry] = nil end
+	s.shown, s.said = false, false
+end
+
+--- The spell is ready, but a planned use is close: a short "Don't use" line instead.
+local function ShowHold(s, now)
+	local entry = active[s.id]
+	local hold = holds[s.id]
+	if not hold then
+		hold = { id = "hold" .. s.id, kind = "text", time = 0, noNumber = true, showFor = HOLD_SHOW, color = HOLD_COLOR, hold = true }
+		holds[s.id] = hold
+	end
+	hold.text = (entry.holdText and entry.holdText ~= "") and entry.holdText or Tracker.DefaultHoldText(s.id)
+	ns.Display:RemoveReminder(hold)
+	ns.Display:AddReminder(hold, now, "countdown")
+	ns.Display:FireReminder(hold)
+	ns.PlaySoundKey(ns.db.sound.atWarn)
+end
+
+--- The spell is ready: say so now.
+local function Announce(s, now)
+	local entry = active[s.id]
+	if Planned(s.id, now) then
+		Log(s.id, "ready, but a use is planned at a fixed time: \"don't use\" shown instead")
+		Hide(s)
+		ShowHold(s, now)
+		return
+	end
+	Log(s.id, "ready: reminder shown")
+	s.entry = entry
+	if not s.shown then ns.Display:AddReminder(entry, now, "countdown") end
+	ns.Display:FireReminder(entry)
+	ns.PlaySoundKey(EntrySound(entry))
+	if not s.said then ns.Voice.OnFire(entry) end
+	spoken[entry] = nil
+	s.shown, s.said = false, false
+end
+
+local function Poll()
+	local now = GetTime()
+	local soonest, soonestRemaining
+	for id, s in pairs(states) do
+		local running = Tracker.IsOnCooldown(id)
+		if s.cooling and running ~= nil then
+			if running then
+				s.sawRunning = true
+			elseif s.sawRunning or now - s.castAt > SETTLE then
+				-- Back up. A charge spell that never ran out was castable all along.
+				local wasOut = s.sawRunning or not s.charges
+				if s.sawRunning and s.measureFrom then
+					Tracker.Learn(id, now - s.measureFrom)
+					Log(id, string.format("measured %.1f s, now using %.1f s", now - s.measureFrom, Tracker.Length(id) or 0))
+				end
+				s.cooling, s.expected = false, nil
+				if active[id] and wasOut then
+					Announce(s, now)
+				else
+					Log(id, not active[id] and "ready, but no timeline that tracks it is running: nothing shown"
+						or "still had a charge: nothing shown")
+					Hide(s)
+				end
+			end
+		end
+		local entry = active[id]
+		if s.cooling and s.expected and entry then
+			-- Warnings on the measured length; the game's "ready" still decides.
+			local remaining = s.expected - now
+			local warn, early = ns.WarnSeconds(entry), ns.EarlySeconds(entry)
+			local due = (warn > 0 and remaining <= warn) or (early > 0 and remaining <= early)
+			if due and s.shown ~= "countdown" and not Planned(id, now) then
+				s.entry = entry
+				if warn > 0 and remaining <= warn then
+					if s.shown then
+						ns.Display:SetPhase(entry, "countdown")
+					else
+						ns.Display:AddReminder(entry, s.expected, "countdown")
+						ns.PlaySoundKey(ns.db.sound.atWarn)
+					end
+					s.shown = "countdown"
+					Log(id, string.format("countdown started, %.1f s left by the measured length", remaining))
+				elseif not s.shown then
+					s.shown = "early"
+					ns.Display:AddReminder(entry, s.expected, "early")
+					ns.PlaySoundKey(ns.db.sound.atWarn)
+					ns.Voice.OnEarly(entry, remaining)
+					Log(id, string.format("early warning, %.1f s left by the measured length", remaining))
+				end
+			end
+			if s.shown and not s.said and remaining <= ns.Voice.Lead() then
+				s.said = true
+				ns.Voice.OnFire(entry)
+			end
+			if s.shown == "countdown" and remaining > 0 and (not soonest or remaining < soonestRemaining) then
+				soonest, soonestRemaining = entry, remaining
+			end
+		end
+		if not s.cooling and not active[id] then states[id] = nil end
+	end
+	-- Spoken numbers, unless a timed entry is being counted down right now.
+	if soonest and not ns.Engine.counting then
+		ns.Voice.Tick(spoken, { entry = soonest, remaining = soonestRemaining,
+			from = math.min(ns.db.voice.from, ns.WarnSeconds(soonest)) })
+	end
+	if next(states) == nil then frame:SetScript("OnUpdate", nil) end
+end
+
+local function StartPolling()
+	sincePoll = 0
+	frame:SetScript("OnUpdate", function(_, elapsed)
+		sincePoll = sincePoll + elapsed
+		if sincePoll < POLL then return end
+		sincePoll = 0
+		Poll()
+	end)
+end
+
+local function State(spellID)
+	local s = states[spellID]
+	if not s then
+		s = { id = spellID }
+		states[spellID] = s
+		StartPolling()
+	end
+	return s
+end
+
+--- When the cooldown should be back, counted from a cast; nil when there is no
+--- trustworthy length (not measured, varies, or a charge spell).
+local function Expected(s, castAt)
+	if s.charges or Tracker.IsVariable(s.id) then return nil end
+	local length = Tracker.Length(s.id)
+	return length and castAt + length or nil
+end
+
+local function OnCast(spellID)
+	if issecretvalue(spellID) or type(spellID) ~= "number" then return end
+	local now = GetTime()
+	lastCast[spellID] = now
+	if not wanted[spellID] and not active[spellID] then return end
+	local s = State(spellID)
+	Hide(s)
+	s.charges = Tracker.HasCharges(spellID)
+	-- A second cast while the first recharge still runs cannot be measured.
+	s.measureFrom = (not s.cooling and not s.charges) and now or nil
+	s.cooling, s.sawRunning, s.castAt = true, false, now
+	s.expected = Expected(s, now)
+	Log(spellID, "cast seen" .. (s.expected and string.format(", expected back in %.1f s", s.expected - now) or ", no measured length yet")
+		.. (active[spellID] and "" or " (no timeline that tracks it is running)"))
+end
+
+--- Which spells are tracked by the timelines running now; called when runs change.
+local function RefreshActive()
+	local now = GetTime()
+	local was = active
+	active = {}
+	for _, run in ipairs(ns.Engine:GetRuns()) do
+		if not run.isNote then
+			for _, entry in ipairs(run.timeline.autos or {}) do active[entry.spellID] = entry end
+		end
+	end
+	for id in pairs(was) do
+		if not active[id] then
+			Log(id, "timeline stopped: no longer reminded")
+			if states[id] then Hide(states[id]) end
+		end
+	end
+	for id in pairs(active) do
+		if not was[id] then
+			local s = State(id)
+			if not s.cooling then
+				s.charges = Tracker.HasCharges(id)
+				if Tracker.IsOnCooldown(id) then
+					-- Used before the timeline started; counted from the cast if we saw it.
+					s.cooling, s.sawRunning, s.castAt, s.measureFrom = true, true, lastCast[id] or now, nil
+					s.expected = lastCast[id] and Expected(s, lastCast[id]) or nil
+					Log(id, "timeline started: on cooldown")
+				else
+					Announce(s, now)
+				end
+			end
+		end
+	end
+end
+
+local function RefreshWanted()
+	wanted = {}
+	for _, timeline in ipairs(ns.db.timelines) do
+		for _, entry in ipairs(timeline.autos or {}) do wanted[entry.spellID] = true end
+	end
+end
+
+ns:OnInit(function()
+	RefreshWanted()
+	ns:Listen("TIMELINES_CHANGED", RefreshWanted)
+	ns:Listen("RUN_STARTED", RefreshActive)
+	ns:Listen("RUN_STOPPED", RefreshActive)
+	frame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+	-- OnEvent args: frame, event, unit, castGUID, spellID
+	frame:SetScript("OnEvent", function(_, _, _, _, spellID) OnCast(spellID) end)
+end)

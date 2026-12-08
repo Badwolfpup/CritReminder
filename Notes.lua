@@ -1,0 +1,433 @@
+-- Notes: raid notes built by the raid leader.
+--
+-- A note (timeline kind "note") holds entries for the whole raid:
+--   cd    - an assigned healing/raid cooldown: spellID + who (a player name). Externals
+--           (cast on someone else, e.g. Pain Suppression) also have target (a player
+--           name, optional); the target is told unless tell == false.
+--   event - a raid-wide call: event = defensive | big | offensive | hold, who = target
+--   text  - free text for a target
+-- Targets (entry.who): "all", a role ("TANK", "HEALER", "DAMAGER") or a player name.
+--
+-- A note carries its own players (note.players: name, class, role, spec, talent choices).
+-- They travel with the note, so anyone who receives it can keep editing it. The raid
+-- roster (Roster.lua) is only the builder's library to add players from.
+--
+-- When a note runs, only the entries that apply to this player are shown. BuildView
+-- turns them into ordinary spell/text entries the engine and display already know,
+-- using the player's personal choices (which spell for "Defensive" and so on).
+local _, ns = ...
+
+local Notes = {}
+ns.Notes = Notes
+
+Notes.EVENTS = {
+	{ key = "defensive", label = "Defensive", category = "defensive", icon = "Interface\\Icons\\Spell_Holy_PowerWordShield" },
+	{ key = "big", label = "Big defensive", category = "big", icon = "Interface\\Icons\\Spell_Holy_DivineShield" },
+	{ key = "offensive", label = "Use CDs", category = "offensive", icon = "Interface\\Icons\\Spell_Nature_Bloodlust" },
+	{ key = "hold", label = "Don't use 2 min CDs", icon = "Interface\\Icons\\Spell_Holy_Silence" },
+}
+
+Notes.ROLES = {
+	{ key = "TANK", label = "Tank" },
+	{ key = "HEALER", label = "Healer" },
+	{ key = "DAMAGER", label = "DPS" },
+}
+
+Notes.TARGET_LABELS = { all = "Everyone", TANK = "Tanks", HEALER = "Healers", DAMAGER = "DPS" }
+
+-- Hold warnings are text only: shown from HOLD_LEAD seconds before their time, for HOLD_SHOW seconds.
+Notes.HOLD_LEAD = 5
+Notes.HOLD_SHOW = 10
+local HOLD_COLOR = { 1, 0.45, 0.3 }
+local INCOMING_COLOR = { 0.45, 1, 0.6 } -- "Pain Suppression from Mia" for the target of an external
+
+function Notes.GetEvent(key)
+	for _, e in ipairs(Notes.EVENTS) do
+		if e.key == key then return e end
+	end
+end
+
+--- "Name-Realm" -> "Name". Names are compared without realm.
+function Notes.ShortName(name)
+	if not name then return nil end
+	return (name:match("^[^-]+"))
+end
+
+function Notes.TargetLabel(who)
+	return Notes.TARGET_LABELS[who or "all"] or Notes.ShortName(who)
+end
+
+--- Icon and label for note entries in the editor (cd and event kinds).
+function Notes.EntryDisplay(entry)
+	if entry.kind == "cd" then
+		local info = entry.spellID and C_Spell.GetSpellInfo(entry.spellID)
+		local spellName = info and info.name or ("Spell " .. tostring(entry.spellID))
+		local on = entry.target and (" on " .. Notes.ShortName(entry.target)) or ""
+		return info and info.iconID or ns.QUESTION_ICON, (Notes.ShortName(entry.who) or "?") .. ": " .. spellName .. on
+	end
+	local event = Notes.GetEvent(entry.event)
+	local label = entry.text and entry.text ~= "" and entry.text or (event and event.label or "?")
+	return event and event.icon or ns.QUESTION_ICON, label .. " (" .. Notes.TargetLabel(entry.who) .. ")"
+end
+
+--------------------------------------------------------------------------------
+-- Who am I
+--
+
+--- This player's raid role: assigned group role, else the current spec's role.
+function Notes.MyRole()
+	local role = UnitGroupRolesAssigned("player")
+	if role and role ~= "NONE" then return role end
+	local index = C_SpecializationInfo.GetSpecialization()
+	if index then
+		local _, _, _, _, specRole = C_SpecializationInfo.GetSpecializationInfo(index)
+		if specRole then return specRole end
+	end
+	return "DAMAGER"
+end
+
+--- Is this cooldown an external (cast on another player)?
+function Notes.IsExternal(spellID)
+	local data = spellID and ns.GameData.cooldowns[spellID]
+	return data ~= nil and data.kind == "external"
+end
+
+function Notes.AppliesTo(entry, myName, myRole)
+	local who = entry.who or "all"
+	if who == "all" or who == myRole then return true end
+	return Notes.ShortName(who) == Notes.ShortName(myName)
+end
+
+--------------------------------------------------------------------------------
+-- Personal choices
+--
+
+local function ClassToken()
+	local _, token = UnitClass("player")
+	return token or "?"
+end
+
+--- The player's chosen spell for a note entry (event kinds), or nil.
+function Notes.GetChoice(note, entry)
+	local byNote = ns.db.choices[note.key or ""]
+	return byNote and byNote[entry.id]
+end
+
+function Notes.SetChoice(note, entry, spellID)
+	local key = note.key or ""
+	ns.db.choices[key] = ns.db.choices[key] or {}
+	ns.db.choices[key][entry.id] = spellID
+end
+
+--- Default spell for an event category ("defensive", "big", "offensive") for this class.
+function Notes.GetDefault(category)
+	local byClass = ns.db.choiceDefaults[ClassToken()]
+	return byClass and byClass[category]
+end
+
+function Notes.SetDefault(category, spellID)
+	local token = ClassToken()
+	ns.db.choiceDefaults[token] = ns.db.choiceDefaults[token] or {}
+	ns.db.choiceDefaults[token][category] = spellID
+end
+
+--- The spell this player will use for an event entry, or nil for the generic text.
+function Notes.ResolveSpell(note, entry)
+	local event = Notes.GetEvent(entry.event)
+	if not event or not event.category then return nil end
+	local spellID = Notes.GetChoice(note, entry) or Notes.GetDefault(event.category)
+	if spellID and spellID > 0 and IsPlayerSpell(spellID) then return spellID end -- -1 = text only
+	return nil
+end
+
+--------------------------------------------------------------------------------
+-- View: the entries of a note that apply to this player, as spell/text entries
+--
+
+local function CopyWarnings(from, to)
+	to.warn, to.early, to.sound = from.warn, from.early, from.sound
+end
+
+function Notes.BuildView(note, myName, myRole)
+	myName = myName or ns.PlayerName()
+	myRole = myRole or Notes.MyRole()
+	local entries = {}
+	for _, e in ipairs(note.entries) do
+		if Notes.AppliesTo(e, myName, myRole) then
+			local v = { id = e.id, time = e.time, phase = e.phase, fromNote = true }
+			if e.kind == "cd" then
+				v.kind, v.spellID = "spell", e.spellID
+				if e.target then
+					v.label = (C_Spell.GetSpellName(e.spellID) or "Spell") .. " on " .. Notes.ShortName(e.target)
+				end
+				CopyWarnings(e, v)
+			elseif e.kind == "event" and e.event == "hold" then
+				-- Text only, no countdown: appears HOLD_LEAD s early and stays HOLD_SHOW s.
+				v.kind, v.text, v.color = "text", (e.text and e.text ~= "") and e.text or Notes.GetEvent("hold").label, HOLD_COLOR
+				v.time = math.max(0, e.time - Notes.HOLD_LEAD)
+				v.warn, v.early, v.sound = 0, nil, e.sound or "NONE" -- text only: silent unless chosen
+				v.noNumber, v.showFor = true, Notes.HOLD_SHOW
+			elseif e.kind == "event" then
+				local spellID = Notes.ResolveSpell(note, e)
+				if spellID then
+					v.kind, v.spellID = "spell", spellID
+				else
+					local event = Notes.GetEvent(e.event)
+					v.kind, v.text = "text", (e.text and e.text ~= "") and e.text or (event and event.label or "?")
+					v.color = { 1, 1, 1 }
+				end
+				CopyWarnings(e, v)
+			elseif e.kind == "text" then
+				v.kind, v.text, v.color = "text", e.text, e.color
+				CopyWarnings(e, v)
+			end
+			if v.kind then table.insert(entries, v) end
+		elseif e.kind == "cd" and e.target and e.tell ~= false
+			and Notes.ShortName(e.target) == Notes.ShortName(myName) then
+			-- I am the target of someone's external: a quiet text line, like a hold call.
+			table.insert(entries, {
+				id = e.id, phase = e.phase, fromNote = true, kind = "text", color = INCOMING_COLOR,
+				text = (C_Spell.GetSpellName(e.spellID) or "External") .. " from " .. (Notes.ShortName(e.who) or "?"),
+				time = math.max(0, e.time - Notes.HOLD_LEAD),
+				warn = 0, sound = "NONE", noNumber = true, showFor = Notes.HOLD_SHOW,
+			})
+		end
+	end
+	table.sort(entries, function(a, b)
+		local pa, pb = a.phase or 1, b.phase or 1
+		if pa ~= pb then return pa < pb end
+		if a.time == b.time then return a.id < b.id end
+		return a.time < b.time
+	end)
+	return entries
+end
+
+--- Entries of a note this player has to choose a spell for (Defensive / Big / Use CDs).
+function Notes.MyChoiceEntries(note)
+	local list = {}
+	local me, role = ns.PlayerName(), Notes.MyRole()
+	for _, e in ipairs(note.entries) do
+		local event = e.kind == "event" and Notes.GetEvent(e.event)
+		if event and event.category and Notes.AppliesTo(e, me, role) then
+			table.insert(list, e)
+		end
+	end
+	return list
+end
+
+--------------------------------------------------------------------------------
+-- Roster cooldowns (raid leader's planning)
+--
+-- Roster player: { name, class = token, role = "TANK"|"HEALER"|"DAMAGER", specID = nil|id,
+--   cds = { [spellID] = { cd = seconds override, talents = { [talentSpellID] = true|false } } } }
+
+local function Contains(list, value)
+	for _, v in ipairs(list) do
+		if v == value then return true end
+	end
+	return false
+end
+
+--- Specs a roster player may be: their spec if set, else every spec of the class with their role.
+local function PossibleSpecs(player)
+	if player.specID then return { player.specID } end
+	local class = ns.GetClassByToken(player.class)
+	local list = {}
+	if class then
+		for _, spec in ipairs(ns.GetClassSpecs(class.id)) do
+			if spec.role == player.role then table.insert(list, spec.id) end
+		end
+	end
+	return list
+end
+
+--- Planned cooldowns this roster player has, sorted by spell ID.
+function Notes.PlayerCooldowns(player)
+	local list = {}
+	local specs = PossibleSpecs(player)
+	for spellID, data in pairs(ns.GameData.cooldowns) do
+		if data.class == player.class then
+			local ok = not data.specs
+			if data.specs then
+				for _, specID in ipairs(specs) do
+					if Contains(data.specs, specID) then ok = true end
+				end
+			end
+			if ok then table.insert(list, spellID) end
+		end
+	end
+	table.sort(list)
+	return list
+end
+
+--- Is a talent counted for this player? Choice-node talents are off unless the leader ticks them.
+function Notes.TalentTaken(player, spellID, talent)
+	local override = player.cds and player.cds[spellID]
+	if override and override.talents and override.talents[talent.spellID] ~= nil then
+		return override.talents[talent.spellID]
+	end
+	if talent.specs and player.specID and not Contains(talent.specs, player.specID) then
+		return false
+	end
+	return not talent.choice
+end
+
+function Notes.SetTalentTaken(player, spellID, talentSpellID, taken)
+	player.cds = player.cds or {}
+	player.cds[spellID] = player.cds[spellID] or {}
+	player.cds[spellID].talents = player.cds[spellID].talents or {}
+	player.cds[spellID].talents[talentSpellID] = taken
+end
+
+--- Cooldown length in seconds for a roster player: override, else base minus taken talents.
+function Notes.CooldownLength(player, spellID)
+	local data = ns.GameData.cooldowns[spellID]
+	if not data then return 0 end
+	local override = player and player.cds and player.cds[spellID]
+	if override and override.cd then return override.cd end
+	local length = data.cd
+	if player then
+		for _, talent in ipairs(data.talents) do
+			if Notes.TalentTaken(player, spellID, talent) then
+				length = length - talent.reduce
+			end
+		end
+	end
+	return math.max(1, length)
+end
+
+--- The player called `name` (realm ignored) in a list of players, and its index.
+function Notes.FindIn(list, name)
+	local short = Notes.ShortName(name)
+	for i, p in ipairs(list or {}) do
+		if Notes.ShortName(p.name) == short then return p, i end
+	end
+end
+
+--- The note's own record of a player.
+function Notes.FindPlayer(note, name)
+	return Notes.FindIn(note and note.players, name)
+end
+
+--- Is entry.who a player name (not "all" or a role)?
+function Notes.IsPlayerTarget(who)
+	return who ~= nil and Notes.TARGET_LABELS[who] == nil
+end
+
+function Notes.CopyPlayer(player)
+	local copy = { name = player.name, class = player.class, role = player.role, specID = player.specID }
+	if player.cds then
+		copy.cds = {}
+		for spellID, data in pairs(player.cds) do
+			local c = { cd = data.cd }
+			if data.talents then
+				c.talents = {}
+				for talentID, taken in pairs(data.talents) do c.talents[talentID] = taken end
+			end
+			copy.cds[spellID] = c
+		end
+	end
+	return copy
+end
+
+function Notes.CopyPlayers(list)
+	local copy = {}
+	for _, p in ipairs(list or {}) do table.insert(copy, Notes.CopyPlayer(p)) end
+	return copy
+end
+
+--- Add a copy of `player` to the note unless someone with that name is already in it.
+function Notes.AddPlayer(note, player)
+	note.players = note.players or {}
+	local existing = Notes.FindIn(note.players, player.name)
+	if existing then return existing, false end
+	local copy = Notes.CopyPlayer(player)
+	table.insert(note.players, copy)
+	return copy, true
+end
+
+function Notes.RemovePlayer(note, player)
+	for i, p in ipairs(note.players or {}) do
+		if p == player then
+			table.remove(note.players, i)
+			return
+		end
+	end
+end
+
+--- Entries of the note addressed to this player by name.
+function Notes.EntriesFor(note, name)
+	local list = {}
+	local short = Notes.ShortName(name)
+	for _, e in ipairs(note.entries) do
+		if Notes.IsPlayerTarget(e.who) and Notes.ShortName(e.who) == short then table.insert(list, e) end
+	end
+	return list
+end
+
+--- Players from `pool` who could take over `player`'s place in the note: same class, no
+--- entries of their own in the note, and able to have every cooldown assigned to `player`.
+function Notes.SwapCandidates(note, player, pool)
+	local needed = {}
+	for _, e in ipairs(Notes.EntriesFor(note, player.name)) do
+		if e.kind == "cd" then needed[e.spellID] = true end
+	end
+	local list, seen = {}, { [Notes.ShortName(player.name) or ""] = true }
+	for _, candidate in ipairs(pool) do
+		local short = Notes.ShortName(candidate.name)
+		if short and not seen[short] and candidate.class == player.class and #Notes.EntriesFor(note, candidate.name) == 0 then
+			seen[short] = true
+			-- The note's own record of the candidate wins (the leader may have set talents there).
+			local record = Notes.FindPlayer(note, candidate.name) or candidate
+			local has = {}
+			for _, spellID in ipairs(Notes.PlayerCooldowns(record)) do has[spellID] = true end
+			local ok = true
+			for spellID in pairs(needed) do
+				if not has[spellID] then ok = false end
+			end
+			if ok then table.insert(list, record) end
+		end
+	end
+	return list
+end
+
+--- Give everything assigned to `oldName` to `newPlayer`. The old player stays in the
+--- note's player list (benched), so swapping back later is one click too.
+function Notes.SwapPlayer(note, oldName, newPlayer)
+	local old = Notes.FindPlayer(note, oldName)
+	local new, added = Notes.AddPlayer(note, newPlayer)
+	if added and old and not new.specID and new.class == old.class and new.role == old.role then
+		new.specID = old.specID -- same class and role: assume the same spec until told otherwise
+	end
+	for _, e in ipairs(Notes.EntriesFor(note, oldName)) do
+		e.who = new.name
+	end
+	-- Externals aimed at the old player follow to the new one.
+	local short = Notes.ShortName(oldName)
+	for _, e in ipairs(note.entries) do
+		if e.target and Notes.ShortName(e.target) == short then e.target = new.name end
+	end
+	return new
+end
+
+--- Is `who`'s `spellID` free to use at `time` into `phase` of `note`? Phases are placed
+--- at their expected starts. Returns true, or false and a reason ("Ready at P2 0:45" /
+--- "Blocks use at 3:30"). `ignore` is the entry being edited.
+function Notes.IsAvailable(note, who, spellID, phase, time, ignore, length)
+	length = length or Notes.CooldownLength(Notes.FindPlayer(note, who), spellID)
+	local short = Notes.ShortName(who)
+	local at = ns.PhaseStart(note, phase) + time
+	for _, e in ipairs(note.entries) do
+		if e ~= ignore and e.kind == "cd" and e.spellID == spellID and Notes.ShortName(e.who) == short then
+			local used = ns.AbsoluteTime(note, e)
+			if at >= used and at < used + length then
+				local readyPhase, readyTime = ns.SplitTime(note, used + length)
+				return false, "Ready at " .. ns.FormatPhaseTime(note, readyPhase, readyTime)
+			end
+			if at < used and at + length > used then
+				return false, "Blocks use at " .. ns.FormatPhaseTime(note, e.phase, e.time)
+			end
+		end
+	end
+	return true
+end

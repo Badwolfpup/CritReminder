@@ -1,0 +1,569 @@
+-- Import/export: timelines as readable text that can be copy-pasted between players.
+-- The same text is what raid notes are sent as over addon comms.
+--
+-- Format (one item per line, lines starting with # are comments):
+--   # Crit Reminder v1
+--   name=Fire dummy
+--   kind=dummy            (dummy | custom | raid | note)
+--   spec=63               (a specialization ID, or "all"; not used for notes)
+--   length=5:00
+--   auto spell 365350 @early=10   (own timelines: reminded each time the cooldown is
+--                                  ready, counted from when it is used; no fixed time)
+--   boss=3470             (raid and note: encounter ID)
+--   difficulty=15         (raid and note: 14 Normal, 15 Heroic, 16 Mythic, 17 LFR)
+--   key=Name-12-1800000000  author=Name   (note only: identity, so an update replaces it)
+--   phase=2:30 Stage One  (raid and note: one line per phase, expected length then name)
+--   player=Kalle-Realm DEMONHUNTER DAMAGER 577 196718/+389783   (note only: one line per
+--                         player: name, class, role, spec ID or 0, then per cooldown the
+--                         leader's choices: /c180 = length override, /+id /-id = talent on/off)
+--   0:30 spell 190319
+--   1:10 item 212265 @warn=5
+--   1:20 item trinket1    (trinket1 | trinket2: whatever is equipped in that trinket slot)
+--   1:25 spell 190319 @early=10 @warn=5
+--   2:47 text Move to green @color=4dff4d @sound=READY_CHECK
+--   3:00 spell 45438 @label=Ice Block NOW
+-- Note entries:
+--   1:10 cd 196718 @who=Kalle @cd=180 @talents=389783 @id=12
+--   1:20 cd 33206 @who=Mia @on=Olle @cd=180 @id=15       (external: @on = the target;
+--                                                         @tell=0 = do not tell the target)
+--   1:30 event defensive @who=all @text=Big hit @id=13   (defensive | big | offensive | hold)
+--   2:00 text Healers spread @who=HEALER @id=14
+--
+-- Options come after " @" and are key=value: early (heads-up, seconds), warn
+-- (countdown seconds, 0 = off; missing = default), sound (SOUNDKIT name
+-- or NONE), color (hex rrggbb, text only), label (display text for spell/item),
+-- who (all, TANK, HEALER, DAMAGER or a player name), cd (planned cooldown length),
+-- talents (talent spell IDs the plan assumes), text (event text), id (entry id),
+-- ph (phase number; times count from the start of that phase; missing = 1).
+local _, ns = ...
+
+local IE = {}
+ns.ImportExport = IE
+
+local HEADER = "# Crit Reminder v1"
+local IMPORTABLE_KINDS = { dummy = true, custom = true, raid = true, note = true }
+
+local function ColorToHex(c)
+	return string.format("%02x%02x%02x", math.floor(c[1] * 255 + 0.5), math.floor(c[2] * 255 + 0.5),
+		math.floor(c[3] * 255 + 0.5))
+end
+
+local function HexToColor(hex)
+	local r, g, b = hex:match("^#?(%x%x)(%x%x)(%x%x)$")
+	if not r then return nil end
+	return { tonumber(r, 16) / 255, tonumber(g, 16) / 255, tonumber(b, 16) / 255 }
+end
+
+local function Trim(s)
+	return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+--- Talent spell IDs the plan assumes for a cd entry: from the note's player list if the
+--- player is in it, else what came with the entry.
+function IE.AssumedTalents(note, entry)
+	local player = ns.Notes.FindPlayer(note, entry.who)
+	local data = ns.GameData.cooldowns[entry.spellID]
+	if not player or not data then return entry.talents or {} end
+	local list = {}
+	for _, talent in ipairs(data.talents) do
+		if ns.Notes.TalentTaken(player, entry.spellID, talent) then
+			table.insert(list, talent.spellID)
+		end
+	end
+	return list
+end
+
+--- Planned cooldown length for a cd entry (note's player list, else what came with the entry).
+function IE.AssumedCooldown(note, entry)
+	local player = ns.Notes.FindPlayer(note, entry.who)
+	if player then return ns.Notes.CooldownLength(player, entry.spellID) end
+	return entry.cd or ns.Notes.CooldownLength(nil, entry.spellID)
+end
+
+local ROLES = { TANK = true, HEALER = true, DAMAGER = true }
+
+local function SortedKeys(t)
+	local keys = {}
+	for k in pairs(t) do table.insert(keys, k) end
+	table.sort(keys)
+	return keys
+end
+
+--- "Kalle-Realm DEMONHUNTER DAMAGER 577 196718/c180/+389783"
+local function PlayerLine(p)
+	local parts = { p.name, p.class, p.role, tostring(p.specID or 0) }
+	local cds = {}
+	for _, spellID in ipairs(SortedKeys(p.cds or {})) do
+		local data = p.cds[spellID]
+		local token = tostring(spellID)
+		if data.cd then token = token .. "/c" .. data.cd end
+		for _, talentID in ipairs(SortedKeys(data.talents or {})) do
+			token = token .. (data.talents[talentID] and "/+" or "/-") .. talentID
+		end
+		if token ~= tostring(spellID) then table.insert(cds, token) end
+	end
+	if #cds > 0 then table.insert(parts, table.concat(cds, ",")) end
+	return table.concat(parts, " ")
+end
+
+local function ParsePlayer(value)
+	local name, class, role, spec, rest = value:match("^(%S+)%s+(%u+)%s+(%u+)%s+(%d+)%s*(.*)$")
+	if not name then return nil end
+	local player = { name = name, class = class, role = ROLES[role] and role or "DAMAGER" }
+	if tonumber(spec) > 0 then player.specID = tonumber(spec) end
+	for token in rest:gmatch("[^,%s]+") do
+		local spellID = tonumber(token:match("^(%d+)"))
+		if spellID then
+			local data = {}
+			for kind, id in token:gmatch("/([c%+%-])(%d+)") do
+				if kind == "c" then
+					data.cd = tonumber(id)
+				else
+					data.talents = data.talents or {}
+					data.talents[tonumber(id)] = kind == "+"
+				end
+			end
+			player.cds = player.cds or {}
+			player.cds[spellID] = data
+		end
+	end
+	return player
+end
+
+function IE.Export(timeline)
+	local isNote = timeline.kind == "note"
+	local lines = {
+		HEADER,
+		"name=" .. timeline.name,
+		"kind=" .. timeline.kind,
+		"length=" .. ns.FormatTime(timeline.length),
+	}
+	if not isNote then
+		table.insert(lines, "spec=" .. (timeline.specID and tostring(timeline.specID) or "all"))
+	end
+	if timeline.encounterID then
+		table.insert(lines, "boss=" .. timeline.encounterID)
+		table.insert(lines, "difficulty=" .. (timeline.difficultyID or 15))
+	end
+	if isNote then
+		if timeline.key then table.insert(lines, "key=" .. timeline.key) end
+		if timeline.author then table.insert(lines, "author=" .. timeline.author) end
+	end
+	if ns.IsPhased(timeline) then
+		for _, p in ipairs(ns.GetPhases(timeline)) do
+			table.insert(lines, "phase=" .. ns.FormatTime(p.length) .. " " .. p.name)
+		end
+	end
+	if isNote then
+		for _, p in ipairs(timeline.players or {}) do
+			table.insert(lines, "player=" .. PlayerLine(p))
+		end
+	end
+	-- Timed entries, then the automatic ones ("auto" instead of a time).
+	local all = {}
+	for _, e in ipairs(timeline.entries) do table.insert(all, e) end
+	for _, e in ipairs(timeline.autos or {}) do table.insert(all, e) end
+	for _, e in ipairs(all) do
+		local line = (e.auto and "auto" or ns.FormatTime(e.time)) .. " " .. e.kind .. " "
+		if e.kind == "spell" or e.kind == "cd" then
+			line = line .. e.spellID
+		elseif e.kind == "item" then
+			local slot = ns.ItemSlot(e.itemID)
+			line = line .. (slot and ("trinket" .. (slot - 12)) or e.itemID)
+		elseif e.kind == "event" then
+			line = line .. e.event
+		else
+			line = line .. (e.text or "")
+		end
+		if e.kind == "cd" or e.kind == "event" or (isNote and e.kind == "text") then
+			line = line .. " @who=" .. (e.who or "all")
+		end
+		if e.kind == "cd" then
+			if e.target then line = line .. " @on=" .. e.target end
+			if e.target and e.tell == false then line = line .. " @tell=0" end
+			line = line .. " @cd=" .. IE.AssumedCooldown(timeline, e)
+			local talents = IE.AssumedTalents(timeline, e)
+			if #talents > 0 then line = line .. " @talents=" .. table.concat(talents, ",") end
+		end
+		if e.kind == "event" and e.text and e.text ~= "" then line = line .. " @text=" .. e.text end
+		if e.early then line = line .. " @early=" .. e.early end
+		if e.warn then line = line .. " @warn=" .. e.warn end
+		if e.sound then line = line .. " @sound=" .. e.sound end
+		if e.kind == "text" and e.color then line = line .. " @color=" .. ColorToHex(e.color) end
+		if e.label and (e.kind == "spell" or e.kind == "item") then line = line .. " @label=" .. e.label end
+		if e.kind == "spell" and e.role then line = line .. " @role=" .. e.role end
+		if e.auto and e.holdText and e.holdText ~= "" then line = line .. " @hold=" .. e.holdText end
+		if e.phase and e.phase > 1 then line = line .. " @ph=" .. e.phase end
+		if isNote then line = line .. " @id=" .. e.id end
+		table.insert(lines, line)
+	end
+	return table.concat(lines, "\n")
+end
+
+local OPTION_START = "%s+@%a+="
+
+--- Split "main text @key=value @key2=value2" into main text and options.
+--- Only " @word=" starts an option, so text like "Stack @ boss" stays intact.
+local function SplitOptions(line)
+	local first = line:find(OPTION_START)
+	if not first then return line, {} end
+	local main = line:sub(1, first - 1)
+	local rest = line:sub(first)
+	local options = {}
+	while rest ~= "" do
+		local _, keyEnd, key = rest:find("^%s+@(%a+)=")
+		if not keyEnd then break end
+		rest = rest:sub(keyEnd + 1)
+		local nextStart = rest:find(OPTION_START)
+		local value = nextStart and rest:sub(1, nextStart - 1) or rest
+		options[key:lower()] = Trim(value)
+		rest = nextStart and rest:sub(nextStart) or ""
+	end
+	return main, options
+end
+
+local function ParseEntry(line)
+	local main, options = SplitOptions(line)
+
+	local timeText, kind, value = main:match("^(%S+)%s+(%a+)%s*(.*)$")
+	if not timeText then return nil, "cannot read the line" end
+	local auto = timeText:lower() == "auto"
+	local t = auto and 0 or ns.ParseTime(timeText)
+	if not t then return nil, "invalid time '" .. timeText .. "'" end
+	kind = kind:lower()
+	value = Trim(value)
+	if auto and kind ~= "spell" then return nil, "only spells can be tracked automatically (auto spell ...)" end
+
+	local entry = { time = t, kind = kind }
+	if auto then
+		entry.auto = true
+		if options.hold and options.hold ~= "" then entry.holdText = options.hold end
+	end
+	if kind == "spell" and (options.role == "def" or options.role == "util") then entry.role = options.role end
+	if kind == "spell" or kind == "item" then
+		local id = tonumber(value)
+		local trinket = kind == "item" and tonumber(value:lower():match("^trinket([12])$"))
+		if trinket then id = -(12 + trinket) end
+		if not id then return nil, "missing " .. kind .. " ID" end
+		if kind == "spell" then entry.spellID = id else entry.itemID = id end
+		if options.label and options.label ~= "" then entry.label = options.label end
+	elseif kind == "text" then
+		if value == "" then return nil, "empty text" end
+		entry.text = value
+		entry.color = options.color and HexToColor(options.color) or { 1, 1, 1 }
+	elseif kind == "cd" then
+		local id = tonumber(value)
+		if not id then return nil, "missing spell ID" end
+		if not options.who or options.who == "" then return nil, "cooldown without @who" end
+		entry.spellID, entry.who = id, options.who
+		entry.cd = tonumber(options.cd)
+		if options.on and options.on ~= "" then
+			entry.target = options.on
+			if options.tell == "0" then entry.tell = false end
+		end
+		entry.talents = {}
+		for talent in (options.talents or ""):gmatch("%d+") do
+			table.insert(entry.talents, tonumber(talent))
+		end
+	elseif kind == "event" then
+		if not ns.Notes.GetEvent(value:lower()) then return nil, "unknown raid event '" .. value .. "'" end
+		entry.event = value:lower()
+		if options.text and options.text ~= "" then entry.text = options.text end
+	else
+		return nil, "unknown type '" .. kind .. "' (spell, item, text, cd or event)"
+	end
+	if options.who and options.who ~= "" and (kind == "event" or kind == "text") then
+		entry.who = options.who
+	end
+	if options.ph then
+		local n = tonumber(options.ph)
+		if not n or n < 1 or n ~= math.floor(n) then return nil, "invalid phase '" .. options.ph .. "'" end
+		entry.phase = n > 1 and n or nil
+	end
+	if options.id then
+		entry.id = tonumber(options.id)
+	end
+	if options.warn then
+		local n = tonumber(options.warn)
+		if n then entry.warn = ns.Clamp(math.floor(n + 0.5), 0, ns.MAX_WARN) end
+	end
+	if options.early then
+		local n = tonumber(options.early)
+		if n and n >= 1 then entry.early = ns.Clamp(math.floor(n + 0.5), 1, ns.MAX_EARLY) end
+	end
+	if options.sound then
+		entry.sound = options.sound:upper()
+	end
+	return entry
+end
+
+--- Parse text into a new timeline (not yet saved). Returns timeline or nil, error.
+function IE.Import(text)
+	local timeline = { kind = "custom", name = "Imported", length = 300, entries = {} }
+	local phases
+	local players = {}
+	local errors = {}
+	local lineNumber = 0
+	local sawContent = false
+	for rawLine in (text .. "\n"):gmatch("(.-)\r?\n") do
+		lineNumber = lineNumber + 1
+		local line = Trim(rawLine)
+		if line ~= "" and not line:match("^#") then
+			sawContent = true
+			local key, value = line:match("^(%a+)=(.*)$")
+			if key then
+				key, value = key:lower(), Trim(value)
+				if key == "name" and value ~= "" then
+					timeline.name = value
+				elseif key == "kind" then
+					timeline.kind = IMPORTABLE_KINDS[value:lower()] and value:lower() or "custom"
+				elseif key == "spec" then
+					timeline.specID = tonumber(value)
+				elseif key == "track" then
+					-- Older form of "auto spell" lines: a list of spell IDs.
+					timeline.autos = timeline.autos or {}
+					for id in value:gmatch("%d+") do
+						table.insert(timeline.autos, { time = 0, kind = "spell", spellID = tonumber(id), auto = true })
+					end
+				elseif key == "length" then
+					timeline.length = ns.ParseTime(value) or timeline.length
+				elseif key == "phase" then
+					local lengthText, phaseName = value:match("^(%S+)%s*(.*)$")
+					local phaseLength = lengthText and ns.ParseTime(lengthText)
+					if phaseLength then
+						phases = phases or {}
+						table.insert(phases, { name = phaseName ~= "" and phaseName or ("Phase " .. (#phases + 1)),
+							length = ns.Clamp(phaseLength, 5, 1800) })
+					else
+						table.insert(errors, "Line " .. lineNumber .. ": invalid phase length")
+					end
+				elseif key == "player" then
+					local player = ParsePlayer(value)
+					if not player then
+						table.insert(errors, "Line " .. lineNumber .. ": cannot read the player")
+					elseif not ns.Notes.FindIn(players, player.name) then
+						table.insert(players, player)
+					end
+				elseif key == "boss" then
+					timeline.encounterID = tonumber(value)
+				elseif key == "difficulty" then
+					timeline.difficultyID = tonumber(value)
+				elseif key == "key" and value ~= "" then
+					timeline.key = value
+				elseif key == "author" and value ~= "" then
+					timeline.author = value
+				end
+			else
+				local entry, err = ParseEntry(line)
+				if entry and entry.auto then
+					timeline.autos = timeline.autos or {}
+					table.insert(timeline.autos, entry)
+				elseif entry then
+					table.insert(timeline.entries, entry)
+				else
+					table.insert(errors, "Line " .. lineNumber .. ": " .. err)
+				end
+			end
+		end
+	end
+	if not sawContent then
+		return nil, "Nothing to import."
+	end
+	if #errors > 0 then
+		return nil, table.concat(errors, "\n")
+	end
+	local isRaid = timeline.kind == "raid" or timeline.kind == "note"
+	if isRaid and not ns.GetBoss(timeline.encounterID) then
+		return nil, "Unknown or missing boss (boss=" .. tostring(timeline.encounterID) .. ")."
+	end
+	if isRaid then
+		timeline.difficultyID = ns.GetDifficulty(timeline.difficultyID or 15) and timeline.difficultyID or 15
+	else
+		timeline.encounterID, timeline.difficultyID = nil, nil
+	end
+	if timeline.kind == "note" then
+		if timeline.autos then return nil, "A raid note cannot track cooldowns automatically (auto lines)." end
+		timeline.specID = nil
+		timeline.players = players
+		timeline.key = timeline.key or ((timeline.author or "?") .. "-import-" .. math.floor(GetServerTime()))
+	else
+		timeline.key, timeline.author = nil, nil
+	end
+	for _, e in ipairs(timeline.entries) do
+		local noteOnly = e.kind == "cd" or e.kind == "event"
+		if noteOnly and timeline.kind ~= "note" then
+			return nil, "Cooldown and raid event lines only belong in a raid note (kind=note)."
+		end
+		if timeline.kind == "note" and (e.kind == "spell" or e.kind == "item") then
+			return nil, "A raid note cannot hold spell or potion lines; use cd lines."
+		end
+	end
+	if isRaid then
+		timeline.phases = phases
+		if not phases then
+			-- No phase lines: one phase covering the whole fight.
+			timeline.length = ns.Clamp(timeline.length, 30, 1800)
+			timeline.phases = { { name = "Fight", length = timeline.length } }
+		end
+		if #timeline.phases > ns.MAX_PHASES then return nil, "At most " .. ns.MAX_PHASES .. " phases." end
+		for _, e in ipairs(timeline.entries) do
+			local p = timeline.phases[e.phase or 1]
+			if not p then return nil, "An entry uses phase " .. e.phase .. ", but there are only " .. #timeline.phases .. "." end
+			if e.time > p.length then p.length = e.time end
+		end
+		ns.SyncLength(timeline)
+		return timeline
+	end
+	for _, e in ipairs(timeline.entries) do
+		if e.phase then return nil, "Phases (@ph) only belong in raid timelines and notes." end
+		if e.time > timeline.length then timeline.length = e.time end
+	end
+	timeline.length = ns.Clamp(timeline.length, 30, 1800)
+	return timeline
+end
+
+--- Save a parsed timeline: assign ids and add it to the saved list.
+--- A note keeps its entry ids, so players' spell choices survive an updated note,
+--- and replaces a saved note with the same key.
+function IE.Commit(timeline, activate)
+	local entries = timeline.entries
+	timeline.entries = {}
+	if timeline.kind == "note" then
+		-- Reserve the ids that came with the note before handing out new ones.
+		for _, e in ipairs(entries) do
+			if e.id and e.id >= ns.db.nextId then ns.db.nextId = e.id + 1 end
+		end
+	end
+	for _, e in ipairs(entries) do
+		if timeline.kind == "note" and e.id then
+			table.insert(timeline.entries, e)
+		else
+			ns.AddEntry(timeline, e)
+		end
+	end
+	ns.SortEntries(timeline)
+	for _, e in ipairs(timeline.autos or {}) do e.id = ns.NewId() end
+
+	local old
+	if timeline.kind == "note" then
+		for i, tl in ipairs(ns.db.timelines) do
+			if tl.kind == "note" and tl.key == timeline.key then
+				old = i
+				break
+			end
+		end
+	end
+	if old then
+		-- Update in place so the editor and anything else holding the table stay valid.
+		local previous = ns.db.timelines[old]
+		if ns.Engine:IsTimelineRunning(previous) then ns.Engine:Stop("note updated") end
+		local id, enabled = previous.id, previous.enabled
+		for k in pairs(previous) do previous[k] = nil end
+		for k, v in pairs(timeline) do previous[k] = v end
+		previous.id, previous.enabled = id, enabled
+		timeline = previous
+	else
+		timeline.id = ns.NewId()
+		timeline.enabled = false -- never auto-activate imported plans
+		table.insert(ns.db.timelines, timeline)
+	end
+	if activate then ns.SetActive(timeline, true) end
+	ns:Send("TIMELINES_CHANGED")
+	return timeline, old ~= nil
+end
+
+--------------------------------------------------------------------------------
+-- Dialog
+--
+
+local dialog
+
+local function BuildDialog()
+	local W = ns.W
+	dialog = W.Window("CritReminderImportExport", "", 520, 400)
+	dialog:SetFrameStrata("DIALOG")
+
+	dialog.info = W.Label(dialog, "", "GameFontNormalSmall")
+	dialog.info:SetPoint("TOPLEFT", 14, -30)
+	dialog.info:SetPoint("TOPRIGHT", -14, -30)
+
+	local scroll = CreateFrame("ScrollFrame", nil, dialog, "UIPanelScrollFrameTemplate")
+	scroll:SetPoint("TOPLEFT", 14, -52)
+	scroll:SetPoint("BOTTOMRIGHT", -34, 80)
+	local bg = dialog:CreateTexture(nil, "BACKGROUND", nil, 1)
+	bg:SetPoint("TOPLEFT", scroll, -4, 4)
+	bg:SetPoint("BOTTOMRIGHT", scroll, 4, -4)
+	bg:SetColorTexture(W.C.field[1], W.C.field[2], W.C.field[3], 1)
+
+	local box = CreateFrame("EditBox", nil, scroll)
+	box:SetMultiLine(true)
+	box:SetMaxLetters(0) -- no length limit
+	box:SetAutoFocus(false)
+	box:SetFontObject(ChatFontNormal)
+	box:SetWidth(460)
+	box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	box:SetScript("OnTextChanged", function(self, userInput)
+		if dialog.mode == "export" and userInput then
+			-- Keep the export text intact if the player types into it by mistake.
+			self:SetText(dialog.exportText)
+			self:HighlightText()
+		end
+	end)
+	scroll:SetScrollChild(box)
+	scroll:EnableMouse(true)
+	scroll:SetScript("OnMouseDown", function() box:SetFocus() end)
+	dialog.box = box
+
+	dialog.error = W.Label(dialog, "", "GameFontRedSmall")
+	dialog.error:SetPoint("TOPLEFT", scroll, "BOTTOMLEFT", 0, -8)
+	dialog.error:SetPoint("TOPRIGHT", scroll, "BOTTOMRIGHT", 20, -8)
+	dialog.error:SetJustifyV("TOP")
+	dialog.error:SetHeight(36)
+
+	dialog.action = W.Button(dialog, "Import", 110, 22, nil, "primary")
+	dialog.action:SetScript("OnClick", function()
+		local timeline, err = IE.Import(box:GetText())
+		if not timeline then
+			dialog.error:SetText(err)
+			return
+		end
+		local saved, updated = IE.Commit(timeline)
+		dialog:Hide()
+		if updated then
+			ns.Print("Updated \"" .. saved.name .. "\" (same note key) with " .. #saved.entries .. " events.")
+		else
+			ns.Print("Imported \"" .. saved.name .. "\" with " .. #saved.entries .. " events. It is not active until you activate it.")
+		end
+		ns.Editor:SelectTimeline(saved)
+	end)
+	dialog.action:SetPoint("BOTTOMRIGHT", -14, 12)
+
+	local close = W.Button(dialog, "Close", 80, 22, function() dialog:Hide() end)
+	close:SetPoint("RIGHT", dialog.action, "LEFT", -6, 0)
+end
+
+function IE.ShowExport(timeline)
+	if not dialog then BuildDialog() end
+	dialog.mode = "export"
+	dialog.exportText = IE.Export(timeline)
+	dialog.title:SetText("Export: " .. timeline.name)
+	dialog.info:SetText("The text is selected. Press Ctrl+C to copy it and send it to someone.")
+	dialog.error:SetText("")
+	dialog.action:Hide()
+	dialog:Show()
+	dialog.box:SetText(dialog.exportText)
+	dialog.box:SetFocus()
+	dialog.box:HighlightText()
+end
+
+function IE.ShowImport()
+	if not dialog then BuildDialog() end
+	dialog.mode = "import"
+	dialog.title:SetText("Import timeline")
+	dialog.info:SetText("Paste the text with Ctrl+V and press Import. It becomes a new timeline.")
+	dialog.error:SetText("")
+	dialog.action:Show()
+	dialog:Show()
+	dialog.box:SetText("")
+	dialog.box:SetFocus()
+end
