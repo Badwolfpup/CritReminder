@@ -66,6 +66,16 @@ local function TickRun(run, fightTime, quiet)
 			local lead = ns.Voice.Lead()
 			local early = ns.EarlySeconds(entry)
 			run.said = run.said or { name = {}, early = {} }
+			-- A defensive shows the first spell of its list that is ready; the choice
+			-- follows the cooldowns from just before it is first shown until its time.
+			if entry.role == "def" and ns.IsDefensive(entry)
+				and remaining <= math.max(early, ns.WarnSeconds(entry)) + lead + 0.5 then
+				local pick = ns.PickDefensive(entry)
+				if pick ~= ns.picked[entry] then
+					ns.picked[entry] = pick
+					ns.Display:UpdateReminder(entry)
+				end
+			end
 			if speak and lead > 0 and remaining > 0 then
 				if remaining <= lead and not run.said.name[entry.id] then
 					run.said.name[entry.id] = true
@@ -196,6 +206,7 @@ function Engine:Add(timeline, source)
 	for i = 1, #phases do phaseStart[i] = ns.PhaseStart(timeline, i) end
 	local lastTime = 0
 	for _, entry in ipairs(entries) do
+		ns.picked[entry] = nil
 		-- Resolve names/icons now so item data is requested before it is needed.
 		ns.GetEntryDisplay(entry)
 		local shownUntil = (phaseStart[entry.phase or 1] or 0) + entry.time + (entry.showFor or 0)
@@ -241,6 +252,7 @@ function Engine:Stop(reason)
 	Engine.counting = false
 	ticker:SetScript("OnUpdate", nil)
 	ns.Display:ClearReminders()
+	for entry in pairs(ns.picked) do ns.picked[entry] = nil end
 	for _, run in ipairs(stopped) do
 		ns:Send("RUN_STOPPED", run.timeline, reason)
 	end

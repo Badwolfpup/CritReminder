@@ -7,6 +7,8 @@
 --   kind=dummy            (dummy | custom | raid | note)
 --   spec=63               (a specialization ID, or "all"; not used for notes)
 --   length=5:00
+--   0:45 spell 45438 @role=def @alts=235450,55342   (a defensive: the first of the list
+--                         that is ready is shown; spell 0 = none chosen yet)
 --   auto spell 365350 @early=10   (own timelines: reminded each time the cooldown is
 --                                  ready, counted from when it is used; no fixed time)
 --   boss=3470             (raid and note: encounter ID)
@@ -166,7 +168,7 @@ function IE.Export(timeline)
 	for _, e in ipairs(all) do
 		local line = (e.auto and "auto" or ns.FormatTime(e.time)) .. " " .. e.kind .. " "
 		if e.kind == "spell" or e.kind == "cd" then
-			line = line .. e.spellID
+			line = line .. (e.spellID or 0) -- 0: a defensive with no spell chosen yet
 		elseif e.kind == "item" then
 			local slot = ns.ItemSlot(e.itemID)
 			line = line .. (slot and ("trinket" .. (slot - 12)) or e.itemID)
@@ -192,6 +194,7 @@ function IE.Export(timeline)
 		if e.kind == "text" and e.color then line = line .. " @color=" .. ColorToHex(e.color) end
 		if e.label and (e.kind == "spell" or e.kind == "item") then line = line .. " @label=" .. e.label end
 		if e.kind == "spell" and e.role then line = line .. " @role=" .. e.role end
+		if e.role == "def" and e.alts and #e.alts > 0 then line = line .. " @alts=" .. table.concat(e.alts, ",") end
 		if e.auto and e.holdText and e.holdText ~= "" then line = line .. " @hold=" .. e.holdText end
 		if e.phase and e.phase > 1 then line = line .. " @ph=" .. e.phase end
 		if isNote then line = line .. " @id=" .. e.id end
@@ -246,6 +249,18 @@ local function ParseEntry(line)
 		if trinket then id = -(12 + trinket) end
 		if not id then return nil, "missing " .. kind .. " ID" end
 		if kind == "spell" then entry.spellID = id else entry.itemID = id end
+		if kind == "spell" and id == 0 then
+			if entry.role ~= "def" or auto then return nil, "missing spell ID" end
+			entry.spellID = nil
+		end
+		-- A defensive: the other spells of its list, in order.
+		if entry.role == "def" and entry.spellID and options.alts then
+			local alts = {}
+			for alt in options.alts:gmatch("%d+") do
+				if #alts < ns.MAX_DEFENSIVES - 1 then table.insert(alts, tonumber(alt)) end
+			end
+			if #alts > 0 then entry.alts = alts end
+		end
 		if options.label and options.label ~= "" then entry.label = options.label end
 	elseif kind == "text" then
 		if value == "" then return nil, "empty text" end

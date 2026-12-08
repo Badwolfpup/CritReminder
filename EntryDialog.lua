@@ -16,7 +16,7 @@ local KINDS = {
 	{ key = "off", label = "Offensive", kind = "spell", spells = "o",
 		help = "Spells that raise your damage. For healers: healing cooldowns and externals, cast to save others." },
 	{ key = "def", label = "Defensive", kind = "spell", spells = "d",
-		help = "Spells you cast to save yourself." },
+		help = "A moment to use a defensive (a spell you cast to save yourself). You list up to three, in order; in the fight you are told the first one that is ready." },
 	{ key = "item", label = "Utility", kind = "item", spells = "u",
 		help = "Spells that help the group without raising damage or healing, on-use trinkets and potions." },
 	{ key = "text", label = "Text", kind = "text",
@@ -76,6 +76,7 @@ end
 local function RefreshKind()
 	for _, b in ipairs(kindButtons) do
 		b:SetSelected(b.tab == draft.tab)
+		b:SetShown(not draft.slot) -- a place in a defensive's list holds defensives only
 	end
 	local isText = draft.tab == "text"
 	grid.frame:SetShown(not isText)
@@ -101,7 +102,21 @@ end
 local function Commit(kind)
 	local role = kind == "spell" and Dialog.RoleOf(draft.tab) or nil
 	local entry = editing
-	if entry then
+	if entry and draft.slot then
+		-- A place in the list of a defensive. A spell already in the list changes places.
+		local list = ns.Defensives(entry)
+		local slot = math.min(draft.slot, #list + 1)
+		local at
+		for i, id in ipairs(list) do
+			if id == draft.spellID then at = i end
+		end
+		if at then
+			if list[slot] then list[at], list[slot] = list[slot], list[at] end
+		else
+			list[slot] = draft.spellID
+		end
+		ns.SetDefensives(entry, list)
+	elseif entry then
 		if entry.auto then
 			-- An automatic entry stays a spell, and each spell is tracked once.
 			if kind ~= "spell" then
@@ -115,6 +130,7 @@ local function Commit(kind)
 			end
 		end
 		entry.kind, entry.role = kind, role
+		if role ~= "def" then entry.alts = nil end
 		if kind == "spell" then
 			entry.spellID, entry.itemID, entry.text, entry.color = draft.spellID, nil, nil, nil
 		elseif kind == "item" then
@@ -285,19 +301,22 @@ end
 --
 
 --- Open to add an entry on tab `kind` ("off", "def", "item", "text"; "spell" = "off") at
---- `defaultTime` in `tl`, or to change what `entry` is (kind ignored).
-function Dialog:Open(tl, kind, entry, defaultTime)
+--- `defaultTime` in `tl`, or to change what `entry` is (kind ignored). With `slot` (1-3):
+--- to choose the spell at that place in the list of the defensive `entry`.
+function Dialog:Open(tl, kind, entry, defaultTime, slot)
 	if not win then Build() end
 	timeline = tl
 	editing = entry
-	if entry then
+	if entry and slot then
+		draft = { tab = "def", kind = "spell", slot = slot, spellID = ns.Defensives(entry)[slot] }
+	elseif entry then
 		draft = { tab = Dialog.TabOf(entry), kind = entry.kind, spellID = entry.spellID, itemID = entry.itemID, text = entry.text }
 		if entry.color then draft.color = { entry.color[1], entry.color[2], entry.color[3] } end
 	else
 		local tab = kind == "spell" and "off" or kind
 		draft = { tab = tab, kind = TAB[tab].kind, time = defaultTime or 30, phase = ns.Editor:GetPhase(tl) }
 	end
-	win.title:SetText(entry and "Change what this event is" or "Add an event")
+	win.title:SetText(slot and ("Choose defensive " .. slot) or entry and "Change what this event is" or "Add an event")
 	addButton:SetText(entry and "Save text" or "Add text")
 	errorText:SetText("")
 	win:Show()

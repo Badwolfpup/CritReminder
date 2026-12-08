@@ -928,6 +928,7 @@ local function RefreshDetail()
 	local isNote = selectedTimeline.kind == "note"
 	local ownSpell = not isNote and entry.kind == "spell"
 	local auto = entry.auto == true
+	local isDef = not isNote and ns.IsDefensive(entry)
 
 	local icon, name = ns.GetEntryDisplay(entry)
 	detail.icon:SetTexture(icon or TEXT_ICON)
@@ -939,7 +940,7 @@ local function RefreshDetail()
 	detail.kind:SetText(kindText)
 
 	-- Rows are stacked top to bottom; a hidden row takes no room.
-	local y = -68
+	local y = -36
 	local function Row(widget, shown, height, gap)
 		widget:SetShown(shown)
 		if not shown then return end
@@ -949,12 +950,32 @@ local function RefreshDetail()
 		y = y - height
 	end
 
-	Row(detail.roleRow, ownSpell, 22)
+	-- A defensive has its list of spells below instead of one spell to change.
+	Row(detail.change, not isDef, 20, 10)
+	-- Which row of the track a spell belongs to. An automatic entry is not on the track.
+	Row(detail.roleRow, ownSpell and not auto, 22)
 	if ownSpell then
 		local tab = ns.EntryDialog.TabOf(entry)
-		for key, button in pairs(detail.roles) do button:SetSelected(key == tab) end
+		for key, button in pairs(detail.roles) do
+			button:SetSelected(key == tab)
+			-- A defensive without a spell cannot become a spell entry of another kind.
+			button:SetEnabled(key == "def" or entry.spellID ~= nil)
+		end
 	end
-	Row(detail.modeRow, ownSpell, 22, 6)
+	-- Only offensive spells can be tracked automatically.
+	Row(detail.modeRow, ownSpell and (entry.role == nil or auto), 22, 6)
+	Row(detail.defRow, isDef, 92, 12)
+	if isDef then
+		local list = ns.Defensives(entry)
+		for i, slot in ipairs(detail.slots) do
+			local id = list[i]
+			slot.spellID = id
+			slot.icon:SetShown(id ~= nil)
+			slot.plus:SetShown(id == nil)
+			if id then slot.icon:SetTexture((ns.GetEntryDisplay({ kind = "spell", spellID = id }))) end
+			slot:SetAlpha(i <= #list + 1 and 1 or 0.4)
+		end
+	end
 	detail.fixed:SetSelected(not auto)
 	detail.auto:SetSelected(auto)
 
@@ -983,7 +1004,7 @@ local function RefreshDetail()
 	Row(detail.soundRow, true, 22, 14)
 	detail.sound:Refresh()
 
-	local hasText = entry.kind ~= "cd"
+	local hasText = entry.kind ~= "cd" and not isDef
 	Row(detail.textRow, hasText, 44, 12)
 	if entry.kind == "text" then
 		detail.textLabel:SetText("Text to show:")
@@ -1050,7 +1071,6 @@ local function BuildDetail(parent)
 			ns.EntryDialog:Open(selectedTimeline, nil, selectedEntry)
 		end
 	end)
-	detail.change:SetPoint("TOPLEFT", 0, -46)
 	Tip(detail.change, "Change", "Choose another spell, item or text for this event. For a raid note: another cooldown, event or who it is for.")
 
 	-- Own spells: which row of the track it belongs to.
@@ -1062,6 +1082,7 @@ local function BuildDetail(parent)
 		local button = W.Button(detail.roleRow, info.label, roleW, 22, function()
 			if not selectedEntry then return end
 			selectedEntry.role = ns.EntryDialog.RoleOf(key)
+			if key ~= "def" then selectedEntry.alts = nil end
 			Editor:Refresh()
 		end)
 		button:SetPoint("LEFT", (i - 1) * (roleW + 4), 0)
@@ -1082,6 +1103,53 @@ local function BuildDetail(parent)
 	end)
 	detail.auto:SetPoint("LEFT", detail.fixed, "RIGHT", 4, 0)
 	Tip(detail.auto, "Track automatically", "No fixed time: you are reminded each time the cooldown is ready, counted from when you use it. The warnings below work as usual once the cooldown has been measured.")
+
+	-- A defensive: up to three spells in order of preference. In the fight the first one
+	-- that is ready is shown.
+	detail.defRow = RowFrame(92)
+	local defLabel = W.Label(detail.defRow, "Use the first one that is ready:")
+	defLabel:SetPoint("TOPLEFT")
+	detail.slots = {}
+	for i = 1, ns.MAX_DEFENSIVES do
+		local number = W.Label(detail.defRow, tostring(i), "GameFontNormal")
+		number:SetPoint("TOPLEFT", (i - 1) * 62, -30)
+		local slot = W.IconButton(detail.defRow, 32)
+		slot:SetPoint("TOPLEFT", (i - 1) * 62 + 14, -22)
+		W.Fill(slot, W.C.field)
+		W.Border(slot)
+		slot.plus = W.Label(slot, "+", "GameFontDisableLarge")
+		slot.plus:SetPoint("CENTER")
+		slot:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		slot:SetScript("OnClick", function(self, button)
+			local entry = selectedEntry
+			if not entry then return end
+			GameTooltip:Hide()
+			if button == "RightButton" then
+				if not self.spellID then return end
+				local list = ns.Defensives(entry)
+				table.remove(list, i)
+				ns.SetDefensives(entry, list)
+				Editor:Refresh()
+			else
+				ns.EntryDialog:Open(selectedTimeline, "def", entry, nil, i)
+			end
+		end)
+		slot:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			if self.spellID then
+				GameTooltip:AddLine(C_Spell.GetSpellName(self.spellID) or ("Spell " .. self.spellID), 1, 1, 1)
+				GameTooltip:AddLine("Click to choose another, right-click to remove", 0.7, 0.7, 0.7)
+			else
+				GameTooltip:AddLine("Choose defensive " .. i, 1, 1, 1)
+			end
+			GameTooltip:Show()
+		end)
+		slot:SetScript("OnLeave", GameTooltip_Hide)
+		detail.slots[i] = slot
+	end
+	local defHint = W.Label(detail.defRow, "If none is ready you are told \"" .. ns.NO_DEFENSIVE_TEXT .. "\".", "GameFontDisableSmall")
+	defHint:SetPoint("TOPLEFT", 0, -64)
+	defHint:SetWidth(DETAIL_W)
 
 	detail.timeRow = RowFrame(22)
 	local timeLabel = W.Label(detail.timeRow, "Time (m:ss):")
@@ -1823,7 +1891,12 @@ local function BuildTimelinesPanel(parent)
 	-- Add buttons
 	local addSpell = W.Button(center, "+ Offensive", 90, 22, function() OpenAddDialog("off") end)
 	addSpell:SetPoint("TOPLEFT", track, "BOTTOMLEFT", -LANE_LABEL_W - 6, -18 - VIEW_BAR_H - 4)
-	local addDef = W.Button(center, "+ Defensive", 90, 22, function() OpenAddDialog("def") end)
+	local addDef = W.Button(center, "+ Defensive", 90, 22, function()
+		-- A moment for a defensive; which spells is chosen in the panel on the right.
+		local entry = ns.AddEntry(selectedTimeline, { kind = "spell", role = "def", time = NextFreeTime(),
+			phase = Editor:GetPhase(selectedTimeline) })
+		Editor:SelectEntry(entry)
+	end)
 	addDef:SetPoint("LEFT", addSpell, "RIGHT", 6, 0)
 	local addItem = W.Button(center, "+ Utility", 90, 22, function() OpenAddDialog("item") end)
 	addItem:SetPoint("LEFT", addDef, "RIGHT", 6, 0)

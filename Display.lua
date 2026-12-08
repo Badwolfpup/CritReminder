@@ -262,6 +262,16 @@ function Display:AddReminder(entry, expires, phase, isPreview, previewWarn)
 	StartUpdates()
 end
 
+--- The entry's name or icon changed while its line is up (a defensive whose first
+--- choice went on cooldown).
+function Display:UpdateReminder(entry)
+	local line = FindLine(entry)
+	if not line or line.fired then return end
+	local _, name = ns.GetEntryDisplay(entry)
+	line.name:SetText(name)
+	StyleLine(line)
+end
+
 --- Move a line from its early heads-up to the countdown.
 function Display:SetPhase(entry, phase)
 	local line = FindLine(entry)

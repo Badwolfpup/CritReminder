@@ -257,15 +257,68 @@ function ns.SlotName(slot)
 end
 
 --- Resolve what to show for an entry: icon (fileID or nil) and label text.
+--------------------------------------------------------------------------------
+-- Defensives
+--
+-- A defensive entry of an own timeline (kind "spell", role "def") is a moment to use a
+-- defensive, not one spell: it holds up to MAX_DEFENSIVES spells in order of preference
+-- (entry.spellID first, then entry.alts). In a fight the first one that is ready is
+-- shown, and that choice follows the cooldowns until the entry's time.
+
+ns.MAX_DEFENSIVES = 3
+ns.DEFENSIVE_ICON = "Interface\\Icons\\Ability_Defend"
+ns.NO_DEFENSIVE_TEXT = "No defensive ready"
+--- Choice made by the running fight: entry -> spell ID, or false when none is ready.
+ns.picked = setmetatable({}, { __mode = "k" })
+
+function ns.IsDefensive(entry)
+	return entry.kind == "spell" and entry.role == "def" and not entry.auto
+end
+
+--- The spells of a defensive entry, most preferred first.
+function ns.Defensives(entry)
+	local list = {}
+	if entry.spellID then list[1] = entry.spellID end
+	for _, id in ipairs(entry.alts or {}) do
+		if #list < ns.MAX_DEFENSIVES then list[#list + 1] = id end
+	end
+	return list
+end
+
+function ns.SetDefensives(entry, list)
+	entry.spellID = list[1]
+	entry.alts = list[2] and { list[2], list[3] } or nil
+end
+
+--- The first spell of the list that is not on cooldown; false when all are, nil when
+--- the list is empty. A spell the game says nothing about counts as ready.
+function ns.PickDefensive(entry)
+	local list = ns.Defensives(entry)
+	if #list == 0 then return nil end
+	for _, id in ipairs(list) do
+		if ns.Tracker.IsOnCooldown(id) ~= true then return id end
+	end
+	return false
+end
+
 function ns.GetEntryDisplay(entry)
 	local icon, name
-	if entry.kind == "spell" and entry.spellID then
-		local info = C_Spell.GetSpellInfo(entry.spellID)
+	local spellID = entry.spellID
+	local defensive = ns.IsDefensive(entry)
+	if defensive then
+		local pick = ns.picked[entry]
+		if pick == false then return ns.DEFENSIVE_ICON, ns.NO_DEFENSIVE_TEXT end
+		spellID = pick or spellID
+	end
+	if entry.kind == "spell" and spellID then
+		local info = C_Spell.GetSpellInfo(spellID)
 		if info then
 			icon, name = info.iconID, info.name
 		else
-			icon, name = ns.QUESTION_ICON, "Spell " .. entry.spellID
+			icon, name = ns.QUESTION_ICON, "Spell " .. spellID
 		end
+	elseif defensive then
+		icon, name = ns.DEFENSIVE_ICON, "Defensive" -- no spell chosen yet
 	elseif entry.kind == "item" and entry.itemID then
 		local itemID = entry.itemID
 		local slot = ns.ItemSlot(itemID)
@@ -286,7 +339,8 @@ function ns.GetEntryDisplay(entry)
 	elseif entry.kind == "cd" or entry.kind == "event" then
 		return ns.Notes.EntryDisplay(entry)
 	end
-	if entry.label and entry.label ~= "" then
+	-- A defensive names the spell to use, so it has no display text of its own.
+	if entry.label and entry.label ~= "" and not defensive then
 		name = entry.label
 	end
 	return icon, name or "?"
