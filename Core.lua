@@ -668,6 +668,8 @@ SlashCmdList.CRITREMINDER = function(input)
 		ns.Tracker.ToggleLog()
 	elseif cmd == "cdtest" then
 		ns.Diagnostics:ToggleCooldownTest()
+	elseif cmd == "voicetest" then
+		ns.VoiceTest:Toggle()
 	elseif cmd == "seqtest" then
 		ns.Diagnostics:ToggleSeqTest(arg ~= "" and arg or nil)
 	else

@@ -28,4 +28,6 @@ Choices.lua
 Editor.lua
 Settings.lua
 Diagnostics.lua
+VoiceTestData.lua
+VoiceTest.lua
 Minimap.lua
