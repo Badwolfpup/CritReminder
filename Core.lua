@@ -75,6 +75,8 @@ local DEFAULTS = {
 	},
 	-- Cooldown lengths the tracker measured itself: [specID][spellID] = { length, samples }.
 	learned = {},
+	-- Spells used together, per spec: [specID] = { { main = spellID, with = spellID, say = "with" or nil } }.
+	pairs = {},
 }
 
 local function MergeDefaults(target, defaults)
@@ -311,6 +313,57 @@ function ns.PickDefensive(entry)
 		if ns.Tracker.IsOnCooldown(id) ~= true then return id end
 	end
 	return false
+end
+
+--------------------------------------------------------------------------------
+-- Spells used together (set on the Spells tab, per spec). `main` is planned at a fixed
+-- time, `with` is tracked automatically and saved for it; `say = "with"` makes the
+-- tracked one the spell that is shown and said at the planned time (default: main).
+--
+
+function ns.Pairs()
+	local spec = ns.GetSpecID() or 0
+	ns.db.pairs[spec] = ns.db.pairs[spec] or {}
+	return ns.db.pairs[spec]
+end
+
+--- The pair in which `spellID` is the spell that follows (tracked automatically), or nil.
+function ns.PairOf(spellID)
+	for _, pair in ipairs(ns.Pairs()) do
+		if pair.with == spellID then return pair end
+	end
+end
+
+--- The pairs in which `spellID` is the main spell.
+function ns.PairsOfMain(spellID)
+	local found = {}
+	for _, pair in ipairs(ns.Pairs()) do
+		if pair.main == spellID then table.insert(found, pair) end
+	end
+	return found
+end
+
+--- Returns the new pair, or nil and why not.
+function ns.AddPair(main, with, say)
+	if main == with then return nil, "Choose two different spells." end
+	if ns.PairOf(with) then
+		return nil, (C_Spell.GetSpellName(with) or "That spell") .. " is already used together with another spell."
+	end
+	local pair = { main = main, with = with, say = say == "with" and "with" or nil }
+	table.insert(ns.Pairs(), pair)
+	ns:Send("TIMELINES_CHANGED")
+	return pair
+end
+
+function ns.RemovePair(pair)
+	local list = ns.Pairs()
+	for i, p in ipairs(list) do
+		if p == pair then
+			table.remove(list, i)
+			ns:Send("TIMELINES_CHANGED")
+			return
+		end
+	end
 end
 
 function ns.GetEntryDisplay(entry)

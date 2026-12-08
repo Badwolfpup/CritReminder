@@ -29,5 +29,6 @@ Choices.lua
 Editor.lua
 Settings.lua
 Audio.lua
+Spells.lua
 Diagnostics.lua
 Minimap.lua

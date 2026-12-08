@@ -9,7 +9,6 @@
 --   length=5:00
 --   0:45 spell 45438 @role=def @alts=235450,55342   (a defensive: the first of the list
 --                         that is ready is shown; spell 0 = none chosen yet)
---   auto spell 321507 @with=365350 @say=self   (saved for and used with spell 365350)
 --   auto spell 365350 @early=10   (own timelines: reminded each time the cooldown is
 --                                  ready, counted from when it is used; no fixed time)
 --   boss=3470             (raid and note: encounter ID)
@@ -197,7 +196,6 @@ function IE.Export(timeline)
 		if e.kind == "spell" and e.role then line = line .. " @role=" .. e.role end
 		if e.role == "def" and e.alts and #e.alts > 0 then line = line .. " @alts=" .. table.concat(e.alts, ",") end
 		if e.auto and e.holdText and e.holdText ~= "" then line = line .. " @hold=" .. e.holdText end
-		if e.auto and e.with then line = line .. " @with=" .. e.with .. (e.say == "self" and " @say=self" or "") end
 		if not isNote and e.voice then line = line .. " @voice=" .. e.voice end
 		if not isNote and e.phrase then line = line .. " @phrase=" .. e.phrase end
 		if e.phase and e.phase > 1 then line = line .. " @ph=" .. e.phase end
@@ -245,9 +243,6 @@ local function ParseEntry(line)
 	if auto then
 		entry.auto = true
 		if options.hold and options.hold ~= "" then entry.holdText = options.hold end
-		-- Used together with another spell; which of the two the voice says.
-		entry.with = tonumber(options.with)
-		if entry.with and options.say == "self" then entry.say = "self" end
 	end
 	if kind == "spell" and (options.role == "def" or options.role == "util") then entry.role = options.role end
 	-- Own voice and phrase of an entry (own timelines).

@@ -32,7 +32,7 @@ local RULER_H = 16
 local LIST_ROW_H = 22
 local TEXT_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 
-local frame, timelinesPanel, settingsPanel, audioPanel, aboutPanel, emptyHint
+local frame, timelinesPanel, settingsPanel, audioPanel, spellsPanel, aboutPanel, emptyHint
 ---@type Frame
 local rightPanel
 -- The track's view: its width follows the window; zooming in makes the content
@@ -1001,17 +1001,29 @@ local function RefreshDetail()
 	if entry.kind == "text" then detail.color:Refresh() end
 
 	-- An automatic entry stays quiet while a use planned by hand is close, and shows this.
-	-- It can be used together with another spell: saved for that spell's planned uses.
-	Row(detail.withRow, auto, 40, 12)
-	Row(detail.sayRow, auto and entry.with ~= nil, 22, 6)
-	if auto then
-		detail.with:Refresh()
-		detail.say:Refresh()
+	-- Used together with another spell (a rule of the spec, set on the Spells tab).
+	local pairText
+	if not isNote and entry.kind == "spell" and entry.spellID and not ns.IsDefensive(entry) then
+		local function Name(id) return C_Spell.GetSpellName(id) or ("Spell " .. id) end
+		local pair = ns.PairOf(entry.spellID)
+		if pair and auto then
+			pairText = "Used together with " .. Name(pair.main) .. ": saved for its planned uses. Shown and said then: "
+				.. Name(pair.say == "with" and pair.with or pair.main) .. "."
+		elseif not auto then
+			local others = {}
+			for _, p in ipairs(ns.PairsOfMain(entry.spellID)) do
+				table.insert(others, Name(p.with) .. (p.say == "with" and " (shown and said instead of this)" or ""))
+			end
+			if #others > 0 then pairText = "Used together with " .. table.concat(others, ", ") .. " when tracked automatically." end
+		end
 	end
+	Row(detail.pairInfo, pairText ~= nil, 46, 12)
+	if pairText then detail.pairInfo:SetText(pairText .. " Change it on the Spells tab.") end
 	Row(detail.holdRow, auto, 60, 12)
 	if auto then
+		local pair = ns.PairOf(entry.spellID)
 		detail.hold:SetValue((entry.holdText and entry.holdText ~= "") and entry.holdText
-			or ns.Tracker.DefaultHoldText(entry.spellID, entry.with))
+			or ns.Tracker.DefaultHoldText(entry.spellID, pair and pair.main))
 	end
 
 	Row(detail.remove, true, 22, 18)
@@ -1294,53 +1306,11 @@ local function BuildDetail(parent)
 		RefreshList()
 	end)
 
-	-- "Use together with": the spells this timeline has at a fixed time.
-	local function SpellName(id) return C_Spell.GetSpellName(id) or ("Spell " .. id) end
-	detail.withRow = RowFrame(40)
-	local withLabel = W.Label(detail.withRow, "Use together with:", "GameFontHighlightSmall")
-	withLabel:SetPoint("TOPLEFT")
-	detail.with = W.MenuButton(detail.withRow, DETAIL_W - 4, function()
-		local entry = selectedEntry
-		if not entry or not entry.with then return "Nothing" end
-		return SpellName(entry.with)
-	end, function(_, root)
-		local function set(id)
-			selectedEntry.with = id
-			if not id then selectedEntry.say = nil end
-			Editor:Refresh()
-		end
-		root:CreateRadio("Nothing", function() return selectedEntry.with == nil end, function() set(nil) end)
-		local seen = { [selectedEntry.spellID] = true }
-		local function Offer(id)
-			if not id or seen[id] then return end
-			seen[id] = true
-			root:CreateRadio(SpellName(id), function(v) return selectedEntry.with == v end, set, id)
-		end
-		Offer(selectedEntry.with)
-		for _, e in ipairs(selectedTimeline and selectedTimeline.entries or {}) do
-			if e.kind == "spell" and not ns.IsDefensive(e) then Offer(e.spellID) end
-		end
-	end)
-	detail.with:SetPoint("TOPLEFT", 2, -16)
-	Tip(detail.with, "Use together with", "Saved for that spell: when it is planned at a fixed time and this one would not be back for it, you get the \"save it\" text below instead of a reminder, and both show together at the planned time. The list holds the spells this timeline has at a fixed time.")
-
-	detail.sayRow = RowFrame(22)
-	local sayLabel = W.Label(detail.sayRow, "Voice says:")
-	sayLabel:SetPoint("LEFT")
-	detail.say = W.MenuButton(detail.sayRow, 170, function()
-		local entry = selectedEntry
-		if not entry or not entry.with then return "" end
-		return SpellName(entry.say == "self" and entry.spellID or entry.with)
-	end, function(_, root)
-		local entry = selectedEntry
-		local function set(value)
-			selectedEntry.say = value or nil
-			detail.say:Refresh()
-		end
-		root:CreateRadio(SpellName(entry.with), function() return selectedEntry.say ~= "self" end, set, false)
-		root:CreateRadio(SpellName(entry.spellID), function() return selectedEntry.say == "self" end, set, "self")
-	end)
-	detail.say:SetPoint("LEFT", 84, 0)
+	detail.pairInfo = W.Label(f, "", "GameFontDisableSmall")
+	detail.pairInfo:SetWidth(DETAIL_W)
+	detail.pairInfo:SetJustifyH("LEFT")
+	detail.pairInfo:SetJustifyV("TOP")
+	detail.pairInfo:SetHeight(46)
 
 	detail.holdRow = RowFrame(60)
 	local holdLabel = W.Label(detail.holdRow, "Shown instead while it is saved for a\nuse planned at a fixed time:", "GameFontHighlightSmall")
@@ -1349,7 +1319,8 @@ local function BuildDetail(parent)
 	detail.hold = W.EditBox(detail.holdRow, DETAIL_W - 4, function(text)
 		local entry = selectedEntry
 		if not entry or not entry.auto then return end
-		entry.holdText = (text ~= "" and text ~= ns.Tracker.DefaultHoldText(entry.spellID, entry.with)) and text or nil
+		local pair = ns.PairOf(entry.spellID)
+		entry.holdText = (text ~= "" and text ~= ns.Tracker.DefaultHoldText(entry.spellID, pair and pair.main)) and text or nil
 		Editor:Refresh()
 	end)
 	detail.hold:SetPoint("TOPLEFT", 2, -36)
@@ -2084,11 +2055,14 @@ local function ShowTab(name)
 	timelinesPanel:SetShown(name == "timelines")
 	settingsPanel:SetShown(name == "settings")
 	audioPanel:SetShown(name == "audio")
+	spellsPanel:SetShown(name == "spells")
 	aboutPanel:SetShown(name == "about")
 	frame.tabTimelines.line:SetShown(name == "timelines")
 	frame.tabSettings.line:SetShown(name == "settings")
 	frame.tabAudio.line:SetShown(name == "audio")
+	frame.tabSpells.line:SetShown(name == "spells")
 	frame.tabAbout.line:SetShown(name == "about")
+	if name == "spells" then ns.Spells:Refresh() end
 	if name == "audio" then ns.Audio:Refresh() end
 	if name == "settings" then ns.Settings:Refresh() end
 end
@@ -2192,8 +2166,10 @@ local function Build()
 	end
 	frame.tabTimelines = Tab("Timelines", 90, "timelines")
 	frame.tabTimelines:SetPoint("LEFT", frame.titleBar, "LEFT", 130, 0)
+	frame.tabSpells = Tab("Spells", 70, "spells")
+	frame.tabSpells:SetPoint("LEFT", frame.tabTimelines, "RIGHT", 4, 0)
 	frame.tabSettings = Tab("Appearance", 100, "settings")
-	frame.tabSettings:SetPoint("LEFT", frame.tabTimelines, "RIGHT", 4, 0)
+	frame.tabSettings:SetPoint("LEFT", frame.tabSpells, "RIGHT", 4, 0)
 	frame.tabAudio = Tab("Audio", 70, "audio")
 	frame.tabAudio:SetPoint("LEFT", frame.tabSettings, "RIGHT", 4, 0)
 	frame.tabAbout = Tab("About", 70, "about")
@@ -2235,6 +2211,9 @@ local function Build()
 	settingsPanel = ns.Settings:Build(frame)
 	settingsPanel:SetPoint("TOPLEFT", 10, -40)
 	settingsPanel:SetPoint("BOTTOMRIGHT", -10, 10)
+	spellsPanel = ns.Spells:Build(frame)
+	spellsPanel:SetPoint("TOPLEFT", 10, -40)
+	spellsPanel:SetPoint("BOTTOMRIGHT", -10, 10)
 	audioPanel = ns.Audio:Build(frame)
 	audioPanel:SetPoint("TOPLEFT", 10, -40)
 	audioPanel:SetPoint("BOTTOMRIGHT", -10, 10)

@@ -37,6 +37,7 @@ local HOLD_SHOW = 6 -- seconds a "Don't use" warning stays up after the spell is
 local HOLD_LEAD = 5 -- seconds before the spell is ready that the warning comes (measured lengths only)
 local HOLD_COLOR = { 1, 0.45, 0.3 }
 local PAIR_WINDOW = 30 -- seconds a spell is saved for its partner while its own length is not measured
+local PAIR_NEAR = 10 -- seconds around the partner's planned time in which the tracked spell is silent
 local sincePoll = 0
 local logging = false -- /cr tracklog: say in chat what the tracker sees and decides
 
@@ -122,7 +123,7 @@ function Tracker.IsVariable(spellID)
 end
 
 --- The "Don't use" text shown when the spell is ready but a planned use is close. With
---- `partner` (the spell it is used together with): the text while it is saved for that.
+--- `partner` (the main spell it is used together with): the text while it is saved for that.
 function Tracker.DefaultHoldText(spellID, partner)
 	local name = C_Spell.GetSpellName(spellID) or "it"
 	if partner then return "Save " .. name .. " for " .. (C_Spell.GetSpellName(partner) or "the next use") end
@@ -217,37 +218,72 @@ local function Planned(spellID, now)
 	return remaining ~= nil and (not length or remaining <= length)
 end
 
---- "Use together with": is the partner of this automatic entry planned so close that the
+--- Seconds since the latest use of the spell planned by hand came due, or nil.
+local function LastUse(spellID, now)
+	local latest
+	for _, run in ipairs(ns.Engine:GetRuns()) do
+		local fightTime = now - run.start
+		for _, e in ipairs(run.entries) do
+			if e.spellID == spellID and not e.auto and run.state[e.id] == "fired" then
+				local since = fightTime - ((run.phaseStart[e.phase or 1] or 0) + e.time)
+				if since >= 0 and (not latest or since < latest) then latest = since end
+			end
+		end
+	end
+	return latest
+end
+
+--- The main spell this automatic entry is used together with (Spells tab), or nil.
+local function MainOf(entry)
+	local pair = ns.PairOf(entry.spellID)
+	return pair and pair.main or nil
+end
+
+--- Used together: is the main spell of this automatic entry planned so close that the
 --- entry's own cooldown would not be back for it? Returns the seconds until then, or nil.
 --- Until the own length is measured, the spell is saved for the last PAIR_WINDOW seconds.
 local function HeldFor(entry, now)
-	if not entry.with then return nil end
-	local remaining = NextUse(entry.with, now)
+	local main = MainOf(entry)
+	if not main then return nil end
+	local remaining = NextUse(main, now)
 	if not remaining then return nil end
 	return remaining <= (Tracker.Length(entry.spellID) or PAIR_WINDOW) and remaining or nil
 end
 
---- Mark a tracked spell as saved for its partner until `untilTime` (nil: no longer). When
---- the tracked spell is the one named of the two, the partner's line on screen follows.
+--- Used together: did the main spell's planned use just come due? Then the tracked spell
+--- is cast with it and gets no reminder of its own, also when it is ready a moment later.
+local function JustUsedTogether(entry, now)
+	local main = MainOf(entry)
+	local since = main and LastUse(main, now)
+	return since ~= nil and since <= PAIR_NEAR
+end
+
+--- Mark a tracked spell as saved for its main spell until `untilTime` (nil: no longer).
+--- When the tracked spell is the one named of the two, the main spell's line follows.
 local function SetHeld(s, untilTime)
 	local changed = (s.heldUntil == nil) ~= (untilTime == nil)
 	s.heldUntil = untilTime
-	local auto = active[s.id]
-	if not changed or not auto or not auto.with or auto.say ~= "self" then return end
+	local pair = ns.PairOf(s.id)
+	if not changed or not pair or pair.say ~= "with" then return end
 	for _, run in ipairs(ns.Engine:GetRuns()) do
 		for _, e in ipairs(run.entries) do
-			if e.spellID == auto.with and not e.auto then ns.Display:UpdateReminder(e) end
+			if e.spellID == pair.main and not e.auto then ns.Display:UpdateReminder(e) end
 		end
 	end
 end
 
---- The entry that is named, on screen and by the voice, in place of `entry`: a tracked spell saved for it that
---- is set to be the one that is said. Otherwise `entry` itself.
+--- The entry that is named, on screen and by the voice, in place of `entry`: the tracked
+--- spell used together with it, when that one was chosen as the spell to show and say
+--- and it is ready (or about to be) for this use. Otherwise `entry` itself.
 function Tracker.SpokenFor(entry)
 	if entry.auto or not entry.spellID then return entry end
-	for id, s in pairs(states) do
-		local auto = active[id]
-		if s.heldUntil and auto and auto.with == entry.spellID and auto.say == "self" then return auto end
+	local now = GetTime()
+	for _, pair in ipairs(ns.PairsOfMain(entry.spellID)) do
+		local auto, s = active[pair.with], states[pair.with]
+		if pair.say == "with" and auto and s then
+			if not s.cooling then return auto end
+			if s.expected and s.expected - now <= (NextUse(pair.main, now) or 0) + PAIR_NEAR then return auto end
+		end
 	end
 	return entry
 end
@@ -285,12 +321,19 @@ local function Announce(s, now)
 		s.warned = nil
 		return
 	end
+	if JustUsedTogether(entry, now) then
+		Log(s.id, "ready just after the spell it is used with came due: cast together, nothing shown")
+		Hide(s)
+		s.warned = nil
+		return
+	end
 	local together = HeldFor(entry, now)
 	if together then
 		Log(s.id, string.format("ready, saved for the spell it is used with (planned in %.0f s)", together))
 		Hide(s)
 		SetHeld(s, now + together)
-		if not s.warned then ShowHold(s, now, entry.with) end
+		-- Close to the planned time the main spell's own line is up: no second text.
+		if not s.warned and together > PAIR_NEAR then ShowHold(s, now, MainOf(entry)) end
 		s.warned = nil
 		return
 	end
@@ -311,11 +354,12 @@ local function Poll()
 	for id, s in pairs(states) do
 		local running = Tracker.IsOnCooldown(id)
 		local paired = active[id]
-		if not s.cooling and paired and paired.with then
+		local main = paired and MainOf(paired)
+		if not s.cooling and paired and main then
 			-- Ready and used together with another spell: saved while that one is close.
 			-- At its time only one of the two is named, on screen and by the voice (see
 			-- SpokenFor); the tracked spell gets no line of its own.
-			local remaining = NextUse(paired.with, now)
+			local remaining = NextUse(main, now)
 			if s.heldUntil then
 				if remaining then
 					s.heldUntil = now + remaining
@@ -362,15 +406,18 @@ local function Poll()
 			-- not at the moment it lights up.
 			if remaining <= HOLD_LEAD and not s.warned then
 				local own = Planned(id, now)
-				if own or HeldFor(entry, now) then
+				local together = not own and HeldFor(entry, now)
+				-- Not when the main spell is due about when this one is ready: its line is up.
+				if own or (together and together - remaining > PAIR_NEAR) then
 					s.warned = true
 					Log(id, string.format("ready in %.1f s but saved for a planned use: warning shown", remaining))
-					ShowHold(s, now, not own and entry.with or nil, math.max(remaining, 0))
+					ShowHold(s, now, not own and MainOf(entry) or nil, math.max(remaining, 0))
 				end
 			end
 			local warn, early = ns.WarnSeconds(entry), ns.EarlySeconds(entry)
 			local due = (warn > 0 and remaining <= warn) or (early > 0 and remaining <= early)
-			if due and s.shown ~= "countdown" and not Planned(id, now) and not HeldFor(entry, now) then
+			if due and s.shown ~= "countdown" and not Planned(id, now) and not HeldFor(entry, now)
+				and not JustUsedTogether(entry, now) then
 				s.entry = entry
 				if warn > 0 and remaining <= warn then
 					if s.shown then
@@ -388,6 +435,9 @@ local function Poll()
 					ns.Voice.OnEarly(entry, remaining)
 					Log(id, string.format("early warning, %.1f s left by the measured length", remaining))
 				end
+			end
+			if s.shown and (HeldFor(entry, now) or JustUsedTogether(entry, now)) then
+				Hide(s) -- the main spell came close while this one was counting down
 			end
 			if s.shown and not s.said and remaining <= ns.Voice.Lead(entry) then
 				s.said = true
@@ -496,7 +546,16 @@ end
 local function RefreshWanted()
 	wanted = {}
 	for _, timeline in ipairs(ns.db.timelines) do
-		for _, entry in ipairs(timeline.autos or {}) do wanted[entry.spellID] = true end
+		for _, entry in ipairs(timeline.autos or {}) do
+			wanted[entry.spellID] = true
+			-- The pairing was first set on the entry: moved to the pairs of the spec.
+			if entry.with and ns.GetSpecID() then
+				if not ns.PairOf(entry.spellID) then
+					table.insert(ns.Pairs(), { main = entry.with, with = entry.spellID, say = entry.say == "self" and "with" or nil })
+				end
+				entry.with, entry.say = nil, nil
+			end
+		end
 	end
 end
 
