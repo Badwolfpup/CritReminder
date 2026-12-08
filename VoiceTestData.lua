@@ -14,12 +14,9 @@ ns.VoiceTestData = {
 	},
 	-- Per voice: seconds each fragment lasts.
 	voices = {
-		{ id = "ara", name = "Ara", gender = "female", length = { n5 = 0.43, n4 = 0.34, n3 = 0.38, n2 = 0.41, n1 = 0.47, use = 0.59, cast = 0.60, dontuse = 0.72, in10 = 0.63, surge = 1.02, touch = 1.06, iceblock = 0.71 } },
-		{ id = "ursa", name = "Ursa", gender = "female", length = { n5 = 0.59, n4 = 0.54, n3 = 0.52, n2 = 0.51, n1 = 0.48, use = 0.63, cast = 0.66, dontuse = 1.02, in10 = 0.82, surge = 1.20, touch = 1.36, iceblock = 0.76 } },
-		{ id = "celeste", name = "Celeste", gender = "female", length = { n5 = 0.42, n4 = 0.42, n3 = 0.40, n2 = 0.43, n1 = 0.50, use = 0.57, cast = 0.59, dontuse = 0.79, in10 = 0.70, surge = 1.07, touch = 1.22, iceblock = 0.71 } },
-		{ id = "atlas", name = "Atlas", gender = "male", length = { n5 = 0.47, n4 = 0.42, n3 = 0.34, n2 = 0.40, n1 = 0.43, use = 0.59, cast = 0.61, dontuse = 0.80, in10 = 0.56, surge = 1.12, touch = 1.08, iceblock = 0.75 } },
-		{ id = "orion", name = "Orion", gender = "male", length = { n5 = 0.47, n4 = 0.45, n3 = 0.38, n2 = 0.42, n1 = 0.50, use = 0.63, cast = 0.57, dontuse = 0.77, in10 = 0.66, surge = 1.18, touch = 1.11, iceblock = 0.73 } },
-		{ id = "sal", name = "Sal", gender = "male", length = { n5 = 0.50, n4 = 0.40, n3 = 0.37, n2 = 0.37, n1 = 0.45, use = 0.59, cast = 0.62, dontuse = 0.76, in10 = 0.60, surge = 1.13, touch = 1.07, iceblock = 0.69 } },
-		{ id = "naksh", name = "Naksh", gender = "male", length = { n5 = 0.37, n4 = 0.35, n3 = 0.38, n2 = 0.36, n1 = 0.47, use = 0.49, cast = 0.51, dontuse = 0.86, in10 = 0.61, surge = 1.08, touch = 0.99, iceblock = 0.73 } },
+		{ id = "ara", name = "Ara", gender = "female", length = { n5 = 0.53, n4 = 0.39, n3 = 0.40, n2 = 0.39, n1 = 0.47, use = 0.53, cast = 0.61, dontuse = 0.84, in10 = 0.65, surge = 1.02, touch = 1.10, iceblock = 0.65 } },
+		{ id = "celeste", name = "Celeste", gender = "female", length = { n5 = 0.47, n4 = 0.44, n3 = 0.42, n2 = 0.43, n1 = 0.43, use = 0.57, cast = 0.55, dontuse = 0.83, in10 = 0.69, surge = 1.04, touch = 1.13, iceblock = 0.71 } },
+		{ id = "atlas", name = "Atlas", gender = "male", length = { n5 = 0.51, n4 = 0.36, n3 = 0.35, n2 = 0.36, n1 = 0.37, use = 0.60, cast = 0.60, dontuse = 0.81, in10 = 0.68, surge = 1.21, touch = 1.10, iceblock = 0.73 } },
+		{ id = "sal", name = "Sal", gender = "male", length = { n5 = 0.57, n4 = 0.44, n3 = 0.43, n2 = 0.38, n1 = 0.47, use = 0.56, cast = 0.60, dontuse = 0.75, in10 = 0.59, surge = 1.13, touch = 1.02, iceblock = 0.70 } },
 	},
 }
