@@ -233,7 +233,7 @@ local function LastUse(spellID, now)
 	return latest
 end
 
---- The main spell this automatic entry is used together with (Spells tab), or nil.
+--- The main spell this automatic entry is used together with (Spell pairs tab), or nil.
 local function MainOf(entry)
 	local pair = ns.PairOf(entry.spellID)
 	return pair and pair.main or nil

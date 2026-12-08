@@ -1,4 +1,4 @@
--- Spells: the "Spells" tab of the editor. Rules about the player's spells that hold in
+-- Spells: the "Spell pairs" tab of the editor. Rules about the player's spells that hold in
 -- every timeline, saved per spec. For now: spells that are used together (ns.Pairs in
 -- Core.lua; the tracker in Tracker.lua acts on them).
 local _, ns = ...

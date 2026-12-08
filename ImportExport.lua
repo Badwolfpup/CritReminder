@@ -319,8 +319,135 @@ local function ParseEntry(line)
 	return entry
 end
 
+--------------------------------------------------------------------------------
+-- Plans pasted from a raid planner (Viserio and others export this text; raid leaders
+-- paste it in chat):
+--   EncounterID:3429;Difficulty:Mythic;Name:Coiled Altar
+--   time:68;ph:2;tag:Kalle;spellid:102342;glowunit:Olle;
+-- One line per assignment: seconds into the phase, the phase (2.5 = the intermission
+-- after stage two), who, the spell, and for an external its target. It becomes a raid
+-- note; the players' classes and specs are worked out from their cooldowns.
+--
+
+local PLANNER_DIFFICULTY = { lfr = 17, normal = 14, heroic = 15, mythic = 16 }
+
+--- The boss's phases with the number a planner gives each: stages count 1, 2, 3 and an
+--- intermission is the stage before it and a half.
+local function PlannerPhases(encounterID)
+	local phases, numbers, stage = ns.DefaultPhases(encounterID), {}, 0
+	for i, phase in ipairs(phases) do
+		if phase.name == "Intermission" then
+			numbers[stage + 0.5] = i
+		else
+			stage = stage + 1
+			numbers[stage] = i
+		end
+	end
+	return phases, numbers
+end
+
+local function RoleOfSpec(specID, cooldownKind)
+	local role = specID and GetSpecializationRoleByID and GetSpecializationRoleByID(specID)
+	if ROLES[role] then return role end
+	return cooldownKind == "healing" and "HEALER" or "DAMAGER"
+end
+
+local function ImportPlanner(text)
+	local header, rows, errors = nil, {}, {}
+	local lineNumber = 0
+	for rawLine in (text .. "\n"):gmatch("(.-)\r?\n") do
+		lineNumber = lineNumber + 1
+		local fields, any = {}, false
+		for key, value in rawLine:gmatch("(%a+):([^;]*)") do
+			fields[key:lower()], any = Trim(value), true
+		end
+		if fields.encounterid then
+			header = fields
+		elseif any then
+			fields.line = lineNumber
+			table.insert(rows, fields)
+		end
+	end
+	if not header then return nil, "No \"EncounterID:\" line." end
+	local encounterID = tonumber(header.encounterid)
+	local boss = ns.GetBoss(encounterID)
+	if not boss then
+		return nil, "This plan is for a boss that is not in the current raid (EncounterID " .. tostring(header.encounterid) .. ")."
+	end
+	local difficultyID = PLANNER_DIFFICULTY[(header.difficulty or ""):lower()] or 15
+	local phases, numbers = PlannerPhases(encounterID)
+
+	-- A plan with phase numbers the boss does not have: phases in the order of the numbers.
+	local used, fits = {}, true
+	for _, row in ipairs(rows) do
+		row.ph = tonumber(row.ph) or 1
+		used[row.ph] = true
+		if not numbers[row.ph] then fits = false end
+	end
+	if not fits then
+		phases, numbers = {}, {}
+		for _, n in ipairs(SortedKeys(used)) do
+			table.insert(phases, { name = "Phase " .. n, length = 60 })
+			numbers[n] = #phases
+		end
+		if #phases > ns.MAX_PHASES then return nil, "At most " .. ns.MAX_PHASES .. " phases." end
+	end
+
+	local timeline = {
+		kind = "note",
+		name = ((header.name and header.name ~= "") and header.name or boss.name) .. " " .. ns.GetDifficulty(difficultyID).name .. " (imported)",
+		encounterID = encounterID, difficultyID = difficultyID,
+		phases = phases, entries = {}, players = {}, length = 300,
+		author = ns.PlayerName(),
+	}
+	-- Pasting the plan for the same boss and difficulty again replaces the earlier import.
+	timeline.key = (timeline.author or "?") .. "-planner-" .. encounterID .. "-" .. difficultyID
+	for _, row in ipairs(rows) do
+		local time, who = tonumber(row.time), row.tag
+		local spellID = tonumber(row.spellid)
+		if not time or time < 0 then
+			table.insert(errors, "Line " .. row.line .. ": no time")
+		elseif not who or who == "" then
+			table.insert(errors, "Line " .. row.line .. ": no player (tag)")
+		elseif not spellID and (not row.text or row.text == "") then
+			table.insert(errors, "Line " .. row.line .. ": no spell")
+		else
+			local index = numbers[row.ph]
+			local entry = { time = math.floor(time + 0.5), phase = index > 1 and index or nil }
+			local lower = who:lower()
+			local group = (lower == "everyone" or lower == "all") and "all" or ROLES[who:upper()] and who:upper()
+			local cooldown = spellID and ns.GameData.cooldowns[spellID]
+			if cooldown and not group then
+				entry.kind, entry.spellID, entry.who, entry.talents = "cd", spellID, who, {}
+				if row.glowunit and row.glowunit ~= "" then entry.target = row.glowunit end
+				local player = ns.Notes.FindIn(timeline.players, who)
+				if not player then
+					local specID = cooldown.specs and #cooldown.specs == 1 and cooldown.specs[1] or nil
+					table.insert(timeline.players, { name = who, class = cooldown.class, specID = specID,
+						role = RoleOfSpec(specID, cooldown.kind) })
+				elseif player.class ~= cooldown.class then
+					table.insert(errors, "Line " .. row.line .. ": " .. who .. " has cooldowns of two classes")
+				end
+			else
+				-- Not a cooldown the addon plans with (or for a whole group): a text line.
+				entry.kind, entry.who, entry.color = "text", group or who, { 1, 1, 1 }
+				entry.text = (row.text and row.text ~= "") and row.text
+					or (spellID and C_Spell.GetSpellName(spellID)) or ("Spell " .. tostring(spellID))
+			end
+			table.insert(timeline.entries, entry)
+			local phase = phases[index]
+			if entry.time > phase.length then phase.length = entry.time end
+		end
+	end
+	if #errors > 0 then return nil, table.concat(errors, "\n") end
+	if #timeline.entries == 0 then return nil, "The plan has no assignments." end
+	ns.SyncLength(timeline)
+	return timeline
+end
+
 --- Parse text into a new timeline (not yet saved). Returns timeline or nil, error.
 function IE.Import(text)
+	if text:find("EncounterID:%s*%d+") then return ImportPlanner(text) end
 	local timeline = { kind = "custom", name = "Imported", length = 300, entries = {} }
 	local phases
 	local players = {}

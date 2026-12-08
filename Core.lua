@@ -316,7 +316,7 @@ function ns.PickDefensive(entry)
 end
 
 --------------------------------------------------------------------------------
--- Spells used together (set on the Spells tab, per spec). `main` is planned at a fixed
+-- Spells used together (set on the "Spell pairs" tab, per spec). `main` is planned at a fixed
 -- time, `with` is tracked automatically and saved for it; `say = "with"` makes the
 -- tracked one the spell that is shown and said at the planned time (default: main).
 --

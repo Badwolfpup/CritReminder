@@ -1001,7 +1001,7 @@ local function RefreshDetail()
 	if entry.kind == "text" then detail.color:Refresh() end
 
 	-- An automatic entry stays quiet while a use planned by hand is close, and shows this.
-	-- Used together with another spell (a rule of the spec, set on the Spells tab).
+	-- Used together with another spell (a rule of the spec, set on the Spell pairs tab).
 	local pairText
 	if not isNote and entry.kind == "spell" and entry.spellID and not ns.IsDefensive(entry) then
 		local function Name(id) return C_Spell.GetSpellName(id) or ("Spell " .. id) end
@@ -1018,7 +1018,7 @@ local function RefreshDetail()
 		end
 	end
 	Row(detail.pairInfo, pairText ~= nil, 46, 12)
-	if pairText then detail.pairInfo:SetText(pairText .. " Change it on the Spells tab.") end
+	if pairText then detail.pairInfo:SetText(pairText .. " Change it on the Spell pairs tab.") end
 	Row(detail.holdRow, auto, 60, 12)
 	if auto then
 		local pair = ns.PairOf(entry.spellID)
@@ -2166,7 +2166,7 @@ local function Build()
 	end
 	frame.tabTimelines = Tab("Timelines", 90, "timelines")
 	frame.tabTimelines:SetPoint("LEFT", frame.titleBar, "LEFT", 130, 0)
-	frame.tabSpells = Tab("Spells", 70, "spells")
+	frame.tabSpells = Tab("Spell pairs", 100, "spells")
 	frame.tabSpells:SetPoint("LEFT", frame.tabTimelines, "RIGHT", 4, 0)
 	frame.tabSettings = Tab("Appearance", 100, "settings")
 	frame.tabSettings:SetPoint("LEFT", frame.tabSpells, "RIGHT", 4, 0)
