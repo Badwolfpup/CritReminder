@@ -4,8 +4,8 @@ local _, ns = ...
 local W = {}
 ns.W = W
 
--- Palette of the design ("Mage Reminder - designförslag"): dark flat panels, cyan
--- accent, gold for times and selection.
+-- Palette: dark flat panels, an accent colour, gold for times and selection. The values
+-- below are the "Midnight" skin; W.ApplySkin swaps them (see SKINS).
 local function rgb(hex)
 	return { tonumber(hex:sub(1, 2), 16) / 255, tonumber(hex:sub(3, 4), 16) / 255, tonumber(hex:sub(5, 6), 16) / 255 }
 end
@@ -28,8 +28,47 @@ W.C = {
 	dangerText = rgb("FF8A8F"),
 	on = rgb("4ADE80"),
 	off = rgb("5B6578"),
+	-- Kinds of entry: the rows of the track and their markers.
+	offensive = rgb("FF8A5C"),
+	defensive = rgb("6FD08C"),
+	utility = rgb("B79CF2"),
+	note = rgb("8FB4D9"),
 }
 local C = W.C
+
+-- Skins change colours only. Everything is built from the tables in W.C, so a skin
+-- writes its values into those tables before the first window is built.
+W.SKINS = {
+	{ key = "midnight", name = "Midnight (blue and cyan)" },
+	{
+		key = "graphite", name = "Graphite (grey and gold)",
+		colors = {
+			bg = "14161A", bar = "0F1114", panel = "1B1E24", control = "22262D", field = "14161A",
+			border = "30353E", divider = "262A31", text = "E6E8EB", soft = "C9CED6", muted = "9AA3AE",
+			accent = "F2B84B", selected = "2A2E36", on = "6FD08C", off = "5B626E",
+		},
+	},
+}
+
+function W.SkinName(key)
+	for _, skin in ipairs(W.SKINS) do
+		if skin.key == key then return skin.name end
+	end
+	return W.SKINS[1].name
+end
+
+--- Use the colours of the skin `key`. Call once, before any window is built: frames
+--- already drawn keep the colours they were made with (a skin change needs /reload).
+function W.ApplySkin(key)
+	for _, skin in ipairs(W.SKINS) do
+		if skin.key == key and skin.colors then
+			for name, hex in pairs(skin.colors) do
+				local value = rgb(hex)
+				C[name][1], C[name][2], C[name][3] = value[1], value[2], value[3]
+			end
+		end
+	end
+end
 
 --- Solid colour behind a frame. Returns the texture.
 function W.Fill(frame, color, alpha, layer)

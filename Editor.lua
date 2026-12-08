@@ -1,14 +1,19 @@
--- Editor: main window (/mr). Lists timelines, edits entries on a draggable track.
+-- Editor: main window (/cr). Three columns: the timelines on the left, the track and the
+-- entry list of the selected timeline in the middle, and on the right a panel that edits
+-- the selected entry (changes apply at once, there is no Save).
 local _, ns = ...
 
 local Editor = {}
 ns.Editor = Editor
 
 local W -- ns.W, set on build
-local WINDOW_W = 954
+local WINDOW_W = 1240
 local WINDOW_BASE_H = 620 -- window height without the track, which grows with its rows
-local SIDEBAR_W = 300
+local SIDEBAR_W = 240
 local SIDEBAR_GAP = 14
+local INSPECTOR_W = 290 -- panel on the right that edits the selected entry
+local INSPECTOR_GAP = 14
+local DETAIL_W = INSPECTOR_W - 24
 local LIST_H = 250 -- entry list; taller when the window is maximized
 local TICK_PX = 52 -- width of one grid step when zoomed in
 local ZOOMS = { 0, 15, 10, 5 } -- seconds per grid step; 0 = the whole phase fits
@@ -32,7 +37,8 @@ local frame, timelinesPanel, settingsPanel, emptyHint
 local rightPanel
 -- The track's view: its width follows the window; zooming in makes the content
 -- wider than the track, and scrollX is how far it is scrolled.
-local trackW = 522
+local trackW = 564
+local listW = 600 -- entry list; follows the track
 local pps = 1 -- pixels per second
 local contentW = trackW
 local scrollX = 0
@@ -57,6 +63,7 @@ local detail = {}
 local selectedTimeline, selectedEntry
 local selectedPhase = 1 -- phase tab shown for raid timelines and notes
 local phaseBar = {} -- phase tabs and controls above the track
+local NextFreeTime -- defined with the add buttons
 
 --------------------------------------------------------------------------------
 -- Helpers
@@ -404,6 +411,15 @@ local function LaneOf(entry)
 	return selectedTimeline.kind == "note" and 3 or 4
 end
 
+--- Colour of a lane: the bar in front of its name and the frame of its markers.
+local function LaneColor(lane)
+	local C = W.C
+	if selectedTimeline.kind == "note" then
+		return (lane == 1 and C.defensive) or (lane == 2 and C.offensive) or C.note
+	end
+	return (lane == 1 and C.offensive) or (lane == 2 and C.defensive) or (lane == 3 and C.utility) or C.note
+end
+
 local function ShowDragLabel(marker)
 	dragLabel:ClearAllPoints()
 	dragLabel:SetPoint("BOTTOM", marker, "TOP", 0, 2)
@@ -557,8 +573,12 @@ local function GetBand(index)
 		local hl = button:CreateTexture(nil, "HIGHLIGHT")
 		hl:SetAllPoints()
 		hl:SetColorTexture(1, 1, 1, 0.08)
+		button.bar = button:CreateTexture(nil, "ARTWORK")
+		button.bar:SetPoint("TOPLEFT", 0, -2)
+		button.bar:SetPoint("BOTTOMLEFT", 0, 2)
+		button.bar:SetWidth(3)
 		button.text = W.Label(button, "", "GameFontHighlightSmall")
-		button.text:SetPoint("LEFT", 2, 0)
+		button.text:SetPoint("LEFT", 7, 0)
 		button.text:SetPoint("RIGHT", -2, 0)
 		button.text:SetJustifyH("LEFT")
 		button.text:SetWordWrap(false)
@@ -658,6 +678,8 @@ local function RefreshTrack()
 		button.name = band.label
 		button.laneName = band.header and "this row" or "the cooldown rows"
 		button.collapsed = band.collapsed
+		local laneColor = LaneColor(band.lane)
+		button.bar:SetColorTexture(laneColor[1], laneColor[2], laneColor[3], 1)
 		if band.header then
 			button.text:SetText((band.collapsed and "> " or "v ") .. band.label)
 			button.text:SetTextColor(W.C.muted[1], W.C.muted[2], W.C.muted[3])
@@ -715,10 +737,9 @@ local function RefreshTrack()
 		end
 		if entry == selectedEntry then
 			marker.border:SetColorTexture(0.949, 0.722, 0.294, 1)
-		elseif marker.mini then
-			marker.border:SetColorTexture(W.C.accent[1], W.C.accent[2], W.C.accent[3], 1)
 		else
-			marker.border:SetColorTexture(W.C.bar[1], W.C.bar[2], W.C.bar[3], 1)
+			local laneColor = LaneColor(band.lane)
+			marker.border:SetColorTexture(laneColor[1], laneColor[2], laneColor[3], 1)
 		end
 		marker:SetFrameLevel(track:GetFrameLevel() + (entry == selectedEntry and 10 or 2))
 		PositionMarker(marker)
@@ -764,7 +785,7 @@ local function GetListRow(index)
 	local row = listRows[index]
 	if not row then
 		row = CreateFrame("Button", nil, listContent)
-		row:SetSize(260, LIST_ROW_H)
+		row:SetSize(listW, LIST_ROW_H)
 		row.bg = row:CreateTexture(nil, "BACKGROUND")
 		row.bg:SetAllPoints()
 		row.bg:SetColorTexture(W.C.selected[1], W.C.selected[2], W.C.selected[3], 1)
@@ -778,9 +799,15 @@ local function GetListRow(index)
 		row.icon:SetSize(18, 18)
 		row.icon:SetPoint("LEFT", 46, 0)
 		row.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+		-- On the right: what kind of entry it is and its warnings.
+		row.info = W.Label(row, "", "GameFontDisableSmall")
+		row.info:SetPoint("RIGHT", -6, 0)
+		row.info:SetJustifyH("RIGHT")
+		row.info:SetWidth(250)
+		row.info:SetWordWrap(false)
 		row.name = W.Label(row, "")
 		row.name:SetPoint("LEFT", row.icon, "RIGHT", 6, 0)
-		row.name:SetPoint("RIGHT", -4, 0)
+		row.name:SetPoint("RIGHT", row.info, "LEFT", -8, 0)
 		row.name:SetWordWrap(false)
 		row:SetScript("OnClick", function(self)
 			Editor:SelectEntry(self.entry)
@@ -791,13 +818,27 @@ local function GetListRow(index)
 	return row
 end
 
+--- For the list: "Defensive - early 10 s, countdown 5 s"; raid notes name who it is for.
+local function EntryInfo(entry)
+	local early, warn = ns.EarlySeconds(entry), ns.WarnSeconds(entry)
+	local parts = {}
+	if early > 0 then table.insert(parts, "early " .. early .. " s") end
+	if warn > 0 then table.insert(parts, "countdown " .. warn .. " s") end
+	local first = EntryKindLabel(entry)
+	if selectedTimeline.kind == "note" then first = ns.Notes.TargetLabel(entry.who) end
+	return first .. " - " .. (#parts > 0 and table.concat(parts, ", ") or "no warning")
+end
+
 local function RefreshList()
 	for _, r in ipairs(listRows) do r:Hide() end
 	if not selectedTimeline then return end
 	local entries = ViewEntries()
+	listContent:SetWidth(listW)
 	for index, entry in ipairs(entries) do
 		local row = GetListRow(index)
 		row.entry = entry
+		row:SetWidth(listW)
+		row.info:SetText(EntryInfo(entry))
 		row:SetPoint("TOPLEFT", listContent, "TOPLEFT", 0, -(index - 1) * LIST_ROW_H)
 		row.time:SetText(ns.FormatTime(entry.time))
 		row.icon:SetTexture(EntryIcon(entry))
@@ -817,14 +858,66 @@ end
 -- Detail panel (selected entry)
 --
 
---- Two short lines for the detail panel, e.g. "Early: 10 s" / "Countdown: 5 s".
-local function WarnSummary(entry)
-	local early, warn = ns.EarlySeconds(entry), ns.WarnSeconds(entry)
-	local parts = {}
-	if early > 0 then table.insert(parts, "Early: " .. early .. " s") end
-	if warn > 0 then table.insert(parts, "Countdown: " .. warn .. " s") end
-	if #parts == 0 then return "No warning" end
-	return table.concat(parts, "\n")
+-- Everything about the selected entry is edited here, and applies at once. What the
+-- entry IS (which spell, item, cooldown...) is chosen in a picker window ("Change...").
+local detailError, detailErrorEntry -- message under the warnings, for the entry it is about
+
+local function DetailError(text)
+	detailError, detailErrorEntry = text, selectedEntry
+end
+
+--- An automatic entry of an own timeline: move it to the track, at a fixed time.
+local function MakeFixed(entry)
+	local tl = selectedTimeline
+	ns.Tracker.Remove(tl, entry.spellID)
+	entry.auto, entry.holdText = nil, nil
+	selectedEntry = nil
+	entry.time, entry.phase = NextFreeTime(), Editor:GetPhase(tl)
+	ns.AddEntry(tl, entry)
+	Editor:SelectEntry(entry)
+end
+
+--- A spell on the track: track it automatically instead (no time, reminded when ready).
+local function MakeAuto(entry)
+	local tl = selectedTimeline
+	if ns.Tracker.FindAuto(tl, entry.spellID) then
+		DetailError("This spell is already tracked automatically in this timeline.")
+		Editor:Refresh()
+		return
+	end
+	ns.RemoveEntry(tl, entry)
+	ns.Tracker.AddAuto(tl, entry)
+	Editor:SelectEntry(entry)
+end
+
+--- Seconds typed in a warning box, or nil.
+local function Seconds(text, max)
+	local n = tonumber(text)
+	if not n or n < 1 then return nil end
+	return ns.Clamp(math.floor(n + 0.5), 1, max)
+end
+
+local function SetEarly(entry, seconds)
+	local countdown = ns.WarnSeconds(entry)
+	if seconds and countdown > 0 and seconds <= countdown then
+		DetailError("The early warning must come before the countdown (more than " .. countdown .. " s).")
+	else
+		entry.early = seconds
+		DetailError(nil)
+	end
+	Editor:Refresh()
+end
+
+--- `seconds`: 0 = no countdown, nil = the default from the settings.
+local function SetWarn(entry, seconds)
+	local countdown = seconds or ns.db.display.warnTime or 0
+	if entry.early and countdown > 0 and entry.early <= countdown then
+		DetailError("The countdown must be shorter than the early warning (less than " .. entry.early .. " s).")
+	else
+		entry.warn = seconds
+		DetailError(nil)
+	end
+	Editor:Refresh()
 end
 
 local function RefreshDetail()
@@ -832,20 +925,66 @@ local function RefreshDetail()
 	detail.frame:SetShown(entry ~= nil)
 	detail.none:SetShown(selectedTimeline ~= nil and entry == nil)
 	if not entry then return end
+	local isNote = selectedTimeline.kind == "note"
+	local ownSpell = not isNote and entry.kind == "spell"
+	local auto = entry.auto == true
 
 	local icon, name = ns.GetEntryDisplay(entry)
 	detail.icon:SetTexture(icon or TEXT_ICON)
 	detail.name:SetText(name)
 	local kindText = EntryKindLabel(entry)
-	if selectedTimeline.kind == "note" then
+	if isNote then
 		kindText = kindText .. " - for " .. ns.Notes.TargetLabel(entry.who)
 	end
 	detail.kind:SetText(kindText)
-	detail.time:SetValue(ns.FormatTime(entry.time))
+
+	-- Rows are stacked top to bottom; a hidden row takes no room.
+	local y = -68
+	local function Row(widget, shown, height, gap)
+		widget:SetShown(shown)
+		if not shown then return end
+		y = y - (gap or 10)
+		widget:ClearAllPoints()
+		widget:SetPoint("TOPLEFT", detail.frame, "TOPLEFT", 0, y)
+		y = y - height
+	end
+
+	Row(detail.roleRow, ownSpell, 22)
+	if ownSpell then
+		local tab = ns.EntryDialog.TabOf(entry)
+		for key, button in pairs(detail.roles) do button:SetSelected(key == tab) end
+	end
+	Row(detail.modeRow, ownSpell, 22, 6)
+	detail.fixed:SetSelected(not auto)
+	detail.auto:SetSelected(auto)
+
+	Row(detail.timeRow, not auto, 22, 12)
+	if not auto then detail.time:SetValue(ns.FormatTime(entry.time)) end
+	Row(detail.autoInfo, auto, 54, 12)
+	if auto then
+		detail.autoInfo:SetText("No fixed time: you are reminded each time it is ready.\n" .. ns.Tracker.Describe(entry.spellID))
+	end
+
+	Row(detail.earlyRow, true, 20, 14)
+	detail.earlyCheck:Refresh()
+	detail.earlyBox:SetValue(tostring(entry.early or 10))
+	detail.earlyBox:SetShown(entry.early ~= nil)
+	detail.earlyHint:SetShown(entry.early ~= nil)
+	Row(detail.warnRow, true, 20, 6)
+	detail.warnCheck:Refresh()
+	detail.warnBox:SetValue((entry.warn and entry.warn > 0) and tostring(entry.warn) or "")
+	detail.warnBox:SetShown(entry.warn ~= 0)
+	detail.warnHint:SetShown(entry.warn ~= 0)
+	detail.warnHint:SetText("s (empty = " .. (ns.db.display.warnTime or 0) .. ")")
+	local hasError = detailError ~= nil and detailErrorEntry == entry
+	Row(detail.error, hasError, 28, 6)
+	if hasError then detail.error:SetText(detailError) end
+
+	Row(detail.soundRow, true, 22, 14)
+	detail.sound:Refresh()
 
 	local hasText = entry.kind ~= "cd"
-	detail.textLabel:SetShown(hasText)
-	detail.text:SetShown(hasText)
+	Row(detail.textRow, hasText, 44, 12)
 	if entry.kind == "text" then
 		detail.textLabel:SetText("Text to show:")
 		detail.text:SetValue(entry.text or "")
@@ -856,16 +995,38 @@ local function RefreshDetail()
 		detail.textLabel:SetText("Custom display text (optional):")
 		detail.text:SetValue(entry.label or "")
 	end
-	detail.color:SetShown(entry.kind == "text")
+	Row(detail.color, entry.kind == "text", 20, 10)
 	if entry.kind == "text" then detail.color:Refresh() end
-	detail.sound:Refresh()
-	detail.warn:SetText(WarnSummary(entry))
+
+	-- An automatic entry stays quiet while a use planned by hand is close, and shows this.
+	Row(detail.holdRow, auto, 60, 12)
+	if auto then
+		detail.hold:SetValue((entry.holdText and entry.holdText ~= "") and entry.holdText
+			or ns.Tracker.DefaultHoldText(entry.spellID))
+	end
+
+	Row(detail.remove, true, 22, 18)
+	detail.remove:SetText(auto and "Stop tracking" or "Remove")
 end
 
 local function BuildDetail(parent)
 	local f = CreateFrame("Frame", nil, parent)
-	f:SetSize(270, 230)
+	f:SetSize(DETAIL_W, 520)
 	detail.frame = f
+	local function RowFrame(height)
+		local row = CreateFrame("Frame", nil, f)
+		row:SetSize(DETAIL_W, height)
+		return row
+	end
+	local function Tip(widget, title, body)
+		widget:HookScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(title, 1, 1, 1)
+			GameTooltip:AddLine(body, 0.7, 0.7, 0.7, true)
+			GameTooltip:Show()
+		end)
+		widget:HookScript("OnLeave", GameTooltip_Hide)
+	end
 
 	detail.icon = f:CreateTexture(nil, "ARTWORK")
 	detail.icon:SetSize(36, 36)
@@ -873,22 +1034,59 @@ local function BuildDetail(parent)
 	detail.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 	detail.name = W.Label(f, "", "GameFontHighlightLarge")
 	detail.name:SetPoint("TOPLEFT", detail.icon, "TOPRIGHT", 8, -2)
-	detail.name:SetWidth(220)
+	detail.name:SetWidth(DETAIL_W - 44)
 	detail.name:SetWordWrap(false)
 	detail.kind = W.Label(f, "", "GameFontDisableSmall")
 	detail.kind:SetPoint("TOPLEFT", detail.name, "BOTTOMLEFT", 0, -2)
-	detail.change = W.Button(f, "Edit...", 80, 20, function()
-		if selectedEntry and selectedTimeline.kind == "note" then
+	detail.kind:SetWidth(DETAIL_W - 44)
+	detail.kind:SetWordWrap(false)
+	-- Opens the picker window: another spell, item or text, or for a raid note another
+	-- cooldown, event or target.
+	detail.change = W.Button(f, "Change...", 90, 20, function()
+		if not selectedEntry then return end
+		if selectedTimeline.kind == "note" then
 			ns.NoteDialog:Open(selectedTimeline, selectedEntry.kind, selectedEntry)
-		elseif selectedEntry then
+		else
 			ns.EntryDialog:Open(selectedTimeline, nil, selectedEntry)
 		end
 	end)
-	detail.change:SetPoint("LEFT", detail.kind, "RIGHT", 10, 0)
+	detail.change:SetPoint("TOPLEFT", 0, -46)
+	Tip(detail.change, "Change", "Choose another spell, item or text for this event. For a raid note: another cooldown, event or who it is for.")
 
-	local timeLabel = W.Label(f, "Time (m:ss):")
-	timeLabel:SetPoint("TOPLEFT", detail.icon, "BOTTOMLEFT", 0, -14)
-	detail.time = W.EditBox(f, 60, function(text)
+	-- Own spells: which row of the track it belongs to.
+	detail.roleRow = RowFrame(22)
+	detail.roles = {}
+	local roleW = math.floor((DETAIL_W - 8) / 3)
+	for i, key in ipairs({ "off", "def", "item" }) do
+		local info = ns.EntryDialog.TABS[key]
+		local button = W.Button(detail.roleRow, info.label, roleW, 22, function()
+			if not selectedEntry then return end
+			selectedEntry.role = ns.EntryDialog.RoleOf(key)
+			Editor:Refresh()
+		end)
+		button:SetPoint("LEFT", (i - 1) * (roleW + 4), 0)
+		Tip(button, info.label, info.help)
+		detail.roles[key] = button
+	end
+
+	-- Own spells: at a fixed time, or automatically each time the cooldown is ready.
+	detail.modeRow = RowFrame(22)
+	local modeW = math.floor((DETAIL_W - 4) / 2)
+	detail.fixed = W.Button(detail.modeRow, "At a fixed time", modeW, 22, function()
+		if selectedEntry and selectedEntry.auto then MakeFixed(selectedEntry) end
+	end)
+	detail.fixed:SetPoint("LEFT")
+	Tip(detail.fixed, "At a fixed time", "You are reminded at the time you set on the timeline.")
+	detail.auto = W.Button(detail.modeRow, "Track automatically", modeW, 22, function()
+		if selectedEntry and not selectedEntry.auto then MakeAuto(selectedEntry) end
+	end)
+	detail.auto:SetPoint("LEFT", detail.fixed, "RIGHT", 4, 0)
+	Tip(detail.auto, "Track automatically", "No fixed time: you are reminded each time the cooldown is ready, counted from when you use it. The warnings below work as usual once the cooldown has been measured.")
+
+	detail.timeRow = RowFrame(22)
+	local timeLabel = W.Label(detail.timeRow, "Time (m:ss):")
+	timeLabel:SetPoint("LEFT")
+	detail.time = W.EditBox(detail.timeRow, 60, function(text)
 		local t = ns.ParseTime(text)
 		if t and selectedEntry then
 			selectedEntry.time = ns.Clamp(t, 0, ViewLength())
@@ -897,40 +1095,67 @@ local function BuildDetail(parent)
 		Editor:Refresh()
 	end)
 	detail.time:SetPoint("LEFT", timeLabel, "RIGHT", 12, 0)
+	local dragHint = W.Label(detail.timeRow, "or drag the icon", "GameFontDisableSmall")
+	dragHint:SetPoint("LEFT", detail.time, "RIGHT", 10, 0)
 
-	-- Warnings are edited in the dialog ("Edit..."); here they are only summarised.
-	detail.warn = W.Label(f, "", "GameFontHighlightSmall")
-	detail.warn:SetPoint("LEFT", detail.time, "RIGHT", 14, 0)
-	detail.warn:SetWidth(120)
+	detail.autoInfo = W.Label(f, "", "GameFontDisableSmall")
+	detail.autoInfo:SetWidth(DETAIL_W)
+	detail.autoInfo:SetJustifyV("TOP")
+	detail.autoInfo:SetHeight(54)
 
-	detail.textLabel = W.Label(f, "")
-	detail.textLabel:SetPoint("TOPLEFT", timeLabel, "BOTTOMLEFT", 0, -16)
-	detail.text = W.EditBox(f, 260, function(text)
+	-- Two warnings, each with its own checkbox and seconds before the time.
+	detail.earlyRow = RowFrame(20)
+	detail.earlyCheck = W.Checkbox(detail.earlyRow, "Early warning", function()
+		return selectedEntry ~= nil and selectedEntry.early ~= nil
+	end, function(on)
 		if not selectedEntry then return end
-		if selectedEntry.kind == "text" then
-			selectedEntry.text = text
-		elseif selectedEntry.kind == "event" then
-			selectedEntry.text = (text ~= "") and text or nil
-		else
-			selectedEntry.label = (text ~= "") and text or nil
+		local seconds
+		if on then
+			seconds = math.min(ns.MAX_EARLY, math.max(10, ns.WarnSeconds(selectedEntry) + 5))
 		end
-		Editor:Refresh()
+		SetEarly(selectedEntry, seconds)
 	end)
-	detail.text:SetPoint("TOPLEFT", detail.textLabel, "BOTTOMLEFT", 4, -4)
-
-	detail.color = W.ColorSwatch(f, "Text color", function()
-		-- Called once while building, before any entry is selected.
-		if not selectedEntry then return nil end
-		selectedEntry.color = selectedEntry.color or { 1, 1, 1 }
-		return selectedEntry.color
-	end, function()
-		RefreshList()
+	detail.earlyCheck:SetPoint("LEFT")
+	Tip(detail.earlyCheck, "Early warning", "A heads-up well before the time: the name is shown and spoken as \"Name in 10\".")
+	detail.earlyBox = W.EditBox(detail.earlyRow, 40, function(text)
+		local seconds = Seconds(text, ns.MAX_EARLY)
+		if selectedEntry and seconds then SetEarly(selectedEntry, seconds) else Editor:Refresh() end
 	end)
-	detail.color:SetPoint("TOPLEFT", detail.text, "BOTTOMLEFT", -4, -10)
+	detail.earlyBox:SetPoint("LEFT", 124, 0)
+	detail.earlyHint = W.Label(detail.earlyRow, "s before", "GameFontDisableSmall")
+	detail.earlyHint:SetPoint("LEFT", detail.earlyBox, "RIGHT", 6, 0)
 
-	local soundLabel = W.Label(f, "Sound at 0:")
-	soundLabel:SetPoint("TOPLEFT", detail.text, "BOTTOMLEFT", -4, -42)
-	detail.sound = W.MenuButton(f, 150, function()
+	detail.warnRow = RowFrame(20)
+	detail.warnCheck = W.Checkbox(detail.warnRow, "Countdown", function()
+		return selectedEntry ~= nil and selectedEntry.warn ~= 0
+	end, function(on)
+		if not selectedEntry then return end
+		if on then SetWarn(selectedEntry, nil) else SetWarn(selectedEntry, 0) end
+	end)
+	detail.warnCheck:SetPoint("LEFT")
+	Tip(detail.warnCheck, "Countdown", "The last seconds before the time are counted down on screen and spoken.")
+	detail.warnBox = W.EditBox(detail.warnRow, 40, function(text)
+		if not selectedEntry then return end
+		if text == "" then
+			SetWarn(selectedEntry, nil)
+		else
+			local seconds = Seconds(text, ns.MAX_WARN)
+			if seconds then SetWarn(selectedEntry, seconds) else Editor:Refresh() end
+		end
+	end)
+	detail.warnBox:SetPoint("LEFT", 124, 0)
+	detail.warnHint = W.Label(detail.warnRow, "", "GameFontDisableSmall")
+	detail.warnHint:SetPoint("LEFT", detail.warnBox, "RIGHT", 6, 0)
+
+	detail.error = W.Label(f, "", "GameFontRedSmall")
+	detail.error:SetWidth(DETAIL_W)
+	detail.error:SetJustifyV("TOP")
+	detail.error:SetHeight(28)
+
+	detail.soundRow = RowFrame(22)
+	local soundLabel = W.Label(detail.soundRow, "Sound at 0:")
+	soundLabel:SetPoint("LEFT")
+	detail.sound = W.MenuButton(detail.soundRow, 170, function()
 		return selectedEntry and ns.GetSoundName(selectedEntry.sound) or ""
 	end, function(_, root)
 		local function isSel(key) return selectedEntry.sound == key end
@@ -947,14 +1172,57 @@ local function BuildDetail(parent)
 	end)
 	detail.sound:SetPoint("LEFT", soundLabel, "RIGHT", 10, 0)
 
-	local delete = W.Button(f, "Remove", 80, 22, function()
-		ns.RemoveEntry(selectedTimeline, selectedEntry)
+	detail.textRow = RowFrame(44)
+	detail.textLabel = W.Label(detail.textRow, "")
+	detail.textLabel:SetPoint("TOPLEFT")
+	detail.text = W.EditBox(detail.textRow, DETAIL_W - 4, function(text)
+		if not selectedEntry then return end
+		if selectedEntry.kind == "text" then
+			if text ~= "" then selectedEntry.text = text end
+		elseif selectedEntry.kind == "event" then
+			selectedEntry.text = (text ~= "") and text or nil
+		else
+			selectedEntry.label = (text ~= "") and text or nil
+		end
+		Editor:Refresh()
+	end)
+	detail.text:SetPoint("TOPLEFT", 2, -20)
+
+	detail.color = W.ColorSwatch(f, "Text color", function()
+		-- Called once while building, before any entry is selected.
+		if not selectedEntry or selectedEntry.kind ~= "text" then return nil end
+		selectedEntry.color = selectedEntry.color or { 1, 1, 1 }
+		return selectedEntry.color
+	end, function()
+		RefreshList()
+	end)
+
+	detail.holdRow = RowFrame(60)
+	local holdLabel = W.Label(detail.holdRow, "Shown instead while a use of this spell\nplanned at a fixed time is close:", "GameFontHighlightSmall")
+	holdLabel:SetPoint("TOPLEFT")
+	holdLabel:SetWidth(DETAIL_W)
+	detail.hold = W.EditBox(detail.holdRow, DETAIL_W - 4, function(text)
+		local entry = selectedEntry
+		if not entry or not entry.auto then return end
+		entry.holdText = (text ~= "" and text ~= ns.Tracker.DefaultHoldText(entry.spellID)) and text or nil
+		Editor:Refresh()
+	end)
+	detail.hold:SetPoint("TOPLEFT", 2, -36)
+
+	detail.remove = W.Button(f, "Remove", 110, 22, function()
+		local entry = selectedEntry
+		if not entry then return end
 		selectedEntry = nil
+		if entry.auto then
+			ns.Tracker.Remove(selectedTimeline, entry.spellID)
+		else
+			ns.RemoveEntry(selectedTimeline, entry)
+		end
 		Editor:Refresh()
 	end, "danger")
-	delete:SetPoint("TOPLEFT", soundLabel, "BOTTOMLEFT", 0, -16)
 
-	detail.none = W.Label(parent, "Select a row in the list or an icon on the timeline,\nor add something with the buttons above.", "GameFontDisable")
+	detail.none = W.Label(parent, "Select an event in the list or on the timeline to edit it here, or add one with the buttons under the timeline.", "GameFontDisable")
+	detail.none:SetWidth(DETAIL_W)
 	return f
 end
 
@@ -1110,6 +1378,9 @@ local function TrackedIcon(index)
 	local icon = row.icons[index]
 	if not icon then
 		icon = W.IconButton(row, 22)
+		icon.border = icon:CreateTexture(nil, "BACKGROUND")
+		icon.border:SetPoint("TOPLEFT", -BORDER, BORDER)
+		icon.border:SetPoint("BOTTOMRIGHT", BORDER, -BORDER)
 		icon:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 		icon:SetScript("OnEnter", function(self)
 			local _, name = ns.GetEntryDisplay(self.entry)
@@ -1127,7 +1398,7 @@ local function TrackedIcon(index)
 			if button == "RightButton" then
 				ns.Tracker.Remove(selectedTimeline, self.entry.spellID)
 			else
-				ns.EntryDialog:Open(selectedTimeline, nil, self.entry)
+				Editor:SelectEntry(self.entry)
 			end
 		end)
 		row.icons[index] = icon
@@ -1146,8 +1417,13 @@ local function RefreshTracked()
 		local icon = TrackedIcon(i)
 		icon.entry = entry
 		icon.icon:SetTexture(EntryIcon(entry))
+		if entry == selectedEntry then
+			icon.border:SetColorTexture(0.949, 0.722, 0.294, 1)
+		else
+			icon.border:SetColorTexture(W.C.bar[1], W.C.bar[2], W.C.bar[3], 1)
+		end
 		icon:ClearAllPoints()
-		icon:SetPoint("LEFT", last, "RIGHT", i == 1 and 8 or 3, 0)
+		icon:SetPoint("LEFT", last, "RIGHT", i == 1 and 8 or 4, 0)
 		icon:Show()
 		last = icon
 	end
@@ -1275,7 +1551,7 @@ local function BuildHeader(parent)
 
 	-- Anchored next to the add buttons in BuildTimelinesPanel.
 	local hint = W.Label(parent, "", "GameFontDisableSmall")
-	hint:SetWidth(290)
+	hint:SetWidth(240)
 	header.hint = hint
 end
 
@@ -1300,10 +1576,11 @@ StaticPopupDialogs["CRITREMINDER_DELETE_TIMELINE"] = {
 -- Adding entries
 --
 
-local function NextFreeTime()
+function NextFreeTime()
 	local entries = ViewEntries()
 	local t
-	if selectedEntry and (not ns.IsPhased(selectedTimeline) or (selectedEntry.phase or 1) == selectedPhase) then
+	if selectedEntry and not selectedEntry.auto
+		and (not ns.IsPhased(selectedTimeline) or (selectedEntry.phase or 1) == selectedPhase) then
 		t = selectedEntry.time + 10
 	elseif #entries > 0 then
 		t = entries[#entries].time + 10
@@ -1427,9 +1704,12 @@ local function ApplyLayout()
 	end
 	rightPanel:SetPoint("BOTTOMRIGHT")
 	-- 20 = panel margins, 24 = space around the track inside its card.
-	local used = 20 + 24 + LANE_LABEL_W + (e.sidebarHidden and 0 or SIDEBAR_W + SIDEBAR_GAP)
+	local used = 20 + 24 + LANE_LABEL_W + INSPECTOR_W + INSPECTOR_GAP + (e.sidebarHidden and 0 or SIDEBAR_W + SIDEBAR_GAP)
 	trackW = math.max(300, frameW - used)
 	track:SetWidth(trackW)
+	-- The entry list is as wide as the card of the track, less its scroll bar.
+	listW = trackW + LANE_LABEL_W - 8
+	list:SetWidth(listW)
 	phaseBar.frame:SetWidth(trackW + LANE_LABEL_W)
 	frame.maximize:SetText(e.maximized and "Restore" or "Maximize")
 	frame.hideList:SetText(e.sidebarHidden and "Show boss list" or "Hide boss list")
@@ -1474,10 +1754,23 @@ local function BuildTimelinesPanel(parent)
 	emptyHint = W.Label(panel, "Create a timeline with \"+ New\" on the left, or click a boss.\n\nTarget dummy: starts automatically when you enter combat.\nCustom: started by hand from the control frame.\nBoss: your own timeline, or a raid note for the whole raid.", "GameFontDisable")
 	emptyHint:SetPoint("CENTER", panel, "CENTER", SIDEBAR_W / 2, 40)
 
-	BuildHeader(right)
+	-- Right column: the panel that edits the selected entry. Everything else of the
+	-- selected timeline is in the middle column.
+	local inspector = CreateFrame("Frame", nil, right)
+	inspector:SetPoint("TOPRIGHT")
+	inspector:SetPoint("BOTTOMRIGHT")
+	inspector:SetWidth(INSPECTOR_W)
+	local inspectorBg = inspector:CreateTexture(nil, "BACKGROUND")
+	inspectorBg:SetAllPoints()
+	inspectorBg:SetColorTexture(W.C.panel[1], W.C.panel[2], W.C.panel[3], 1)
+	local center = CreateFrame("Frame", nil, right)
+	center:SetPoint("TOPLEFT")
+	center:SetPoint("BOTTOMRIGHT", inspector, "BOTTOMLEFT", -INSPECTOR_GAP, 0)
+
+	BuildHeader(center)
 
 	-- Track
-	track = CreateFrame("Frame", nil, right)
+	track = CreateFrame("Frame", nil, center)
 	track:SetSize(trackW, RULER_H + LANES * ROW_H)
 	track:SetPoint("TOPLEFT", 12 + LANE_LABEL_W, -106)
 	-- Markers live in a clipping frame, so those scrolled out of view are cut off.
@@ -1485,11 +1778,11 @@ local function BuildTimelinesPanel(parent)
 	track.clip:SetAllPoints()
 	track.clip:SetClipsChildren(true)
 	track.bands = {}
-	BuildPhaseBar(right)
-	BuildViewBar(right)
+	BuildPhaseBar(center)
+	BuildViewBar(center)
 	-- Card behind the phase tabs, the track and its scroll bar.
-	local card = right:CreateTexture(nil, "BACKGROUND")
-	card:SetPoint("TOPLEFT", right, "TOPLEFT", 0, -68)
+	local card = center:CreateTexture(nil, "BACKGROUND")
+	card:SetPoint("TOPLEFT", center, "TOPLEFT", 0, -68)
 	card:SetPoint("BOTTOMRIGHT", track, "BOTTOMRIGHT", 12, -8 - VIEW_BAR_H - 4)
 	card:SetColorTexture(W.C.panel[1], W.C.panel[2], W.C.panel[3], 1)
 	-- Empty track: click deselects, dragging moves the view when zoomed in.
@@ -1528,13 +1821,13 @@ local function BuildTimelinesPanel(parent)
 	dragLabel:Hide()
 
 	-- Add buttons
-	local addSpell = W.Button(right, "+ Offensive", 90, 22, function() OpenAddDialog("off") end)
+	local addSpell = W.Button(center, "+ Offensive", 90, 22, function() OpenAddDialog("off") end)
 	addSpell:SetPoint("TOPLEFT", track, "BOTTOMLEFT", -LANE_LABEL_W - 6, -18 - VIEW_BAR_H - 4)
-	local addDef = W.Button(right, "+ Defensive", 90, 22, function() OpenAddDialog("def") end)
+	local addDef = W.Button(center, "+ Defensive", 90, 22, function() OpenAddDialog("def") end)
 	addDef:SetPoint("LEFT", addSpell, "RIGHT", 6, 0)
-	local addItem = W.Button(right, "+ Utility", 90, 22, function() OpenAddDialog("item") end)
+	local addItem = W.Button(center, "+ Utility", 90, 22, function() OpenAddDialog("item") end)
 	addItem:SetPoint("LEFT", addDef, "RIGHT", 6, 0)
-	local addText = W.Button(right, "+ Text", 90, 22, function() OpenAddDialog("text") end)
+	local addText = W.Button(center, "+ Text", 90, 22, function() OpenAddDialog("text") end)
 	addText:SetPoint("LEFT", addItem, "RIGHT", 6, 0)
 	header.hint:SetPoint("LEFT", addText, "RIGHT", 14, 0)
 	header.timelineButtons = { addSpell, addDef, addItem, addText }
@@ -1551,56 +1844,59 @@ local function BuildTimelinesPanel(parent)
 	end
 
 	-- Raid notes have their own entry kinds, same place.
-	local addCd = W.Button(right, "+ Cooldown", 100, 22, function()
+	local addCd = W.Button(center, "+ Cooldown", 100, 22, function()
 		ns.NoteDialog:Open(selectedTimeline, "cd", nil, NextFreeTime())
 	end)
 	addCd:SetPoint("TOPLEFT", track, "BOTTOMLEFT", -LANE_LABEL_W - 6, -18 - VIEW_BAR_H - 4)
-	local addEvent = W.Button(right, "+ Raid event", 100, 22, function()
+	local addEvent = W.Button(center, "+ Raid event", 100, 22, function()
 		ns.NoteDialog:Open(selectedTimeline, "event", nil, NextFreeTime())
 	end)
 	addEvent:SetPoint("LEFT", addCd, "RIGHT", 6, 0)
-	local addNoteText = W.Button(right, "+ Note text", 100, 22, function()
+	local addNoteText = W.Button(center, "+ Note text", 100, 22, function()
 		ns.NoteDialog:Open(selectedTimeline, "text", nil, NextFreeTime())
 	end)
 	addNoteText:SetPoint("LEFT", addEvent, "RIGHT", 6, 0)
-	local mySpells = W.Button(right, "My spells...", 100, 22, function()
+	local mySpells = W.Button(center, "My spells...", 100, 22, function()
 		ns.Choices:Open(selectedTimeline)
 	end)
 	mySpells:SetPoint("LEFT", addNoteText, "RIGHT", 14, 0)
 	-- The note's own players (sent with the note); added from a raid roster.
-	local players = W.Button(right, "Players...", 90, 22, function()
+	local players = W.Button(center, "Players...", 90, 22, function()
 		ns.Roster:Open(selectedTimeline)
 	end)
 	players:SetPoint("LEFT", mySpells, "RIGHT", 6, 0)
 	header.noteButtons = { addCd, addEvent, addNoteText, mySpells, players }
 
 	-- Automatic entries (own timelines), filled by RefreshTracked.
-	local tracked = CreateFrame("Frame", nil, right)
+	local tracked = CreateFrame("Frame", nil, center)
 	tracked:SetPoint("TOPLEFT", addSpell, "BOTTOMLEFT", 2, -6)
 	tracked:SetSize(500, 24)
 	tracked.label = W.Label(tracked, "Tracked automatically:", "GameFontHighlightSmall")
 	tracked.label:SetTextColor(W.C.accent[1], W.C.accent[2], W.C.accent[3])
 	tracked.label:SetPoint("LEFT")
 	tracked.icons = {}
-	tracked.hint = W.Label(tracked, "none - choose \"Track automatically\" when you add a spell", "GameFontDisableSmall")
+	tracked.hint = W.Label(tracked, "none - select a spell and choose \"Track automatically\"", "GameFontDisableSmall")
 	header.tracked = tracked
 
-	-- Entry list
-	list = CreateFrame("ScrollFrame", nil, right, "UIPanelScrollFrameTemplate")
+	-- Entry list: full width under the add buttons.
+	list = CreateFrame("ScrollFrame", nil, center, "UIPanelScrollFrameTemplate")
 	list:SetPoint("TOPLEFT", addSpell, "BOTTOMLEFT", 0, -40)
-	list:SetSize(262, LIST_H)
-	local listBg = right:CreateTexture(nil, "BACKGROUND")
+	list:SetSize(listW, LIST_H)
+	local listBg = center:CreateTexture(nil, "BACKGROUND")
 	listBg:SetPoint("TOPLEFT", list, "TOPLEFT", -2, 2)
 	listBg:SetPoint("BOTTOMRIGHT", list, "BOTTOMRIGHT", 2, -2)
 	listBg:SetColorTexture(W.C.panel[1], W.C.panel[2], W.C.panel[3], 1)
 	listContent = CreateFrame("Frame", nil, list)
-	listContent:SetSize(260, 10)
+	listContent:SetSize(listW, 10)
 	list:SetScrollChild(listContent)
 
-	-- Detail
-	local d = BuildDetail(right)
-	d:SetPoint("TOPLEFT", list, "TOPRIGHT", 36, 0)
-	detail.none:SetPoint("TOPLEFT", list, "TOPRIGHT", 36, -4)
+	-- The selected entry, edited in the panel on the right.
+	local caption = W.Caption(inspector, "Selected event")
+	caption:SetPoint("TOPLEFT", 12, -10)
+	local d = BuildDetail(inspector)
+	d:SetPoint("TOPLEFT", 12, -32)
+	detail.none:SetPoint("TOPLEFT", 12, -36)
+	frame.detail = detail -- for /dump debugging and the UI smoke test
 end
 
 local function ShowTab(name)
@@ -1775,7 +2071,9 @@ end
 --- marker being dragged is not rebuilt under the cursor.
 function Editor:SelectEntry(entry, fromDrag)
 	selectedEntry = entry
-	if entry and selectedTimeline and ns.IsPhased(selectedTimeline) then selectedPhase = entry.phase or 1 end
+	if entry and not entry.auto and selectedTimeline and ns.IsPhased(selectedTimeline) then
+		selectedPhase = entry.phase or 1
+	end
 	if not fromDrag then revealEntry = entry end
 	if fromDrag then
 		RefreshDetail()
@@ -1785,7 +2083,8 @@ function Editor:SelectEntry(entry, fromDrag)
 				if m.entry == entry then
 					m.border:SetColorTexture(0.949, 0.722, 0.294, 1)
 				else
-					m.border:SetColorTexture(W.C.bar[1], W.C.bar[2], W.C.bar[3], 1)
+					local laneColor = LaneColor(m.lane)
+					m.border:SetColorTexture(laneColor[1], laneColor[2], laneColor[3], 1)
 				end
 			end
 		end
@@ -1798,6 +2097,18 @@ function Editor:Refresh()
 	if not frame or not frame:IsShown() then return end
 	if selectedTimeline and not ns.GetTimelineById(selectedTimeline.id) then
 		selectedTimeline, selectedEntry = nil, nil
+	end
+	-- The selected entry may be gone: removed, or replaced by an updated note.
+	local tl = selectedTimeline
+	if selectedEntry and tl then
+		local found = false
+		for _, e in ipairs(tl.entries) do
+			if e == selectedEntry then found = true end
+		end
+		for _, e in ipairs(tl.autos or {}) do
+			if e == selectedEntry then found = true end
+		end
+		if not found then selectedEntry = nil end
 	end
 	ApplyLayout()
 	RefreshSidebar()

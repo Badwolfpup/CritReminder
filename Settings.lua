@@ -1,6 +1,17 @@
 -- Settings: appearance and sound options, shown as a tab in the editor.
 local _, ns = ...
 
+StaticPopupDialogs["CRITREMINDER_RELOAD_SKIN"] = {
+	text = "The new skin shows after the interface is reloaded. Reload now?",
+	button1 = "Reload",
+	button2 = "Later",
+	OnAccept = function() ReloadUI() end,
+	timeout = 0,
+	whileDead = true,
+	hideOnEscape = true,
+	preferredIndex = 3,
+}
+
 local Settings = {}
 ns.Settings = Settings
 
@@ -280,6 +291,24 @@ function Settings:Build(parent)
 		function(shown) ns.Minimap.SetShown(shown) end)
 	minimap:SetPoint("LEFT", reset, "RIGHT", 14, 0)
 	table.insert(controls, minimap)
+
+	-- Colours of the windows. Frames keep the colours they were built with, so a change
+	-- shows after a reload.
+	local skinLabel = W.Label(panel, "Skin:")
+	skinLabel:SetPoint("TOPLEFT", reset, "BOTTOMLEFT", 2, -14)
+	local skin
+	skin = W.MenuButton(panel, 190, function() return W.SkinName(ns.db.skin) end, function(_, root)
+		for _, s in ipairs(W.SKINS) do
+			root:CreateRadio(s.name, function(key) return ns.db.skin == key end, function(key)
+				if ns.db.skin == key then return end
+				ns.db.skin = key
+				skin:Refresh()
+				StaticPopup_Show("CRITREMINDER_RELOAD_SKIN")
+			end, s.key)
+		end
+	end)
+	skin:SetPoint("LEFT", skinLabel, "RIGHT", 10, 0)
+	controls.skin = skin
 
 	self:Refresh()
 	return panel

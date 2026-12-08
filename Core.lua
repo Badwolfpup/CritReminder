@@ -63,6 +63,7 @@ local DEFAULTS = {
 	editor = {
 		point = nil,
 	},
+	skin = "midnight", -- colours of the windows, see W.SKINS
 	-- Minimap button, in the form LibDBIcon wants: hide, and the angle around the minimap.
 	minimap = {
 		hide = false,
@@ -148,6 +149,7 @@ ns:On("ADDON_LOADED", function(name)
 	CritReminderDB = CritReminderDB or {}
 	MergeDefaults(CritReminderDB, DEFAULTS)
 	ns.db = CritReminderDB
+	ns.W.ApplySkin(ns.db.skin) -- before any window is built
 	if ns.db.display.nowText == "NU!" then ns.db.display.nowText = "NOW!" end
 	-- ONE-TIME MIGRATION (remove once the user's saved data is converted): the single
 	-- roster becomes the named roster "My roster", and existing notes get their own
