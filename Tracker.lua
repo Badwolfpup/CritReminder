@@ -1,7 +1,7 @@
 -- Tracker: reminds you of chosen cooldowns from when you actually use them.
 --
 -- A personal timeline can hold automatic entries ("timeline.autos"): spell entries with
--- no time, added in the entry dialog with "Track automatically". While that timeline
+-- no time, added in the entry dialog with "Track automatically" ticked. While that timeline
 -- runs, each of them is announced when its spell is ready: at the start if it is up, and
 -- after every use when it comes back. They carry the same options as timed entries
 -- (early warning, countdown, sound, display text).

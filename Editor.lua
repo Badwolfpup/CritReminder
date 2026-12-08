@@ -866,30 +866,6 @@ local function DetailError(text)
 	detailError, detailErrorEntry = text, selectedEntry
 end
 
---- An automatic entry of an own timeline: move it to the track, at a fixed time.
-local function MakeFixed(entry)
-	local tl = selectedTimeline
-	ns.Tracker.Remove(tl, entry.spellID)
-	entry.auto, entry.holdText, entry.with, entry.say = nil, nil, nil, nil
-	selectedEntry = nil
-	entry.time, entry.phase = NextFreeTime(), Editor:GetPhase(tl)
-	ns.AddEntry(tl, entry)
-	Editor:SelectEntry(entry)
-end
-
---- A spell on the track: track it automatically instead (no time, reminded when ready).
-local function MakeAuto(entry)
-	local tl = selectedTimeline
-	if ns.Tracker.FindAuto(tl, entry.spellID) then
-		DetailError("This spell is already tracked automatically in this timeline.")
-		Editor:Refresh()
-		return
-	end
-	ns.RemoveEntry(tl, entry)
-	ns.Tracker.AddAuto(tl, entry)
-	Editor:SelectEntry(entry)
-end
-
 --- Seconds typed in a warning box, or nil.
 local function Seconds(text, max)
 	local n = tonumber(text)
@@ -963,7 +939,6 @@ local function RefreshDetail()
 		end
 	end
 	-- Only offensive spells can be tracked automatically.
-	Row(detail.modeRow, ownSpell and (entry.role == nil or auto), 22, 6)
 	Row(detail.defRow, isDef, 92, 12)
 	if isDef then
 		local list = ns.Defensives(entry)
@@ -976,8 +951,6 @@ local function RefreshDetail()
 			slot:SetAlpha(i <= #list + 1 and 1 or 0.4)
 		end
 	end
-	detail.fixed:SetSelected(not auto)
-	detail.auto:SetSelected(auto)
 
 	Row(detail.timeRow, not auto, 22, 12)
 	if not auto then detail.time:SetValue(ns.FormatTime(entry.time)) end
@@ -1104,20 +1077,6 @@ local function BuildDetail(parent)
 		Tip(button, info.label, info.help)
 		detail.roles[key] = button
 	end
-
-	-- Own spells: at a fixed time, or automatically each time the cooldown is ready.
-	detail.modeRow = RowFrame(22)
-	local modeW = math.floor((DETAIL_W - 4) / 2)
-	detail.fixed = W.Button(detail.modeRow, "At a fixed time", modeW, 22, function()
-		if selectedEntry and selectedEntry.auto then MakeFixed(selectedEntry) end
-	end)
-	detail.fixed:SetPoint("LEFT")
-	Tip(detail.fixed, "At a fixed time", "You are reminded at the time you set on the timeline.")
-	detail.auto = W.Button(detail.modeRow, "Track automatically", modeW, 22, function()
-		if selectedEntry and not selectedEntry.auto then MakeAuto(selectedEntry) end
-	end)
-	detail.auto:SetPoint("LEFT", detail.fixed, "RIGHT", 4, 0)
-	Tip(detail.auto, "Track automatically", "No fixed time: you are reminded each time the cooldown is ready, counted from when you use it. The warnings below work as usual once the cooldown has been measured.")
 
 	-- A defensive: up to three spells in order of preference. In the fight the first one
 	-- that is ready is shown.
@@ -2066,7 +2025,7 @@ local function BuildTimelinesPanel(parent)
 	tracked.label:SetTextColor(W.C.accent[1], W.C.accent[2], W.C.accent[3])
 	tracked.label:SetPoint("LEFT")
 	tracked.icons = {}
-	tracked.hint = W.Label(tracked, "none - select a spell and choose \"Track automatically\"", "GameFontDisableSmall")
+	tracked.hint = W.Label(tracked, "none - tick \"Track automatically\" when you add an offensive spell", "GameFontDisableSmall")
 	header.tracked = tracked
 
 	-- Entry list: full width under the add buttons.

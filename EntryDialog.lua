@@ -44,7 +44,8 @@ end
 local win, grid, kindButtons, idRow, idBox, textRow, textBox, colorSwatch
 local addButton, errorText
 local draft, editing, timeline
-local spellOptions, showAllCheck, showHiddenCheck
+local spellOptions, showAllCheck, showHiddenCheck, autoCheck
+local trackAuto = false -- "Track automatically" ticked: the spell is added without a time
 local showAll, showHidden = false, false -- spell list filters; kept while the game runs
 
 --------------------------------------------------------------------------------
@@ -84,6 +85,9 @@ local function RefreshKind()
 	spellOptions:SetShown(not isText)
 	textRow:SetShown(isText)
 	addButton:SetShown(isText)
+	-- Only a new offensive spell can be tracked automatically.
+	autoCheck:SetShown(draft.tab == "off" and not editing)
+	autoCheck:Refresh()
 	if isText then
 		draft.color = draft.color or { 1, 1, 1 }
 		textBox:SetValue(draft.text or "")
@@ -139,6 +143,13 @@ local function Commit(kind)
 			entry.text, entry.color = draft.text, draft.color
 			entry.spellID, entry.itemID, entry.label = nil, nil, nil
 		end
+	elseif trackAuto and draft.tab == "off" and kind == "spell" then
+		-- No fixed time: reminded each time the cooldown is ready. One per spell.
+		if ns.Tracker.FindAuto(timeline, draft.spellID) then
+			errorText:SetText("This spell is already tracked automatically in this timeline.")
+			return
+		end
+		entry = ns.Tracker.AddAuto(timeline, { spellID = draft.spellID })
 	else
 		entry = { kind = kind, time = draft.time, phase = draft.phase, role = role }
 		if kind == "spell" then
@@ -292,6 +303,19 @@ local function Build()
 	W.Footer(win)
 	local cancel = W.Button(win, "Cancel", 90, 24, function() win:Hide() end)
 	cancel:SetPoint("BOTTOMRIGHT", -16, 14)
+	autoCheck = W.Checkbox(win, "Track automatically (no fixed time)", function() return trackAuto end, function(v)
+		trackAuto = v
+		errorText:SetText("")
+	end)
+	autoCheck:SetPoint("BOTTOMLEFT", 16, 16)
+	autoCheck:HookScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		GameTooltip:AddLine("Track automatically", 1, 1, 1)
+		GameTooltip:AddLine("Tick this before you click a spell: it is not put on the timeline. Instead you are reminded each time its cooldown is ready, counted from when you use it. Leave it off to put the spell on the timeline at a fixed time.", 0.7, 0.7, 0.7, true)
+		GameTooltip:Show()
+	end)
+	autoCheck:HookScript("OnLeave", GameTooltip_Hide)
+	win.autoCheck = autoCheck
 	addButton = W.Button(win, "Add text", 110, 24, AddText, "primary")
 	addButton:SetPoint("RIGHT", cancel, "LEFT", -6, 0)
 end
@@ -319,6 +343,7 @@ function Dialog:Open(tl, kind, entry, defaultTime, slot)
 	win.title:SetText(slot and ("Choose defensive " .. slot) or entry and "Change what this event is" or "Add an event")
 	addButton:SetText(entry and "Save text" or "Add text")
 	errorText:SetText("")
+	trackAuto = false
 	win:Show()
 	RefreshKind()
 end
