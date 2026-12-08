@@ -44,6 +44,7 @@ local DEFAULTS = {
 	sound = {
 		atZero = "RAID_WARNING",
 		atWarn = "NONE",
+		atHold = "RAID_WARNING", -- a tracked spell is ready but saved for a planned use
 	},
 	voice = {
 		mode = "recorded", -- numbers: "recorded" | "bigwigs" | "tts" | "off"

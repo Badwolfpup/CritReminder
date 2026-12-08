@@ -33,7 +33,8 @@ local active = {} -- [spellID] = the automatic entry of a timeline that is runni
 local states = {} -- [spellID] = state while it is cooling down or active
 local holds = {} -- [spellID] = the "Don't use" text line shown for it
 local spoken = {} -- [entry] = last countdown number said (see Voice.Tick)
-local HOLD_SHOW = 6 -- seconds a "Don't use" warning stays up
+local HOLD_SHOW = 6 -- seconds a "Don't use" warning stays up after the spell is ready
+local HOLD_LEAD = 5 -- seconds before the spell is ready that the warning comes (measured lengths only)
 local HOLD_COLOR = { 1, 0.45, 0.3 }
 local PAIR_WINDOW = 30 -- seconds a spell is saved for its partner while its own length is not measured
 local sincePoll = 0
@@ -243,8 +244,9 @@ local function Hide(s)
 	s.shown, s.said = false, false
 end
 
---- The spell is ready, but a planned use is close: a short "Don't use" line instead.
-local function ShowHold(s, now, partner)
+--- The spell is ready (or will be in `lead` seconds), but a planned use is close: a short
+--- "Don't use" line instead, with the sound chosen for it. It is not read out.
+local function ShowHold(s, now, partner, lead)
 	local entry = active[s.id]
 	local hold = holds[s.id]
 	if not hold then
@@ -252,10 +254,11 @@ local function ShowHold(s, now, partner)
 		holds[s.id] = hold
 	end
 	hold.text = (entry.holdText and entry.holdText ~= "") and entry.holdText or Tracker.DefaultHoldText(s.id, partner)
+	hold.showFor = HOLD_SHOW + (lead or 0)
 	ns.Display:RemoveReminder(hold)
 	ns.Display:AddReminder(hold, now, "countdown")
 	ns.Display:FireReminder(hold)
-	ns.PlaySoundKey(ns.db.sound.atWarn)
+	ns.PlaySoundKey(ns.db.sound.atHold)
 end
 
 --- The spell is ready: say so now.
@@ -264,7 +267,8 @@ local function Announce(s, now)
 	if Planned(s.id, now) then
 		Log(s.id, "ready, but a use is planned at a fixed time: \"don't use\" shown instead")
 		Hide(s)
-		ShowHold(s, now)
+		if not s.warned then ShowHold(s, now) end
+		s.warned = nil
 		return
 	end
 	local together = HeldFor(entry, now)
@@ -272,10 +276,12 @@ local function Announce(s, now)
 		Log(s.id, string.format("ready, saved for the spell it is used with (planned in %.0f s)", together))
 		Hide(s)
 		s.heldUntil = now + together
-		ShowHold(s, now, entry.with)
+		if not s.warned then ShowHold(s, now, entry.with) end
+		s.warned = nil
 		return
 	end
 	Log(s.id, "ready: reminder shown")
+	s.warned = nil
 	s.entry = entry
 	if not s.shown then ns.Display:AddReminder(entry, now, "countdown") end
 	ns.Display:FireReminder(entry)
@@ -339,6 +345,16 @@ local function Poll()
 		if s.cooling and s.expected and entry then
 			-- Warnings on the measured length; the game's "ready" still decides.
 			local remaining = s.expected - now
+			-- Saved for a planned use: the warning comes a little before the spell is ready,
+			-- not at the moment it lights up.
+			if remaining <= HOLD_LEAD and not s.warned then
+				local own = Planned(id, now)
+				if own or HeldFor(entry, now) then
+					s.warned = true
+					Log(id, string.format("ready in %.1f s but saved for a planned use: warning shown", remaining))
+					ShowHold(s, now, not own and entry.with or nil, math.max(remaining, 0))
+				end
+			end
 			local warn, early = ns.WarnSeconds(entry), ns.EarlySeconds(entry)
 			local due = (warn > 0 and remaining <= warn) or (early > 0 and remaining <= early)
 			if due and s.shown ~= "countdown" and not Planned(id, now) and not HeldFor(entry, now) then
@@ -413,7 +429,7 @@ local function OnCast(spellID)
 	if not wanted[spellID] and not active[spellID] then return end
 	local s = State(spellID)
 	Hide(s)
-	s.heldUntil = nil
+	s.heldUntil, s.warned = nil, nil
 	s.charges = Tracker.HasCharges(spellID)
 	-- A second cast while the first recharge still runs cannot be measured.
 	s.measureFrom = (not s.cooling and not s.charges) and now or nil

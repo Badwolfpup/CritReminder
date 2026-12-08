@@ -210,7 +210,9 @@ function Audio:Build(parent)
 		end))
 	end
 	local zero = SoundMenu("At zero:", "atZero", soundHeader, -14)
-	SoundMenu("When the text shows:", "atWarn", zero)
+	local warn = SoundMenu("When the text shows:", "atWarn", zero)
+	local hold = SoundMenu("\"Don't use\" warning:", "atHold", warn)
+	Note("The \"Don't use\" and \"Save for\" warnings of tracked spells are never read out: this sound is all you hear. They come 5 seconds before the spell is ready.", hold, 380)
 
 	-- The BigWigs voice is only chosen when BigWigs counts.
 	local refresher = {}
