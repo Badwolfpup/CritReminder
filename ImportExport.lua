@@ -352,6 +352,29 @@ local function RoleOfSpec(specID, cooldownKind)
 	return cooldownKind == "healing" and "HEALER" or "DAMAGER"
 end
 
+-- Group names a planner writes in "tag:", and the note target they mean.
+local PLANNER_GROUPS = {
+	everyone = "all", all = "all",
+	tank = "TANK", tanks = "TANK",
+	healer = "HEALER", healers = "HEALER",
+	dps = "DAMAGER", damager = "DAMAGER", damagers = "DAMAGER", damage = "DAMAGER",
+}
+
+-- Planners have no raid events of their own; the leader writes them as text. These
+-- texts (compared without case, spaces and punctuation) become the addon's events, so
+-- that every player gets their own spell for them.
+local PLANNER_EVENTS = {
+	defensive = "defensive", def = "defensive", personal = "defensive", personals = "defensive",
+	usedefensive = "defensive",
+	bigdefensive = "big", bigdef = "big", bigpersonal = "big", usebigdefensive = "big",
+	usecds = "offensive", usecooldowns = "offensive", cds = "offensive", offensive = "offensive",
+	dontusecds = "hold", dontuse2mincds = "hold", holdcds = "hold", savecds = "hold",
+}
+
+local function PlannerEvent(text)
+	return text and PLANNER_EVENTS[(text:lower():gsub("[%s%p]", ""))]
+end
+
 local function ImportPlanner(text)
 	local header, rows, errors = nil, {}, {}
 	local lineNumber = 0
@@ -415,10 +438,12 @@ local function ImportPlanner(text)
 		else
 			local index = numbers[row.ph]
 			local entry = { time = math.floor(time + 0.5), phase = index > 1 and index or nil }
-			local lower = who:lower()
-			local group = (lower == "everyone" or lower == "all") and "all" or ROLES[who:upper()] and who:upper()
+			local group = PLANNER_GROUPS[who:lower()]
 			local cooldown = spellID and ns.GameData.cooldowns[spellID]
-			if cooldown and not group then
+			local event = not spellID and PlannerEvent(row.text)
+			if event then
+				entry.kind, entry.event, entry.who = "event", event, group or who
+			elseif cooldown and not group then
 				entry.kind, entry.spellID, entry.who, entry.talents = "cd", spellID, who, {}
 				if row.glowunit and row.glowunit ~= "" then entry.target = row.glowunit end
 				local player = ns.Notes.FindIn(timeline.players, who)
@@ -595,6 +620,41 @@ function IE.CommitPlanner(timeline, target, name)
 	if name ~= "" then timeline.name = name end
 	if target then
 		timeline.key = target.key
+		-- A raid event that was in the note before keeps its id, and with it every
+		-- player's own choice of spell for it: first the ones at the same time, then
+		-- the rest of the same kind, phase and target in order of time.
+		local function Group(e) return e.event .. "|" .. (e.phase or 1) .. "|" .. tostring(e.who or "all"):lower() end
+		local before, taken = {}, {}
+		for _, e in ipairs(target.entries or {}) do
+			if e.kind == "event" and e.id then
+				before[Group(e)] = before[Group(e)] or {}
+				table.insert(before[Group(e)], e)
+			end
+		end
+		for _, list in pairs(before) do table.sort(list, function(a, b) return a.time < b.time end) end
+		local events = {}
+		for _, e in ipairs(timeline.entries) do
+			if e.kind == "event" then table.insert(events, e) end
+		end
+		table.sort(events, function(a, b) return a.time < b.time end)
+		for _, e in ipairs(events) do
+			for _, old in ipairs(before[Group(e)] or {}) do
+				if not taken[old] and old.time == e.time then
+					e.id, taken[old] = old.id, true
+					break
+				end
+			end
+		end
+		for _, e in ipairs(events) do
+			if not e.id then
+				for _, old in ipairs(before[Group(e)] or {}) do
+					if not taken[old] then
+						e.id, taken[old] = old.id, true
+						break
+					end
+				end
+			end
+		end
 		for _, player in ipairs(timeline.players) do
 			local before = ns.Notes.FindIn(target.players or {}, player.name)
 			if before and before.class == player.class then
