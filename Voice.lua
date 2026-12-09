@@ -181,6 +181,8 @@ function Voice.WordFor(entry)
 			local pick = ns.picked[entry]
 			if pick == false then return "nodef" end
 			local id = pick or entry.spellID
+			local itemID = ns.DefItem(id)
+			if itemID then return HEALTHSTONES[itemID] and "healthstone" or "potion" end
 			return id and data.spells[id] or (not id and "ev_defensive") or nil
 		end
 		-- An own display text replaces the name. The label of a raid note's cooldown is
@@ -206,7 +208,10 @@ function Voice.PrefixFor(entry)
 	end
 	local phrase = entry.phrase or ns.db.voice.phrase or "auto"
 	if phrase == "name" then return nil end
-	if phrase == "auto" then return entry.kind == "item" and "use" or "cast" end
+	if phrase == "auto" then
+		local isItem = entry.kind == "item" or (ns.IsDefensive(entry) and ns.DefItem(ns.picked[entry] or entry.spellID) ~= nil)
+		return isItem and "use" or "cast"
+	end
 	return PREFIX_TEXT[phrase] and phrase or nil
 end
 

@@ -263,7 +263,7 @@ local function ParseEntry(line)
 		-- A defensive: the other spells of its list, in order.
 		if entry.role == "def" and entry.spellID and options.alts then
 			local alts = {}
-			for alt in options.alts:gmatch("%d+") do
+			for alt in options.alts:gmatch("%-?%d+") do
 				if #alts < ns.MAX_DEFENSIVES - 1 then table.insert(alts, tonumber(alt)) end
 			end
 			if #alts > 0 then entry.alts = alts end

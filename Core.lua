@@ -278,12 +278,70 @@ end
 -- defensive, not one spell: it holds up to MAX_DEFENSIVES spells in order of preference
 -- (entry.spellID first, then entry.alts). In a fight the first one that is ready is
 -- shown, and that choice follows the cooldowns until the entry's time.
+-- A place in the list can also hold an item (healthstone, healing potion): a negative
+-- number, minus the item ID (ns.DefItem). The same numbers are a player's choice for a
+-- raid note's Defensive / Big defensive.
 
 ns.MAX_DEFENSIVES = 3
 ns.DEFENSIVE_ICON = "Interface\\Icons\\Ability_Defend"
 ns.NO_DEFENSIVE_TEXT = "No defensive ready"
 --- Choice made by the running fight: entry -> spell ID, or false when none is ready.
 ns.picked = setmetatable({}, { __mode = "k" })
+
+ns.HEALTHSTONES = { [5512] = true, [224464] = true }
+
+--- The item ID a place in a defensive's list stands for, or nil when it is a spell.
+function ns.DefItem(id)
+	if id and id < -1 then return -id end -- (-1 is "text only" among a raid note's choices)
+	return nil
+end
+
+--- Icon and name of a spell or item of a defensive's list.
+function ns.DefDisplay(id)
+	local itemID = ns.DefItem(id)
+	if itemID then return ns.GetEntryDisplay({ kind = "item", itemID = itemID }) end
+	return ns.GetEntryDisplay({ kind = "spell", spellID = id })
+end
+
+--- Can the item be used now: in the bags and not on cooldown? What the game does not
+--- say (hidden in combat) counts as ready. Any healthstone will do for a healthstone.
+function ns.ItemReady(itemID)
+	local ids = { itemID }
+	if ns.HEALTHSTONES[itemID] then
+		ids = {}
+		for id in pairs(ns.HEALTHSTONES) do table.insert(ids, id) end
+	end
+	local ok, ready = pcall(function()
+		for _, id in ipairs(ids) do
+			local count = C_Item.GetItemCount(id)
+			if count == nil or issecretvalue(count) then return true end
+			if count > 0 then
+				local start, duration = C_Container.GetItemCooldown(id)
+				if start == nil or issecretvalue(start) or issecretvalue(duration) then return true end
+				if not (start > 0 and (duration or 0) > 1.5) then return true end
+			end
+		end
+		return false
+	end)
+	if not ok then return true end
+	return ready
+end
+
+--- The healthstone and the potions in the bags, as numbers for a defensive's list.
+function ns.DefensiveItems()
+	local list, seen = { -5512 }, { [5512] = true }
+	for _, group in ipairs(ns.Pickers.ItemGroups()) do
+		if group.potions then
+			for _, id in ipairs(group.ids) do
+				if not seen[id] then
+					seen[id] = true
+					table.insert(list, -id)
+				end
+			end
+		end
+	end
+	return list
+end
 
 function ns.IsDefensive(entry)
 	return entry.kind == "spell" and entry.role == "def" and not entry.auto
@@ -310,7 +368,12 @@ function ns.PickDefensive(entry)
 	local list = ns.Defensives(entry)
 	if #list == 0 then return nil end
 	for _, id in ipairs(list) do
-		if ns.Tracker.IsOnCooldown(id) ~= true then return id end
+		local itemID = ns.DefItem(id)
+		if itemID then
+			if ns.ItemReady(itemID) then return id end
+		elseif ns.Tracker.IsOnCooldown(id) ~= true then
+			return id
+		end
 	end
 	return false
 end
@@ -374,6 +437,7 @@ function ns.GetEntryDisplay(entry)
 		local pick = ns.picked[entry]
 		if pick == false then return ns.DEFENSIVE_ICON, ns.NO_DEFENSIVE_TEXT end
 		spellID = pick or spellID
+		if ns.DefItem(spellID) then return ns.DefDisplay(spellID) end
 	end
 	if entry.kind == "spell" and spellID then
 		local info = C_Spell.GetSpellInfo(spellID)

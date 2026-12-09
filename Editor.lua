@@ -947,7 +947,7 @@ local function RefreshDetail()
 			slot.spellID = id
 			slot.icon:SetShown(id ~= nil)
 			slot.plus:SetShown(id == nil)
-			if id then slot.icon:SetTexture((ns.GetEntryDisplay({ kind = "spell", spellID = id }))) end
+			if id then slot.icon:SetTexture((ns.DefDisplay(id))) end
 			slot:SetAlpha(i <= #list + 1 and 1 or 0.4)
 		end
 	end
@@ -1123,7 +1123,7 @@ local function BuildDetail(parent)
 		slot:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")
 			if self.spellID then
-				GameTooltip:AddLine(C_Spell.GetSpellName(self.spellID) or ("Spell " .. self.spellID), 1, 1, 1)
+				GameTooltip:AddLine(select(2, ns.DefDisplay(self.spellID)), 1, 1, 1)
 				GameTooltip:AddLine("Click to choose another, right-click to remove", 0.7, 0.7, 0.7)
 			else
 				GameTooltip:AddLine("Choose defensive " .. i, 1, 1, 1)

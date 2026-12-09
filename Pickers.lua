@@ -187,7 +187,7 @@ function Pickers.ItemGroups(opts)
 	return {
 		{ title = "Trinket slots (whatever is equipped)", ids = slots },
 		{ title = "Your on-use trinkets", ids = trinketIds, dim = trinketDim, empty = "none equipped or in bags" },
-		{ title = "Potions in bags", ids = potionIds, dim = potionDim, empty = "none in bags" },
+		{ title = "Potions in bags", ids = potionIds, dim = potionDim, empty = "none in bags", potions = true },
 	}
 end
 

@@ -62,12 +62,20 @@ local function PopulateGrid(keepScroll)
 			table.insert(groups, group)
 		end
 	end
+	if draft.slot then
+		-- A place in a defensive's list can also be a healthstone or a potion.
+		local ids = {}
+		for _, code in ipairs(ns.DefensiveItems()) do table.insert(ids, -code) end
+		table.insert(groups, { title = "Healthstone and potions in bags", ids = ids, kind = "item" })
+	end
 	for _, group in ipairs(ns.Pickers.SpellGroups({ all = showAll, hidden = showHidden, role = TAB[draft.tab].spells })) do
 		group.kind = "spell"
 		table.insert(groups, group)
 	end
 	grid:Populate(TAB[draft.tab].kind, groups, keepScroll)
-	if draft.kind == "spell" then
+	if draft.kind == "spell" and ns.DefItem(draft.spellID) then
+		grid:SetSelected(ns.DefItem(draft.spellID), "item")
+	elseif draft.kind == "spell" then
 		grid:SetSelected(draft.spellID, "spell")
 	else
 		grid:SetSelected(draft.itemID, "item")
@@ -168,6 +176,9 @@ end
 --- An icon was clicked (`kind` from the icon), or an ID typed (the tab's kind).
 local function Choose(id, kind)
 	kind = kind or TAB[draft.tab].kind
+	if draft.slot and kind == "item" then
+		id, kind = -id, "spell" -- an item in a defensive's list (ns.DefItem)
+	end
 	draft.kind = kind
 	if kind == "spell" then draft.spellID = id else draft.itemID = id end
 	Commit(kind)

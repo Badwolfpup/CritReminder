@@ -136,6 +136,7 @@ function Notes.ResolveSpell(note, entry)
 	local event = Notes.GetEvent(entry.event)
 	if not event or not event.category then return nil end
 	local spellID = Notes.GetChoice(note, entry) or Notes.GetDefault(event.category)
+	if ns.DefItem(spellID) then return spellID end -- a healthstone or potion
 	if spellID and spellID > 0 and IsPlayerSpell(spellID) then return spellID end -- -1 = text only
 	return nil
 end
@@ -170,7 +171,9 @@ function Notes.BuildView(note, myName, myRole)
 				v.noNumber, v.showFor = true, Notes.HOLD_SHOW
 			elseif e.kind == "event" then
 				local spellID = Notes.ResolveSpell(note, e)
-				if spellID then
+				if ns.DefItem(spellID) then
+					v.kind, v.itemID = "item", ns.DefItem(spellID)
+				elseif spellID then
 					v.kind, v.spellID = "spell", spellID
 				else
 					local event = Notes.GetEvent(e.event)

@@ -29,6 +29,7 @@ local function CategoryLabel(category)
 end
 
 local function SpellName(spellID)
+	if ns.DefItem(spellID) then return select(2, ns.DefDisplay(spellID)) end
 	return C_Spell.GetSpellName(spellID) or ("Spell " .. spellID)
 end
 
@@ -50,6 +51,12 @@ local function SpellMenu(root, category, isSel, set)
 	if #suggested == 0 then root:CreateTitle("(none known)") end
 	for _, id in ipairs(suggested) do
 		root:CreateRadio(SpellName(id), isSel, set, id)
+	end
+	if category == "defensive" or category == "big" then
+		local items = root:CreateButton("Healthstone and potions")
+		for _, code in ipairs(ns.DefensiveItems()) do
+			items:CreateRadio(SpellName(code), isSel, set, code)
+		end
 	end
 	for _, group in ipairs(groups) do
 		if group.title ~= "Suggestions" and #group.ids > 0 then
