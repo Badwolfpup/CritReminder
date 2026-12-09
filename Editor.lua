@@ -441,10 +441,40 @@ local function Marker_OnDragUpdate(marker)
 	ShowDragLabel(marker)
 end
 
+--------------------------------------------------------------------------------
+-- A locked raid note (ns.Notes.Locked): everything can be looked at, nothing changed.
+--
+
+local LOCKED_TEXT = "Locked while you are in a raid group: only the raid leader and the assists can change a raid note. Your own spells (\"My spells...\") stay yours to choose."
+local blockers = {}
+
+--- Cover `widget` with a frame that takes the mouse while `locked`, so that nothing in
+--- it can be clicked or typed into.
+local function Block(widget, locked)
+	local blocker = blockers[widget]
+	if not blocker then
+		if not locked then return end
+		blocker = CreateFrame("Frame", nil, widget:GetParent())
+		blocker:SetAllPoints(widget)
+		blocker:EnableMouse(true)
+		blocker:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine("Locked", 1, 1, 1)
+			GameTooltip:AddLine(LOCKED_TEXT, 0.7, 0.7, 0.7, true)
+			GameTooltip:Show()
+		end)
+		blocker:SetScript("OnLeave", GameTooltip_Hide)
+		blockers[widget] = blocker
+	end
+	blocker:SetFrameLevel(widget:GetFrameLevel() + 60)
+	blocker:SetShown(locked and widget:IsShown())
+end
+
 local function Marker_OnMouseDown(marker, button)
 	if button ~= "LeftButton" then return end
 	GameTooltip:Hide()
 	Editor:SelectEntry(marker.entry, true)
+	if ns.Notes.Locked(selectedTimeline) then return end -- selected to look at, not moved
 	marker.moved = false
 	-- Keep the marker under the cursor where it was grabbed; its left edge is its time.
 	local cursorX = GetCursorPosition() / track:GetEffectiveScale()
@@ -900,6 +930,7 @@ local function RefreshDetail()
 	local entry = selectedEntry
 	detail.frame:SetShown(entry ~= nil)
 	detail.none:SetShown(selectedTimeline ~= nil and entry == nil)
+	Block(detail.frame, ns.Notes.Locked(selectedTimeline))
 	if not entry then return end
 	local isNote = selectedTimeline.kind == "note"
 	local ownSpell = not isNote and entry.kind == "spell"
@@ -1471,12 +1502,20 @@ local function RefreshHeader()
 	header.spec:SetPoint("LEFT", isRaid and header.difficulty or header.name, "RIGHT", 10, 0)
 	header.enabled:ClearAllPoints()
 	header.enabled:SetPoint("LEFT", tl.kind == "note" and header.difficulty or header.spec, "RIGHT", 10, 0)
-	header.send:SetShown(tl.kind == "note")
 	for _, b in ipairs(header.timelineButtons) do b:SetShown(tl.kind ~= "note") end
-	for _, b in ipairs(header.noteButtons) do b:SetShown(tl.kind == "note") end
+	local locked = ns.Notes.Locked(tl)
+	for _, b in ipairs(header.noteButtons) do b:SetShown(tl.kind == "note" and (not locked or b == header.mySpells)) end
+	header.lockText:SetShown(locked)
+	header.send:SetShown(tl.kind == "note" and not locked)
 	header.length:SetValue(ns.FormatTime(ViewLength()))
 	header.lengthLabel:SetText(isRaid and "Phase length:" or "Length (m:ss):")
 	RefreshPhaseBar()
+	Block(header.name, locked)
+	Block(header.difficulty, locked)
+	Block(header.length, locked)
+	Block(phaseBar.add, locked)
+	Block(phaseBar.remove, locked)
+	Block(phaseBar.name, locked)
 	header.enabled:SetShown(tl.kind ~= "custom")
 	header.enabled:Refresh()
 	header.useControl:SetShown(tl.kind == "custom")
@@ -1987,6 +2026,12 @@ local function BuildTimelinesPanel(parent)
 	end)
 	players:SetPoint("LEFT", mySpells, "RIGHT", 6, 0)
 	header.noteButtons = { addCd, addEvent, addNoteText, mySpells, players }
+	header.mySpells = mySpells
+	header.lockText = W.Label(center, "Locked: only the raid leader and the assists can change a raid note during a raid.", "GameFontDisableSmall")
+	header.lockText:SetPoint("LEFT", addCd, "LEFT", 0, 0)
+	header.lockText:SetPoint("RIGHT", addNoteText, "RIGHT", 0, 0)
+	header.lockText:SetJustifyH("LEFT")
+	header.lockText:Hide()
 
 	-- Automatic entries (own timelines), filled by RefreshTracked.
 	local tracked = CreateFrame("Frame", nil, center)
@@ -2018,6 +2063,10 @@ local function BuildTimelinesPanel(parent)
 	d:SetPoint("TOPLEFT", 12, -32)
 	detail.none:SetPoint("TOPLEFT", 12, -36)
 	frame.detail = detail -- for /dump debugging and the UI smoke test
+	frame.header, frame.blockers = header, blockers
+	-- Joining or leaving a raid, or getting assist, locks and unlocks raid notes.
+	ns:On("GROUP_ROSTER_UPDATE", function() Editor:Refresh() end)
+	ns:On("PARTY_LEADER_CHANGED", function() Editor:Refresh() end)
 end
 
 --- Who made the addon and its voice clips, so everyone can choose what they use.

@@ -41,6 +41,16 @@ Notes.HOLD_SHOW = 10
 local HOLD_COLOR = { 1, 0.45, 0.3 }
 local INCOMING_COLOR = { 0.45, 1, 0.6 } -- "Pain Suppression from Mia" for the target of an external
 
+--- Is the note locked for this player? In a raid group only the raid leader and the
+--- assists change a raid note, so that it stays the same for everyone; a player's own
+--- choice of spells is not part of the note and stays open. Outside a raid group
+--- anything goes: the leader's next send replaces the note anyway.
+function Notes.Locked(timeline)
+	if not timeline or timeline.kind ~= "note" then return false end
+	if not IsInRaid() then return false end
+	return not (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player"))
+end
+
 function Notes.GetEvent(key)
 	for _, e in ipairs(Notes.EVENTS) do
 		if e.key == key then return e end

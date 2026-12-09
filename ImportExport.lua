@@ -604,7 +604,8 @@ end
 function IE.PlannerTargets(timeline)
 	local targets = {}
 	for _, tl in ipairs(ns.db.timelines) do
-		if tl.kind == "note" and tl.encounterID == timeline.encounterID and tl.difficultyID == timeline.difficultyID then
+		if tl.kind == "note" and tl.encounterID == timeline.encounterID and tl.difficultyID == timeline.difficultyID
+			and not ns.Notes.Locked(tl) then
 			table.insert(targets, tl)
 		end
 	end
