@@ -425,6 +425,38 @@ function Notes.SwapPlayer(note, oldName, newPlayer)
 	return new
 end
 
+--- Uses of a cooldown that come sooner after the same player's previous use of it than
+--- its cooldown allows, in time order: { entry, previous, at, gap, length }. Phases are
+--- placed at their expected starts.
+function Notes.Clashes(note)
+	local uses = {}
+	for _, e in ipairs(note.entries) do
+		if e.kind == "cd" and e.who and e.spellID then
+			local key = Notes.ShortName(e.who) .. ":" .. e.spellID
+			uses[key] = uses[key] or {}
+			table.insert(uses[key], { entry = e, at = ns.AbsoluteTime(note, e) })
+		end
+	end
+	local clashes = {}
+	for _, list in pairs(uses) do
+		table.sort(list, function(a, b) return a.at < b.at end)
+		for i = 2, #list do
+			local entry = list[i].entry
+			local length = Notes.CooldownLength(Notes.FindPlayer(note, entry.who), entry.spellID)
+			local gap = list[i].at - list[i - 1].at
+			if gap < length then
+				table.insert(clashes, { entry = entry, previous = list[i - 1].entry, at = list[i].at, gap = gap, length = length })
+			end
+		end
+	end
+	table.sort(clashes, function(a, b)
+		if a.at ~= b.at then return a.at < b.at end
+		if a.entry.who ~= b.entry.who then return a.entry.who < b.entry.who end
+		return a.entry.spellID < b.entry.spellID
+	end)
+	return clashes
+end
+
 --- Is `who`'s `spellID` free to use at `time` into `phase` of `note`? Phases are placed
 --- at their expected starts. Returns true, or false and a reason ("Ready at P2 0:45" /
 --- "Blocks use at 3:30"). `ignore` is the entry being edited.

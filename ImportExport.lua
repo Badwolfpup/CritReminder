@@ -601,6 +601,19 @@ end
 --- A note keeps its entry ids, so players' spell choices survive an updated note,
 --- and replaces a saved note with the same key.
 --- The saved raid notes a planner import could replace: same boss and difficulty.
+--- One line of text per cooldown that a note plans sooner than its cooldown allows.
+function IE.ClashLines(note)
+	local lines = {}
+	for _, clash in ipairs(ns.Notes.Clashes(note)) do
+		local entry, previous = clash.entry, clash.previous
+		table.insert(lines, ns.Notes.ShortName(entry.who) .. ": " .. ns.GameData.cooldowns[entry.spellID].name
+			.. " at " .. ns.FormatPhaseTime(note, entry.phase, entry.time)
+			.. " is " .. math.floor(clash.gap) .. " s after the use at " .. ns.FormatPhaseTime(note, previous.phase, previous.time)
+			.. " (cooldown " .. ns.FormatTime(clash.length) .. ")")
+	end
+	return lines
+end
+
 function IE.PlannerTargets(timeline)
 	local targets = {}
 	for _, tl in ipairs(ns.db.timelines) do
@@ -772,6 +785,9 @@ local function BuildDialog()
 	dialog.choose = choose
 	choose.rows = {}
 	choose.more = W.Label(choose, "", "GameFontDisableSmall")
+	choose.warn = W.Label(choose, "", "GameFontRedSmall")
+	choose.warn:SetJustifyH("LEFT")
+	choose.warn:SetJustifyV("TOP")
 	local nameLabel = W.Label(choose, "Name:", "GameFontNormalSmall")
 	nameLabel:SetPoint("BOTTOMLEFT", 0, 6)
 	choose.name = W.EditBox(choose, 380)
@@ -813,6 +829,23 @@ local function BuildDialog()
 		choose.more:ClearAllPoints()
 		choose.more:SetPoint("TOPLEFT", 0, -(shown + 1) * 24 - 4)
 		choose.more:SetText(#targets > MAX_ROWS and ("and " .. (#targets - MAX_ROWS) .. " more notes for this boss, not listed") or "")
+		-- Cooldowns planned too close together: as many as fit, the rest go to chat.
+		local top = (shown + 1) * 24 + 4 + (#targets > MAX_ROWS and 16 or 0)
+		local lines = IE.ClashLines(timeline)
+		local text = ""
+		if #lines > 0 then
+			local fit = math.max(0, math.floor((300 - top - 40) / 12) - 2)
+			local list = { "Planned sooner than the cooldown allows (" .. #lines .. "):" }
+			for i = 1, math.min(fit, #lines) do list[#list + 1] = lines[i] end
+			if #lines > fit then
+				list[#list + 1] = (fit > 0 and ("and " .. (#lines - fit) .. " more. ") or "") .. "All are listed in chat after the import."
+			end
+			text = table.concat(list, "\n")
+		end
+		choose.warn:ClearAllPoints()
+		choose.warn:SetPoint("TOPLEFT", 0, -top - 6)
+		choose.warn:SetPoint("TOPRIGHT", 0, -top - 6)
+		choose.warn:SetText(text)
 		dialog.info:SetText(#targets > 0
 			and "There are already raid notes for this boss and difficulty. Make a new note, or replace one of them."
 			or "This plan becomes a new raid note. Give it a name.")
@@ -843,6 +876,11 @@ local function BuildDialog()
 				ns.Print("Replaced \"" .. saved.name .. "\" with the plan (" .. #saved.entries .. " events). Send it to the raid again to update it for them.")
 			else
 				ns.Print("Imported \"" .. saved.name .. "\" with " .. #saved.entries .. " events. It is not active until you activate it.")
+			end
+			local clashes = IE.ClashLines(saved)
+			if #clashes > 0 then
+				ns.Print("Planned sooner than the cooldown allows:")
+				for _, line in ipairs(clashes) do ns.Print("  " .. line) end
 			end
 			ns.Editor:SelectTimeline(saved)
 			return
