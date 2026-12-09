@@ -1518,7 +1518,8 @@ local function RefreshHeader()
 	Block(phaseBar.name, locked)
 	header.enabled:SetShown(tl.kind ~= "custom")
 	header.enabled:Refresh()
-	Block(header.enabled, locked) -- a raider cannot switch the raid's note off
+	Block(header.enabled, locked) -- a raider cannot switch the raid's note off,
+	Block(header.delete, locked) -- nor delete it
 	header.useControl:SetShown(tl.kind == "custom")
 	header.useControl:SetEnabled(ns.db.control.selected ~= tl.id)
 	header.useControl:SetText(ns.db.control.selected == tl.id and "Selected in control frame" or "Use in control frame")
@@ -1698,6 +1699,7 @@ local function BuildHeader(parent)
 		StaticPopup_Show("CRITREMINDER_DELETE_TIMELINE", selectedTimeline.name, nil, selectedTimeline)
 	end, "danger")
 	delete:SetPoint("RIGHT", parent, "RIGHT", -4, 0)
+	header.delete = delete
 	delete:SetPoint("TOP", header.play, "TOP", 0, 0)
 
 	local export = W.Button(parent, "Export", 80, 22, function()
@@ -1716,6 +1718,7 @@ StaticPopupDialogs["CRITREMINDER_DELETE_TIMELINE"] = {
 	button1 = "Delete",
 	button2 = "Cancel",
 	OnAccept = function(_, timeline)
+		if ns.Notes.Locked(timeline) then return end -- joined a raid while the question was up
 		if selectedTimeline == timeline then
 			selectedTimeline, selectedEntry = nil, nil
 		end
