@@ -594,10 +594,16 @@ function ns.IsPhased(timeline)
 	return timeline.kind == "raid" or timeline.kind == "note"
 end
 
+-- TEMPORARY, for the user's testing (2026-12-09): bosses that start as one long fight
+-- instead of the journal's stages, and its length in seconds. How fixed-time phases
+-- should really look is not decided yet.
+local ONE_FIGHT = { [3492] = 600 } -- Ula'tek
+
 --- Suggested phases for a boss, from the dungeon journal's stage headers.
 function ns.DefaultPhases(encounterID)
 	local boss = ns.GetBoss(encounterID)
 	local list = {}
+	if ONE_FIGHT[encounterID] then return { { name = "Fight", length = ONE_FIGHT[encounterID] } } end
 	for _, p in ipairs(boss and boss.phases or {}) do
 		local length = p.name == "Intermission" and INTERMISSION_LENGTH or STAGE_LENGTH
 		table.insert(list, { name = p.name, length = length })
