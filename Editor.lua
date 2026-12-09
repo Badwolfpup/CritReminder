@@ -1518,6 +1518,7 @@ local function RefreshHeader()
 	Block(phaseBar.name, locked)
 	header.enabled:SetShown(tl.kind ~= "custom")
 	header.enabled:Refresh()
+	Block(header.enabled, locked) -- a raider cannot switch the raid's note off
 	header.useControl:SetShown(tl.kind == "custom")
 	header.useControl:SetEnabled(ns.db.control.selected ~= tl.id)
 	header.useControl:SetText(ns.db.control.selected == tl.id and "Selected in control frame" or "Use in control frame")
