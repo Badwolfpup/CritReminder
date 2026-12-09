@@ -395,13 +395,14 @@ local function ImportPlanner(text)
 
 	local timeline = {
 		kind = "note",
-		name = ((header.name and header.name ~= "") and header.name or boss.name) .. " " .. ns.GetDifficulty(difficultyID).name .. " (imported)",
+		name = ((header.name and header.name ~= "") and header.name or boss.name) .. " " .. ns.GetDifficulty(difficultyID).name,
 		encounterID = encounterID, difficultyID = difficultyID,
 		phases = phases, entries = {}, players = {}, length = 300,
 		author = ns.PlayerName(),
 	}
-	-- Pasting the plan for the same boss and difficulty again replaces the earlier import.
-	timeline.key = (timeline.author or "?") .. "-planner-" .. encounterID .. "-" .. difficultyID
+	-- A note of its own unless the player chooses one to replace (IE.CommitPlanner).
+	timeline.key = (timeline.author or "?") .. "-planner-" .. encounterID .. "-" .. difficultyID .. "-" .. ns.NewId()
+	timeline.fromPlanner = true
 	for _, row in ipairs(rows) do
 		local time, who = tonumber(row.time), row.tag
 		local spellID = tonumber(row.spellid)
@@ -574,7 +575,40 @@ end
 --- Save a parsed timeline: assign ids and add it to the saved list.
 --- A note keeps its entry ids, so players' spell choices survive an updated note,
 --- and replaces a saved note with the same key.
+--- The saved raid notes a planner import could replace: same boss and difficulty.
+function IE.PlannerTargets(timeline)
+	local targets = {}
+	for _, tl in ipairs(ns.db.timelines) do
+		if tl.kind == "note" and tl.encounterID == timeline.encounterID and tl.difficultyID == timeline.difficultyID then
+			table.insert(targets, tl)
+		end
+	end
+	return targets
+end
+
+--- Save a plan read from a raid planner: as a new note, or in place of `target` (one
+--- of IE.PlannerTargets). A replaced note keeps its key, so sending it again updates it
+--- for the raid, and what the leader set per player (talents, cooldown lengths) is
+--- kept for the players that are still in the plan. `name` is optional.
+function IE.CommitPlanner(timeline, target, name)
+	name = name and Trim(name) or ""
+	if name ~= "" then timeline.name = name end
+	if target then
+		timeline.key = target.key
+		for _, player in ipairs(timeline.players) do
+			local before = ns.Notes.FindIn(target.players or {}, player.name)
+			if before and before.class == player.class then
+				player.cds = before.cds
+				player.specID = player.specID or before.specID
+				if not player.specID then player.role = before.role or player.role end
+			end
+		end
+	end
+	return IE.Commit(timeline)
+end
+
 function IE.Commit(timeline, activate)
+	timeline.fromPlanner = nil
 	local entries = timeline.entries
 	timeline.entries = {}
 	if timeline.kind == "note" then
@@ -669,11 +703,96 @@ local function BuildDialog()
 	dialog.error:SetJustifyV("TOP")
 	dialog.error:SetHeight(36)
 
+	-- Second step for a plan from a raid planner: a new note or replace one, and its name.
+	local choose = CreateFrame("Frame", nil, dialog)
+	choose:SetPoint("TOPLEFT", 14, -52)
+	choose:SetPoint("BOTTOMRIGHT", -14, 44)
+	choose:Hide()
+	dialog.choose = choose
+	choose.rows = {}
+	choose.more = W.Label(choose, "", "GameFontDisableSmall")
+	local nameLabel = W.Label(choose, "Name:", "GameFontNormalSmall")
+	nameLabel:SetPoint("BOTTOMLEFT", 0, 6)
+	choose.name = W.EditBox(choose, 380)
+	choose.name:SetPoint("LEFT", nameLabel, "RIGHT", 8, 0)
+	dialog.planName = choose.name
+
+	local MAX_ROWS = 9
+	local function Pick(target)
+		choose.target = target
+		for _, row in ipairs(choose.rows) do row:SetSelected(row:IsShown() and row.target == target) end
+		choose.name:SetText(target and target.name or choose.timeline.name)
+		dialog.action:SetText(target and "Replace" or "Import")
+	end
+	local function ShowChoose(timeline)
+		choose.timeline = timeline
+		local targets = IE.PlannerTargets(timeline)
+		for i = 1, MAX_ROWS + 1 do
+			local row = choose.rows[i]
+			if not row then
+				row = W.Button(choose, "", 100, 22, nil, "default")
+				row:SetPoint("TOPLEFT", 0, -(i - 1) * 24)
+				row:SetPoint("TOPRIGHT", 0, -(i - 1) * 24)
+				row:SetScript("OnClick", function(self) Pick(self.target) end)
+				choose.rows[i] = row
+			end
+			local target = targets[i - 1]
+			row.target = target
+			if i == 1 then
+				row:SetText("New note")
+				row:Show()
+			elseif target then
+				row:SetText("Replace: " .. target.name .. (target.enabled and "  (active)" or ""))
+				row:Show()
+			else
+				row:Hide()
+			end
+		end
+		local shown = math.min(#targets, MAX_ROWS)
+		choose.more:ClearAllPoints()
+		choose.more:SetPoint("TOPLEFT", 0, -(shown + 1) * 24 - 4)
+		choose.more:SetText(#targets > MAX_ROWS and ("and " .. (#targets - MAX_ROWS) .. " more notes for this boss, not listed") or "")
+		dialog.info:SetText(#targets > 0
+			and "There are already raid notes for this boss and difficulty. Make a new note, or replace one of them."
+			or "This plan becomes a new raid note. Give it a name.")
+		dialog.error:SetText("")
+		scroll:Hide()
+		bg:Hide()
+		choose:Show()
+		Pick(nil)
+		dialog.back:Show()
+	end
+	local function ShowPaste()
+		choose:Hide()
+		choose.timeline, choose.target = nil, nil
+		scroll:Show()
+		bg:Show()
+		dialog.back:Hide()
+		dialog.action:SetText("Import")
+	end
+	dialog.ShowPaste = ShowPaste
+
 	dialog.action = W.Button(dialog, "Import", 110, 22, nil, "primary")
 	dialog.action:SetScript("OnClick", function()
+		if choose:IsShown() then
+			local replacing = choose.target ~= nil
+			local saved = IE.CommitPlanner(choose.timeline, choose.target, choose.name:GetText())
+			dialog:Hide()
+			if replacing then
+				ns.Print("Replaced \"" .. saved.name .. "\" with the plan (" .. #saved.entries .. " events). Send it to the raid again to update it for them.")
+			else
+				ns.Print("Imported \"" .. saved.name .. "\" with " .. #saved.entries .. " events. It is not active until you activate it.")
+			end
+			ns.Editor:SelectTimeline(saved)
+			return
+		end
 		local timeline, err = IE.Import(box:GetText())
 		if not timeline then
 			dialog.error:SetText(err)
+			return
+		end
+		if timeline.fromPlanner then
+			ShowChoose(timeline)
 			return
 		end
 		local saved, updated = IE.Commit(timeline)
@@ -689,11 +808,18 @@ local function BuildDialog()
 
 	local close = W.Button(dialog, "Close", 80, 22, function() dialog:Hide() end)
 	close:SetPoint("RIGHT", dialog.action, "LEFT", -6, 0)
+	dialog.back = W.Button(dialog, "Back", 80, 22, function()
+		ShowPaste()
+		dialog.info:SetText("Paste the text with Ctrl+V and press Import. It becomes a new timeline.")
+	end)
+	dialog.back:SetPoint("BOTTOMLEFT", 14, 12)
+	dialog.back:Hide()
 end
 
 function IE.ShowExport(timeline)
 	if not dialog then BuildDialog() end
 	dialog.mode = "export"
+	dialog.ShowPaste()
 	dialog.exportText = IE.Export(timeline)
 	dialog.title:SetText("Export: " .. timeline.name)
 	dialog.info:SetText("The text is selected. Press Ctrl+C to copy it and send it to someone.")
@@ -708,6 +834,7 @@ end
 function IE.ShowImport()
 	if not dialog then BuildDialog() end
 	dialog.mode = "import"
+	dialog.ShowPaste()
 	dialog.title:SetText("Import timeline")
 	dialog.info:SetText("Paste the text with Ctrl+V and press Import. It becomes a new timeline.")
 	dialog.error:SetText("")
