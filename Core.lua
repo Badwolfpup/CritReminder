@@ -612,6 +612,42 @@ function ns.DefaultPhases(encounterID)
 	return list
 end
 
+--- The boss's own abilities during one phase of a raid timeline or note, in time order:
+--- { time, spellID, name, source, approx }. They come from BossData.lua (worked out from
+--- logged kills) and exist only for some bosses and difficulties. When the timeline has
+--- the boss's phases, the times count from the start of the phase. When it is one long
+--- fight, they count from the pull, and `approx` marks those after a phase change that
+--- is not on a timer. A timeline with phases of its own making gets none.
+function ns.BossAbilities(timeline, phaseIndex)
+	local data = ns.BossData and timeline.encounterID and ns.BossData[timeline.encounterID]
+	data = data and data[timeline.difficultyID]
+	local list = {}
+	if not data then return list end
+	local phases = ns.GetPhases(timeline)
+	if #phases == #data.phases then
+		for _, a in ipairs(data.abilities) do
+			if a.phase == (phaseIndex or 1) then
+				table.insert(list, { time = a.time, spellID = a.spellID, name = a.name, source = a.source })
+			end
+		end
+	elseif #phases == 1 then
+		local approx, loose = {}, false
+		for i, p in ipairs(data.phases) do
+			loose = loose or not p.fixed
+			approx[i] = loose
+		end
+		for _, a in ipairs(data.abilities) do
+			table.insert(list, { time = data.phases[a.phase].start + a.time, spellID = a.spellID, name = a.name,
+				source = a.source, approx = approx[a.phase] or nil })
+		end
+	end
+	table.sort(list, function(a, b)
+		if a.time ~= b.time then return a.time < b.time end
+		return a.spellID < b.spellID
+	end)
+	return list
+end
+
 --- The phases of a timeline. Timelines without phases have one phase, the whole fight.
 function ns.GetPhases(timeline)
 	if not timeline.phases then

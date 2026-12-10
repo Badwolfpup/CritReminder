@@ -623,6 +623,136 @@ local function GetBand(index)
 	return band
 end
 
+--------------------------------------------------------------------------------
+-- The boss's abilities, in a row of their own above the lanes (see ns.BossAbilities).
+-- They only show what the plan is laid against: they cannot be moved or selected.
+--
+
+local BOSS_ICON = 18
+local BOSS_OUTER = BOSS_ICON + 2 * BORDER
+local BOSS_ROW_H = BOSS_OUTER + GAP
+local bossMarks = {}
+local bossRow -- background and name of the row, made when first needed
+local bossState = { count = 0, rows = 0, collapsed = false }
+
+local function IsBossCollapsed()
+	local collapsed = ns.db.editor.collapsed
+	return collapsed ~= nil and collapsed.boss == true
+end
+
+local function BossMark_OnEnter(mark)
+	local a = mark.ability
+	GameTooltip:SetOwner(mark, "ANCHOR_TOP")
+	-- The game's own description of the spell, where it has one.
+	if GameTooltip.SetSpellByID then GameTooltip:SetSpellByID(a.spellID) end
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine((a.approx and "About " or "") .. ns.FormatTime(a.time) .. "  " .. a.name, 0.949, 0.722, 0.294)
+	GameTooltip:AddLine("Cast by " .. a.source, W.C.muted[1], W.C.muted[2], W.C.muted[3])
+	if a.approx then
+		GameTooltip:AddLine("The time moves with the phase changes of this boss.", W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
+	end
+	GameTooltip:Show()
+end
+
+--- Draws the boss row from `top` down and returns its height (0 when there is nothing).
+local function DrawBoss(list, top)
+	for _, mark in ipairs(bossMarks) do mark:Hide() end
+	local row = bossRow
+	if row then
+		row.bg:Hide()
+		row.button:Hide()
+	end
+	bossState.count, bossState.rows, bossState.collapsed = #list, 0, false
+	if #list == 0 then return 0 end
+	if not row then
+		row = { bg = track:CreateTexture(nil, "BORDER") }
+		row.bg:SetColorTexture(W.C.field[1], W.C.field[2], W.C.field[3], 1)
+		local button = CreateFrame("Button", nil, track)
+		local hl = button:CreateTexture(nil, "HIGHLIGHT")
+		hl:SetAllPoints()
+		hl:SetColorTexture(1, 1, 1, 0.08)
+		local bar = button:CreateTexture(nil, "ARTWORK")
+		bar:SetPoint("TOPLEFT", 0, -2)
+		bar:SetPoint("BOTTOMLEFT", 0, 2)
+		bar:SetWidth(3)
+		bar:SetColorTexture(W.C.danger[1], W.C.danger[2], W.C.danger[3], 1)
+		button.text = W.Label(button, "", "GameFontHighlightSmall")
+		button.text:SetPoint("LEFT", 7, 0)
+		button.text:SetPoint("RIGHT", -2, 0)
+		button.text:SetJustifyH("LEFT")
+		button.text:SetWordWrap(false)
+		button.text:SetTextColor(W.C.muted[1], W.C.muted[2], W.C.muted[3])
+		button:SetScript("OnClick", function()
+			ns.db.editor.collapsed = ns.db.editor.collapsed or {}
+			ns.db.editor.collapsed.boss = not ns.db.editor.collapsed.boss or nil
+			Editor:Refresh()
+		end)
+		button:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine("Boss abilities", 1, 1, 1)
+			GameTooltip:AddLine("When the boss casts what, worked out from logged kills. Point at one to read what it does. Click to "
+				.. (IsBossCollapsed() and "show this row." or "collapse this row."), W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
+			GameTooltip:Show()
+		end)
+		button:SetScript("OnLeave", GameTooltip_Hide)
+		row.button = button
+		bossRow = row
+	end
+	local collapsed = IsBossCollapsed()
+	local rows, ends = 1, {}
+	for index, ability in ipairs(list) do
+		local mark = bossMarks[index]
+		if not mark then
+			mark = W.IconButton(track.clip, BOSS_ICON)
+			mark.border = mark:CreateTexture(nil, "BACKGROUND")
+			mark.border:SetPoint("TOPLEFT", -BORDER, BORDER)
+			mark.border:SetPoint("BOTTOMRIGHT", BORDER, -BORDER)
+			mark.border:SetColorTexture(W.C.danger[1], W.C.danger[2], W.C.danger[3], 1)
+			mark:SetScript("OnEnter", BossMark_OnEnter)
+			mark:SetScript("OnLeave", GameTooltip_Hide)
+			bossMarks[index] = mark
+		end
+		mark.ability = ability
+		local width = collapsed and MINI_W or BOSS_ICON
+		local x = ns.Clamp(ability.time * pps, 0, math.max(0, contentW - width - 2 * BORDER)) - scrollX
+		local line = 1
+		if not collapsed then
+			-- Abilities whose icons would cover each other go on the next line, as in the lanes.
+			local best
+			for r = 1, MAX_ROWS do
+				if not ends[r] or ends[r] + GAP <= x then
+					best = r
+					break
+				end
+				if not best or ends[r] < ends[best] then best = r end
+			end
+			line = best
+			ends[line] = x + BOSS_OUTER
+			if line > rows then rows = line end
+		end
+		mark.left, mark.line = x, line
+		mark.icon:SetTexture(C_Spell.GetSpellTexture(ability.spellID) or TEXT_ICON)
+		mark.icon:SetShown(not collapsed)
+		mark:SetSize(width, collapsed and (COLLAPSED_H - GAP - 2 * BORDER) or BOSS_ICON)
+		mark:ClearAllPoints()
+		mark:SetPoint("TOPLEFT", track, "TOPLEFT", x + BORDER, top - (line - 1) * BOSS_ROW_H - BORDER)
+		mark:Show()
+	end
+	local height = collapsed and COLLAPSED_H or rows * BOSS_ROW_H
+	row.bg:ClearAllPoints()
+	row.bg:SetPoint("TOPLEFT", 0, top)
+	row.bg:SetPoint("TOPRIGHT", 0, top)
+	row.bg:SetHeight(height - GAP)
+	row.bg:Show()
+	row.button.text:SetText((collapsed and "> " or "v ") .. "Boss")
+	row.button:ClearAllPoints()
+	row.button:SetPoint("TOPLEFT", track, "TOPLEFT", -LANE_LABEL_W, top)
+	row.button:SetSize(LANE_LABEL_W - 4, math.min(height - GAP, OUTER))
+	row.button:Show()
+	bossState.rows, bossState.collapsed = collapsed and 0 or rows, collapsed
+	return height
+end
+
 local function RefreshViewBar()
 	local zoom = Zoom()
 	viewBar.zoomLabel:SetText(zoom == 0 and "Fit" or (zoom .. " s"))
@@ -650,7 +780,10 @@ local function RefreshTrack()
 	for _, t in ipairs(ticks) do t.line:Hide() t.label:Hide() end
 	for _, b in ipairs(track.bands) do b.bg:Hide() b.button:Hide() end
 	viewBar.frame:SetShown(selectedTimeline ~= nil)
-	if not selectedTimeline then return end
+	if not selectedTimeline then
+		DrawBoss({}, 0)
+		return
+	end
 
 	UpdateScale()
 	local entries = ViewEntries()
@@ -693,8 +826,10 @@ local function RefreshTrack()
 		end
 	end
 
-	-- Bands are as tall as their rows need; the window follows.
+	-- Bands are as tall as their rows need; the window follows. The boss's abilities
+	-- come first, where there are any for this boss.
 	local y = -RULER_H
+	y = y - DrawBoss(ns.BossAbilities(selectedTimeline, ns.IsPhased(selectedTimeline) and selectedPhase or 1), y)
 	for index, band in ipairs(bands) do
 		local height = band.collapsed and COLLAPSED_H or band.rows * ROW_H
 		band.top = y
@@ -2164,7 +2299,14 @@ function Editor.TrackState()
 	local state = {
 		height = track:GetHeight(), trackW = trackW, contentW = contentW, pps = pps, scrollX = scrollX,
 		step = TickStep(), lanes = {}, bands = {}, markers = {},
+		boss = { count = bossState.count, rows = bossState.rows, collapsed = bossState.collapsed, marks = {} },
 	}
+	for _, mark in ipairs(bossMarks) do
+		if mark:IsShown() then
+			table.insert(state.boss.marks, { time = mark.ability.time, name = mark.ability.name, left = mark.left,
+				line = mark.line, approx = mark.ability.approx, mark = mark })
+		end
+	end
 	for _, band in ipairs(shownBands) do
 		local lane = state.lanes[band.lane] or { rows = 0 }
 		lane.rows = math.max(lane.rows, band.rows)

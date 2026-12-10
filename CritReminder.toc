@@ -11,6 +11,7 @@
 Core.lua
 Data.lua
 GameData.lua
+BossData.lua
 Notes.lua
 VoiceData.lua
 Voice.lua
