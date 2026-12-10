@@ -1,6 +1,8 @@
 -- Diagnostics: in-game experiments to learn what Midnight allows.
 --   /cr spelltest       - log your own casts and whether spell IDs / cooldowns are secret
 --   /cr cdtest          - can we tell in combat whether a cooldown is running?
+--   /cr deathtest       - in a boss fight: can we see that somebody died, came back to
+--                         life, and how many battle resurrections are left?
 --   /cr seqtest [KEY]   - a clickable /castsequence button built from a timeline,
 --                         optionally bound to KEY (e.g. /cr seqtest F)
 local _, ns = ...
@@ -308,6 +310,133 @@ function Diag:ToggleCooldownTest()
 	ns.Print("Cooldown test started. Cast spells that have a cooldown, in and out of combat.")
 	ns.Print("Stay in combat until a line says READY, then type /cr cdtest again for the result.")
 end
+
+--------------------------------------------------------------------------------
+-- /cr deathtest
+--
+-- A plan that adapts when a healer dies needs three things from the game during a boss
+-- fight: that a group member is dead, that they live again, and how many battle
+-- resurrections are left. This test watches all three twice a second and prints every
+-- change, marked with where it was seen (boss fight / combat / outside). Each line is
+-- also kept in the saved variables (db.deathLog), so the result can be read afterwards.
+
+local REBIRTH = 20484 -- the shared battle resurrection charges are read from Rebirth
+local DEATH_POLL = 0.5
+local deathFrame = CreateFrame("Frame")
+local deathTest
+
+local function DeathWhere()
+	if IsEncounterInProgress and IsEncounterInProgress() then return "boss" end
+	return InCombatLockdown() and "combat" or "outside"
+end
+
+local WHERE_COLOR = { boss = "|cffff6060[boss fight]|r", combat = "|cffff9900[combat]|r", outside = "|cff88ccff[outside]|r" }
+
+local function DeathLog(where, text)
+	local line = string.format("%6.1f %s %s", GetTime() - deathTest.startedAt, WHERE_COLOR[where], text)
+	ns.Print(line)
+	local log = ns.db.deathLog
+	if #log < 400 then table.insert(log, date("%H:%M:%S") .. " " .. where .. " " .. text) end
+end
+
+--- "dead", "alive" or nil when the game does not say (an error or a secret value).
+local function ReadDead(unit)
+	local ok, dead = pcall(UnitIsDeadOrGhost, unit)
+	if not ok or dead == nil or Secret(dead) then return nil end
+	return dead and "dead" or "alive"
+end
+
+--- "2/3" (charges left / most), or nil when the game does not say.
+local function ReadBattleRes()
+	local ok, info = pcall(C_Spell.GetSpellCharges, REBIRTH)
+	if not ok or info == nil or Secret(info) then return nil end
+	local current, okCurrent = Field(info, "currentCharges")
+	local most = Field(info, "maxCharges")
+	if not okCurrent or current == nil then return nil end
+	return tostring(current) .. "/" .. tostring(most or "?")
+end
+
+local function DeathUnits()
+	local units = { "player" }
+	if IsInRaid() then
+		for i = 1, GetNumGroupMembers() do units[#units + 1] = "raid" .. i end
+	elseif IsInGroup() then
+		for i = 1, GetNumGroupMembers() - 1 do units[#units + 1] = "party" .. i end
+	end
+	return units
+end
+
+local function DeathPoll()
+	local where = DeathWhere()
+	local stats = deathTest.stats[where]
+	local seen = {}
+	for _, unit in ipairs(DeathUnits()) do
+		local okName, name = pcall(UnitName, unit)
+		if okName and name and not Secret(name) and not seen[name] and UnitExists(unit) then
+			seen[name] = true
+			local state = ReadDead(unit)
+			local before = deathTest.units[name]
+			if state == nil then
+				stats.unreadable = stats.unreadable + 1
+				if before ~= "unreadable" then DeathLog(where, name .. ": the game does not say whether they are dead") end
+				deathTest.units[name] = "unreadable"
+			else
+				stats.readable = stats.readable + 1
+				if before == "alive" and state == "dead" then
+					stats.deaths = stats.deaths + 1
+					DeathLog(where, "|cffff6060DIED|r: " .. name)
+				elseif before == "dead" and state == "alive" then
+					stats.revived = stats.revived + 1
+					DeathLog(where, "|cff60ff60ALIVE AGAIN|r: " .. name)
+				elseif before == "unreadable" then
+					DeathLog(where, name .. ": readable again (" .. state .. ")")
+				end
+				deathTest.units[name] = state
+			end
+		end
+	end
+	local res = ReadBattleRes()
+	if res then stats.resReadable = stats.resReadable + 1 else stats.resHidden = stats.resHidden + 1 end
+	local shown = res or "hidden"
+	if shown ~= deathTest.res then
+		DeathLog(where, "Battle resurrections left: " .. (res or "|cffff6060the game does not say|r"))
+		deathTest.res = shown
+	end
+end
+
+function Diag:ToggleDeathTest()
+	if deathTest then
+		deathFrame:SetScript("OnUpdate", nil)
+		local boss = deathTest.stats.boss
+		ns.Print("Death test stopped. In a boss fight:")
+		if boss.readable + boss.unreadable == 0 then
+			ns.Print("  Nothing was seen in a boss fight. Run the test during one (raid or dungeon boss).")
+		else
+			ns.Print("  Dead or alive could be read: " .. YesNoGood(boss.readable > 0 and boss.unreadable == 0)
+				.. (boss.unreadable > 0 and boss.readable > 0 and " (not every time)" or ""))
+			ns.Print("  Deaths seen: " .. boss.deaths .. ", came back to life: " .. boss.revived)
+			ns.Print("  Battle resurrections left could be read: " .. YesNoGood(boss.resReadable > 0 and boss.resHidden == 0)
+				.. (boss.resReadable > 0 and boss.resHidden > 0 and " (not every time)" or ""))
+		end
+		ns.Print("The lines are saved; they can be read from the saved variables after you log out or /reload.")
+		deathTest = nil
+		return
+	end
+	local function Stats() return { readable = 0, unreadable = 0, deaths = 0, revived = 0, resReadable = 0, resHidden = 0 } end
+	deathTest = { startedAt = GetTime(), units = {}, stats = { boss = Stats(), combat = Stats(), outside = Stats() } }
+	ns.db.deathLog = {}
+	local elapsed = 0
+	deathFrame:SetScript("OnUpdate", function(_, dt)
+		elapsed = elapsed + dt
+		if elapsed < DEATH_POLL then return end
+		elapsed = 0
+		DeathPoll()
+	end)
+	DeathPoll()
+	ns.Print("Death test started. In a boss fight, let somebody die and be resurrected in combat.")
+	ns.Print("Every change is printed. Type /cr deathtest again after the fight for the result.")
+end
+Diag.DeathPoll = function() if deathTest then DeathPoll() end end
 
 --------------------------------------------------------------------------------
 -- /cr seqtest

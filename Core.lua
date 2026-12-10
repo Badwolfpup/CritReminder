@@ -965,6 +965,8 @@ SlashCmdList.CRITREMINDER = function(input)
 		ns.Tracker.ToggleLog()
 	elseif cmd == "cdtest" then
 		ns.Diagnostics:ToggleCooldownTest()
+	elseif cmd == "deathtest" then
+		ns.Diagnostics:ToggleDeathTest()
 	elseif cmd == "seqtest" then
 		ns.Diagnostics:ToggleSeqTest(arg ~= "" and arg or nil)
 	else
@@ -977,6 +979,7 @@ SlashCmdList.CRITREMINDER = function(input)
 		ns.Print("/cr spelltest - test: are your casts and cooldowns visible in combat?")
 		ns.Print("/cr tracklog - print what the cooldown tracker sees and decides")
 		ns.Print("/cr cdtest - test: can a cooldown be seen as running or ready in combat?")
+		ns.Print("/cr deathtest - test: in a boss fight, are deaths, resurrections and battle res charges visible?")
 		ns.Print("/cr seqtest [key] - test: /castsequence button from the selected timeline")
 	end
 end
