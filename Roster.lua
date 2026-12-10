@@ -227,8 +227,12 @@ local function CooldownMenu(player, root)
 		root:CreateTitle("No planned cooldowns for this class/spec")
 		return
 	end
+	local listed = 0
 	for _, spellID in ipairs(cooldowns) do
 		local data = ns.GameData.cooldowns[spellID]
+		-- Utility spells are many: only those with a talent to tick are listed.
+		if data.kind ~= "utility" or #data.talents > 0 then
+		listed = listed + 1
 		root:CreateTitle(string.format("%s - %s", data.name, ns.FormatTime(ns.Notes.CooldownLength(player, spellID))))
 		for _, talent in ipairs(data.talents) do
 			local text = string.format("%s (-%d s)%s", talent.name, talent.reduce, talent.choice and " - choice node" or "")
@@ -238,7 +242,9 @@ local function CooldownMenu(player, root)
 				ns.Notes.SetTalentTaken(player, spellID, talent.spellID, not ns.Notes.TalentTaken(player, spellID, talent))
 			end)
 		end
+		end
 	end
+	if listed == 0 then root:CreateTitle("No planned cooldowns for this class/spec") end
 end
 
 --- Players who could take over `player`'s place in the note being edited: from the note

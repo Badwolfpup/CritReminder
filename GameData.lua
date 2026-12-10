@@ -63,8 +63,6 @@ ns.GameData = {
 		[51052] = { class = "DEATHKNIGHT", kind = "raid", name = "Anti-Magic Zone", cd = 240, talents = { { spellID = 374383, name = "Assimilation", reduce = 60, choice = false } } },
 		[15286] = { class = "PRIEST", kind = "raid", specs = { 258 }, name = "Vampiric Embrace", cd = 120, talents = {  } },
 		[374227] = { class = "EVOKER", kind = "raid", name = "Zephyr", cd = 120, talents = {  } },
-		[106898] = { class = "DRUID", kind = "raid", name = "Stampeding Roar", cd = 120, talents = { { spellID = 288826, name = "Improved Stampeding Roar", reduce = 60, choice = false } } },
-		[192077] = { class = "SHAMAN", kind = "raid", name = "Wind Rush Totem", cd = 120, talents = { { spellID = 462791, name = "Ascending Air", reduce = 30, choice = true } } },
 		[33206] = { class = "PRIEST", kind = "external", specs = { 256 }, name = "Pain Suppression", cd = 180, talents = {  } },
 		[47788] = { class = "PRIEST", kind = "external", specs = { 257 }, name = "Guardian Spirit", cd = 180, talents = {  } },
 		[10060] = { class = "PRIEST", kind = "external", name = "Power Infusion", cd = 120, talents = {  } },
@@ -75,6 +73,84 @@ ns.GameData = {
 		[633] = { class = "PALADIN", kind = "external", name = "Lay on Hands", cd = 600, talents = { { spellID = 114154, name = "Unbreakable Spirit", reduce = 180, choice = false }, { spellID = 378425, name = "Uther's Counsel", reduce = 90, choice = true, specs = { 66 } }, { spellID = 414720, name = "Tirion's Devotion", reduce = 240, choice = false, specs = { 65 } } } },
 		[357170] = { class = "EVOKER", kind = "external", specs = { 1468 }, name = "Time Dilation", cd = 60, talents = { { spellID = 376204, name = "Just in Time", reduce = 10, choice = true } } },
 		[370665] = { class = "EVOKER", kind = "external", name = "Rescue", cd = 60, talents = {  } },
+		[29166] = { class = "DRUID", kind = "external", name = "Innervate", cd = 180, talents = {  } },
+		[116841] = { class = "MONK", kind = "external", name = "Tiger's Lust", cd = 30, talents = {  } },
+		[204018] = { class = "PALADIN", kind = "external", specs = { 66 }, name = "Blessing of Spellwarding", cd = 300, talents = { { spellID = 384909, name = "Improved Blessing of Protection", reduce = 60, choice = false } } },
+		[48265] = { class = "DEATHKNIGHT", kind = "utility", name = "Death's Advance", cd = 45, talents = {  } },
+		[108199] = { class = "DEATHKNIGHT", kind = "utility", specs = { 250 }, name = "Gorefiend's Grasp", cd = 90, talents = { { spellID = 206970, name = "Tightening Grasp", reduce = 30, choice = false } } },
+		[212552] = { class = "DEATHKNIGHT", kind = "utility", name = "Wraith Walk", cd = 60, talents = {  } },
+		[202137] = { class = "DEMONHUNTER", kind = "utility", specs = { 581 }, name = "Sigil of Silence", cd = 90, talents = { { spellID = 320418, name = "Improved Sigil of Misery", reduce = 15, choice = false } } },
+		[202138] = { class = "DEMONHUNTER", kind = "utility", specs = { 581 }, name = "Sigil of Chains", cd = 60, talents = {  } },
+		[207684] = { class = "DEMONHUNTER", kind = "utility", specs = { 581 }, name = "Sigil of Misery", cd = 120, talents = { { spellID = 320418, name = "Improved Sigil of Misery", reduce = 30, choice = false } } },
+		[78675] = { class = "DRUID", kind = "utility", specs = { 102 }, name = "Solar Beam", cd = 60, talents = {  } },
+		[102359] = { class = "DRUID", kind = "utility", name = "Mass Entanglement", cd = 30, talents = {  } },
+		[102793] = { class = "DRUID", kind = "utility", name = "Ursol's Vortex", cd = 60, talents = {  } },
+		[106898] = { class = "DRUID", kind = "utility", name = "Stampeding Roar", cd = 120, talents = { { spellID = 288826, name = "Improved Stampeding Roar", reduce = 60, choice = false } } },
+		[132469] = { class = "DRUID", kind = "utility", name = "Typhoon", cd = 30, talents = { { spellID = 400140, name = "Incessant Tempest", reduce = 5, choice = true } } },
+		[252216] = { class = "DRUID", kind = "utility", name = "Tiger Dash", cd = 45, talents = {  } },
+		[358267] = { class = "EVOKER", kind = "utility", name = "Hover", cd = 35, talents = { { spellID = 429483, name = "Warp", reduce = 5, choice = false, specs = { 1468 } } } },
+		[358385] = { class = "EVOKER", kind = "utility", specs = { 1467, 1473 }, name = "Landslide", cd = 90, talents = { { spellID = 375528, name = "Forger of Mountains", reduce = 30, choice = false } } },
+		[360827] = { class = "EVOKER", kind = "utility", specs = { 1473 }, name = "Blistering Scales", cd = 30, talents = {  } },
+		[368970] = { class = "EVOKER", kind = "utility", name = "Tail Swipe", cd = 180, talents = { { spellID = 375443, name = "Clobbering Sweep", reduce = 120, choice = true } } },
+		[372048] = { class = "EVOKER", kind = "utility", name = "Oppressing Roar", cd = 120, talents = { { spellID = 374346, name = "Overawe", reduce = 30, choice = false } } },
+		[374251] = { class = "EVOKER", kind = "utility", name = "Cauterizing Flame", cd = 60, talents = {  } },
+		[374968] = { class = "EVOKER", kind = "utility", name = "Time Spiral", cd = 120, talents = {  } },
+		[19577] = { class = "HUNTER", kind = "utility", name = "Intimidation", cd = 60, talents = { { spellID = 459507, name = "Territorial Instincts", reduce = 20, choice = true } } },
+		[34477] = { class = "HUNTER", kind = "utility", name = "Misdirection", cd = 30, talents = { { spellID = 459546, name = "No Hard Feelings", reduce = 5, choice = false } } },
+		[53480] = { class = "HUNTER", kind = "utility", name = "Roar of Sacrifice", cd = 120, talents = {  } },
+		[61648] = { class = "HUNTER", kind = "utility", name = "Aspect of the Chameleon", cd = 180, talents = {  } },
+		[109248] = { class = "HUNTER", kind = "utility", name = "Binding Shot", cd = 45, talents = {  } },
+		[186257] = { class = "HUNTER", kind = "utility", name = "Aspect of the Cheetah", cd = 180, talents = { { spellID = 266921, name = "Born To Be Wild", reduce = 15, choice = false }, { spellID = 1253887, name = "Conditioning", reduce = 30, choice = true, specs = { 254, 255 } }, { spellID = 1258407, name = "Improved Aspect of the Cheetah", reduce = 30, choice = false } } },
+		[186289] = { class = "HUNTER", kind = "utility", specs = { 255 }, name = "Aspect of the Eagle", cd = 90, talents = { { spellID = 266921, name = "Born To Be Wild", reduce = 15, choice = false } } },
+		[187650] = { class = "HUNTER", kind = "utility", name = "Freezing Trap", cd = 30, talents = { { spellID = 343247, name = "Improved Traps", reduce = 4.5, choice = false } } },
+		[187698] = { class = "HUNTER", kind = "utility", name = "Tar Trap", cd = 30, talents = { { spellID = 343247, name = "Improved Traps", reduce = 15, choice = false } } },
+		[122] = { class = "MAGE", kind = "utility", name = "Frost Nova", cd = 30, talents = { { spellID = 387807, name = "Time Manipulation", reduce = 5, choice = false }, { spellID = 431067, name = "Elemental Affinity", reduce = 9, choice = true, specs = { 63, 64 } } } },
+		[12051] = { class = "MAGE", kind = "utility", specs = { 62 }, name = "Evocation", cd = 45, talents = {  } },
+		[31661] = { class = "MAGE", kind = "utility", name = "Dragon's Breath", cd = 45, talents = { { spellID = 387807, name = "Time Manipulation", reduce = 5, choice = false }, { spellID = 431067, name = "Elemental Affinity", reduce = 13.5, choice = true, specs = { 63, 64 } } } },
+		[110959] = { class = "MAGE", kind = "utility", specs = { 62 }, name = "Greater Invisibility", cd = 120, talents = { { spellID = 210476, name = "Master of Escape", reduce = 60, choice = false } } },
+		[113724] = { class = "MAGE", kind = "utility", name = "Ring of Frost", cd = 45, talents = { { spellID = 387807, name = "Time Manipulation", reduce = 5, choice = false }, { spellID = 431067, name = "Elemental Affinity", reduce = 13.5, choice = true, specs = { 63, 64 } } } },
+		[157980] = { class = "MAGE", kind = "utility", name = "Supernova", cd = 45, talents = { { spellID = 387807, name = "Time Manipulation", reduce = 5, choice = false } } },
+		[383121] = { class = "MAGE", kind = "utility", name = "Mass Polymorph", cd = 60, talents = {  } },
+		[414664] = { class = "MAGE", kind = "utility", name = "Mass Invisibility", cd = 300, talents = {  } },
+		[101545] = { class = "MONK", kind = "utility", name = "Flying Serpent Kick", cd = 30, talents = {  } },
+		[115078] = { class = "MONK", kind = "utility", name = "Paralysis", cd = 45, talents = { { spellID = 344359, name = "Ancient Arts", reduce = 15, choice = false } } },
+		[116844] = { class = "MONK", kind = "utility", name = "Ring of Peace", cd = 45, talents = { { spellID = 450448, name = "Peace and Prosperity", reduce = 5, choice = false } } },
+		[324312] = { class = "MONK", kind = "utility", specs = { 268 }, name = "Clash", cd = 60, talents = {  } },
+		[853] = { class = "PALADIN", kind = "utility", name = "Hammer of Justice", cd = 45, talents = { { spellID = 234299, name = "Fist of Justice", reduce = 15, choice = false } } },
+		[115750] = { class = "PALADIN", kind = "utility", name = "Blinding Light", cd = 90, talents = { { spellID = 469325, name = "Light's Countenance", reduce = 15, choice = false } } },
+		[190784] = { class = "PALADIN", kind = "utility", name = "Divine Steed", cd = 45, talents = {  } },
+		[586] = { class = "PRIEST", kind = "utility", name = "Fade", cd = 30, talents = { { spellID = 390670, name = "Improved Fade", reduce = 5, choice = false } } },
+		[8122] = { class = "PRIEST", kind = "utility", name = "Psychic Scream", cd = 40, talents = { { spellID = 196704, name = "Psychic Voice", reduce = 10, choice = true } } },
+		[32375] = { class = "PRIEST", kind = "utility", name = "Mass Dispel", cd = 120, talents = {  } },
+		[73325] = { class = "PRIEST", kind = "utility", name = "Leap of Faith", cd = 90, talents = { { spellID = 390620, name = "Move with Grace", reduce = 15, choice = false } } },
+		[1856] = { class = "ROGUE", kind = "utility", name = "Vanish", cd = 120, talents = {  } },
+		[2094] = { class = "ROGUE", kind = "utility", name = "Blind", cd = 120, talents = { { spellID = 200733, name = "Airborne Irritant", reduce = 60, choice = true }, { spellID = 256165, name = "Blinding Powder", reduce = 30, choice = true, specs = { 260 } }, { spellID = 441415, name = "Don't Be Suspicious", reduce = 12, choice = true, specs = { 260, 261 } } } },
+		[57934] = { class = "ROGUE", kind = "utility", name = "Tricks of the Trade", cd = 30, talents = {  } },
+		[2484] = { class = "SHAMAN", kind = "utility", name = "Earthbind Totem", cd = 30, talents = { { spellID = 381867, name = "Totemic Surge", reduce = 1, choice = false } } },
+		[8143] = { class = "SHAMAN", kind = "utility", name = "Tremor Totem", cd = 60, talents = { { spellID = 381867, name = "Totemic Surge", reduce = 1, choice = false } } },
+		[51485] = { class = "SHAMAN", kind = "utility", name = "Earthgrab Totem", cd = 30, talents = { { spellID = 381867, name = "Totemic Surge", reduce = 5, choice = false } } },
+		[51514] = { class = "SHAMAN", kind = "utility", name = "Hex", cd = 30, talents = { { spellID = 204268, name = "Voodoo Mastery", reduce = 15, choice = true } } },
+		[58875] = { class = "SHAMAN", kind = "utility", name = "Spirit Walk", cd = 60, talents = { { spellID = 381678, name = "Go with the Flow", reduce = 10, choice = false } } },
+		[79206] = { class = "SHAMAN", kind = "utility", name = "Spiritwalker's Grace", cd = 120, talents = { { spellID = 192088, name = "Graceful Spirit", reduce = 30, choice = true } } },
+		[192058] = { class = "SHAMAN", kind = "utility", name = "Capacitor Totem", cd = 60, talents = { { spellID = 265046, name = "Static Charge", reduce = 15, choice = true }, { spellID = 381867, name = "Totemic Surge", reduce = 1, choice = false } } },
+		[192077] = { class = "SHAMAN", kind = "utility", name = "Wind Rush Totem", cd = 120, talents = { { spellID = 462791, name = "Ascending Air", reduce = 30, choice = true } } },
+		[198103] = { class = "SHAMAN", kind = "utility", name = "Earth Elemental", cd = 180, talents = {  } },
+		[383013] = { class = "SHAMAN", kind = "utility", name = "Poison Cleansing Totem", cd = 120, talents = { { spellID = 381867, name = "Totemic Surge", reduce = 5, choice = false } } },
+		[383017] = { class = "SHAMAN", kind = "utility", name = "Stoneskin Totem", cd = 30, talents = {  } },
+		[383019] = { class = "SHAMAN", kind = "utility", name = "Tranquil Air Totem", cd = 60, talents = {  } },
+		[5484] = { class = "WARLOCK", kind = "utility", name = "Howl of Terror", cd = 40, talents = { { spellID = 429072, name = "Annihilan's Bellow", reduce = 10, choice = true, specs = { 266, 267 } }, { spellID = 1270255, name = "Oppressive Darkness", reduce = 5, choice = false } } },
+		[30283] = { class = "WARLOCK", kind = "utility", name = "Shadowfury", cd = 60, talents = { { spellID = 264874, name = "Darkfury", reduce = 15, choice = true }, { spellID = 1270255, name = "Oppressive Darkness", reduce = 15, choice = false } } },
+		[328774] = { class = "WARLOCK", kind = "utility", name = "Amplify Curse", cd = 60, talents = { { spellID = 387972, name = "Teachings of the Satyr", reduce = 15, choice = false } } },
+		[1271802] = { class = "WARLOCK", kind = "utility", name = "Blight of Tongues", cd = 120, talents = {  } },
+		[1160] = { class = "WARRIOR", kind = "utility", specs = { 73 }, name = "Demoralizing Shout", cd = 45, talents = {  } },
+		[1161] = { class = "WARRIOR", kind = "utility", specs = { 73 }, name = "Challenging Shout", cd = 120, talents = {  } },
+		[3411] = { class = "WARRIOR", kind = "utility", name = "Intervene", cd = 30, talents = { { spellID = 391271, name = "Honed Reflexes", reduce = 3, choice = false } } },
+		[5246] = { class = "WARRIOR", kind = "utility", name = "Intimidating Shout", cd = 90, talents = { { spellID = 424742, name = "Battlefield Commander", reduce = 15, choice = false } } },
+		[6544] = { class = "WARRIOR", kind = "utility", name = "Heroic Leap", cd = 45, talents = { { spellID = 202163, name = "Bounding Stride", reduce = 15, choice = false } } },
+		[12323] = { class = "WARRIOR", kind = "utility", name = "Piercing Howl", cd = 90, talents = {  } },
+		[384100] = { class = "WARRIOR", kind = "utility", name = "Berserker Shout", cd = 60, talents = { { spellID = 1271925, name = "Fearless", reduce = 30, choice = true } } },
+		[386071] = { class = "WARRIOR", kind = "utility", specs = { 73 }, name = "Disrupting Shout", cd = 90, talents = {  } },
+		[1244088] = { class = "WARRIOR", kind = "utility", name = "Interpose", cd = 30, talents = { { spellID = 391271, name = "Honed Reflexes", reduce = 3, choice = false } } },
 	},
 
 	-- Suggested spells per class for personal raid-note events
@@ -539,96 +615,99 @@ ns.GameData = {
 	},
 
 	-- [spellID] = roles: "o" offensive, "d" defensive, "u" utility (several letters = several tabs).
+	-- A defensive is "s" (small), "b" (big) or both; "x" = an external (cast on another player).
 	-- Sorted by hand (tools/spell_roles.json). Spells not listed are not offered in the spell picker.
 	spellRoles = {
 		[122] = "u", -- Frost Nova
 		[408] = "o", -- Kidney Shot
-		[498] = "d", -- Divine Protection
-		[586] = "d", -- Fade
+		[498] = "ds", -- Divine Protection
+		[586] = "u", -- Fade
 		[603] = "o", -- Doom
-		[633] = "o", -- Lay on Hands
-		[642] = "d", -- Divine Shield
+		[633] = "ux", -- Lay on Hands
+		[642] = "db", -- Divine Shield
 		[740] = "o", -- Tranquility
 		[853] = "u", -- Hammer of Justice
-		[871] = "d", -- Shield Wall
-		[1022] = "u", -- Blessing of Protection
+		[871] = "db", -- Shield Wall
+		[1022] = "ux", -- Blessing of Protection
 		[1122] = "o", -- Summon Infernal
 		[1160] = "u", -- Demoralizing Shout
 		[1161] = "u", -- Challenging Shout
 		[1719] = "o", -- Recklessness
-		[1856] = "d", -- Vanish
-		[1966] = "d", -- Feint
+		[1856] = "u", -- Vanish
+		[1966] = "ds", -- Feint
 		[2050] = "o", -- Holy Word: Serenity
+		[2094] = "u", -- Blind
 		[2484] = "u", -- Earthbind Totem
 		[3411] = "u", -- Intervene
 		[5217] = "o", -- Tiger's Fury
 		[5246] = "u", -- Intimidating Shout
-		[5277] = "d", -- Evasion
+		[5277] = "db", -- Evasion
+		[5394] = "o", -- Healing Stream Totem
 		[5484] = "u", -- Howl of Terror
 		[5938] = "o", -- Shiv
 		[6353] = "o", -- Soul Fire
 		[6544] = "u", -- Heroic Leap
-		[6789] = "d", -- Mortal Coil
+		[6789] = "ds", -- Mortal Coil
+		[6940] = "ux", -- Blessing of Sacrifice
 		[7744] = "u", -- Will of the Forsaken
 		[8122] = "u", -- Psychic Scream
 		[8143] = "u", -- Tremor Totem
-		[10060] = "o", -- Power Infusion
-		[11426] = "d", -- Ice Barrier
+		[10060] = "ux", -- Power Infusion
+		[11426] = "ds", -- Ice Barrier
 		[12051] = "u", -- Evocation
 		[12323] = "u", -- Piercing Howl
-		[12975] = "d", -- Last Stand
+		[12975] = "db", -- Last Stand
 		[13750] = "o", -- Adrenaline Rush
 		[13877] = "o", -- Blade Flurry
-		[15286] = "o", -- Vampiric Embrace
+		[15286] = "u", -- Vampiric Embrace
 		[16191] = "u", -- Mana Tide Totem
-		[18499] = "d", -- Berserker Rage
-		[19236] = "d", -- Desperate Prayer
+		[18499] = "ds", -- Berserker Rage
+		[19236] = "ds", -- Desperate Prayer
 		[19574] = "o", -- Bestial Wrath
 		[19577] = "u", -- Intimidation
 		[20549] = "u", -- War Stomp
 		[20572] = "o", -- Blood Fury
-		[20577] = "d", -- Cannibalize
+		[20577] = "ds", -- Cannibalize
 		[20589] = "u", -- Escape Artist
-		[20594] = "d", -- Stoneform
+		[20594] = "ds", -- Stoneform
 		[22482] = "o", -- Blade Flurry
 		[22570] = "o", -- Maim
-		[22812] = "d", -- Barkskin
-		[22842] = "d", -- Frenzied Regeneration
-		[23920] = "d", -- Spell Reflection
+		[22812] = "ds", -- Barkskin
+		[22842] = "ds", -- Frenzied Regeneration
+		[23920] = "ds", -- Spell Reflection
 		[25046] = "u", -- Arcane Torrent
 		[26297] = "o", -- Berserking
 		[28730] = "u", -- Arcane Torrent
-		[28880] = "d", -- Gift of the Naaru
-		[29166] = "u", -- Innervate
+		[28880] = "ds", -- Gift of the Naaru
+		[29166] = "ux", -- Innervate
 		[30283] = "u", -- Shadowfury
-		[31224] = "d", -- Cloak of Shadows
+		[31224] = "db", -- Cloak of Shadows
 		[31661] = "u", -- Dragon's Breath
 		[31821] = "o", -- Aura Mastery
-		[31850] = "d", -- Ardent Defender
+		[31850] = "db", -- Ardent Defender
 		[31884] = "o", -- Avenging Wrath
 		[32375] = "u", -- Mass Dispel
-		[33206] = "od", -- Pain Suppression
+		[33206] = "ux", -- Pain Suppression
 		[33697] = "o", -- Blood Fury
 		[33702] = "o", -- Blood Fury
 		[33891] = "o", -- Incarnation: Tree of Life
-		[34428] = "d", -- Victory Rush
+		[34428] = "ds", -- Victory Rush
 		[34477] = "u", -- Misdirection
 		[34861] = "o", -- Holy Word: Sanctify
 		[37846] = "o", -- Force of Nature
 		[42650] = "o", -- Army of the Dead
 		[43265] = "o", -- Death and Decay
-		[45438] = "d", -- Ice Block
 		[46968] = "o", -- Shockwave
 		[47568] = "o", -- Empower Rune Weapon
-		[47585] = "d", -- Dispersion
-		[47788] = "od", -- Guardian Spirit
+		[47585] = "dsb", -- Dispersion
+		[47788] = "ux", -- Guardian Spirit
 		[48265] = "u", -- Death's Advance
-		[48707] = "d", -- Anti-Magic Shell
-		[48743] = "d", -- Death Pact
-		[48792] = "d", -- Icebound Fortitude
-		[49028] = "d", -- Dancing Rune Weapon
-		[49039] = "d", -- Lichborne
-		[50334] = "d", -- Berserk
+		[48707] = "ds", -- Anti-Magic Shell
+		[48743] = "ds", -- Death Pact
+		[48792] = "db", -- Icebound Fortitude
+		[49028] = "ds", -- Dancing Rune Weapon
+		[49039] = "ds", -- Lichborne
+		[50334] = "ds", -- Berserk
 		[50613] = "u", -- Arcane Torrent
 		[50622] = "o", -- Bladestorm
 		[51052] = "u", -- Anti-Magic Zone
@@ -641,62 +720,64 @@ ns.GameData = {
 		[52174] = "u", -- Heroic Leap
 		[52212] = "o", -- Death and Decay
 		[53480] = "u", -- Roar of Sacrifice
-		[55233] = "d", -- Vampiric Blood
-		[55342] = "d", -- Mirror Image
+		[55233] = "ds", -- Vampiric Blood
+		[55342] = "ds", -- Mirror Image
 		[57934] = "u", -- Tricks of the Trade
 		[58875] = "u", -- Spirit Walk
 		[58984] = "u", -- Shadowmeld
-		[59542] = "d", -- Gift of the Naaru
-		[59543] = "d", -- Gift of the Naaru
-		[59544] = "d", -- Gift of the Naaru
-		[59545] = "d", -- Gift of the Naaru
-		[59547] = "d", -- Gift of the Naaru
-		[59548] = "d", -- Gift of the Naaru
+		[59542] = "ds", -- Gift of the Naaru
+		[59543] = "ds", -- Gift of the Naaru
+		[59544] = "ds", -- Gift of the Naaru
+		[59545] = "ds", -- Gift of the Naaru
+		[59547] = "ds", -- Gift of the Naaru
+		[59548] = "ds", -- Gift of the Naaru
 		[59752] = "u", -- Will to Survive
-		[61336] = "d", -- Survival Instincts
+		[61336] = "db", -- Survival Instincts
 		[61391] = "u", -- Typhoon
 		[61648] = "u", -- Aspect of the Chameleon
 		[62618] = "o", -- Power Word: Barrier
 		[64382] = "o", -- Shattering Throw
 		[64843] = "o", -- Divine Hymn
-		[66235] = "d", -- Ardent Defender
+		[66235] = "db", -- Ardent Defender
 		[68992] = "u", -- Darkflight
 		[69041] = "o", -- Rocket Barrage
 		[69070] = "u", -- Rocket Jump
 		[69179] = "u", -- Arcane Torrent
 		[73325] = "u", -- Leap of Faith
 		[78675] = "u", -- Solar Beam
-		[79206] = "o", -- Spiritwalker's Grace
+		[79206] = "u", -- Spiritwalker's Grace
 		[80240] = "o", -- Havoc
 		[80483] = "u", -- Arcane Torrent
 		[81098] = "o", -- Incarnation: Tree of Life
 		[84714] = "o", -- Frozen Orb
-		[86659] = "d", -- Guardian of Ancient Kings
+		[86659] = "dsb", -- Guardian of Ancient Kings
 		[88625] = "o", -- Holy Word: Chastise
 		[88747] = "o", -- Wild Mushroom
-		[97462] = "d", -- Rallying Cry
+		[97462] = "u", -- Rallying Cry
 		[98008] = "o", -- Spirit Link Totem
 		[101545] = "u", -- Flying Serpent Kick
-		[102342] = "du", -- Ironbark
+		[102342] = "ux", -- Ironbark
 		[102359] = "u", -- Mass Entanglement
 		[102543] = "o", -- Incarnation: Avatar of Ashamane
-		[102558] = "d", -- Incarnation: Guardian of Ursoc
+		[102558] = "db", -- Incarnation: Guardian of Ursoc
+		[102560] = "o", -- Incarnation: Chosen of Elune
 		[102793] = "u", -- Ursol's Vortex
 		[102794] = "u", -- Ursol's Vortex
-		[104773] = "d", -- Unending Resolve
+		[104773] = "ds", -- Unending Resolve
 		[106898] = "u", -- Stampeding Roar
+		[106951] = "ds", -- Berserk
 		[107079] = "u", -- Quaking Palm
 		[107570] = "o", -- Storm Bolt
 		[107574] = "o", -- Avatar
 		[108199] = "u", -- Gorefiend's Grasp
-		[108271] = "d", -- Astral Shift
+		[108271] = "db", -- Astral Shift
 		[108280] = "o", -- Healing Tide Totem
 		[108281] = "o", -- Ancestral Guidance
 		[108285] = "o", -- Totemic Recall
-		[108416] = "d", -- Dark Pact
+		[108416] = "db", -- Dark Pact
 		[108503] = "o", -- Grimoire of Sacrifice
 		[109248] = "u", -- Binding Shot
-		[109304] = "d", -- Exhilaration
+		[109304] = "ds", -- Exhilaration
 		[110959] = "u", -- Greater Invisibility
 		[111898] = "o", -- Grimoire: Felguard
 		[113724] = "u", -- Ring of Frost
@@ -708,30 +789,31 @@ ns.GameData = {
 		[114871] = "o", -- Holy Prism
 		[114911] = "o", -- Ancestral Guidance
 		[115078] = "u", -- Paralysis
-		[115176] = "d", -- Zen Meditation
+		[115176] = "ds", -- Zen Meditation
+		[115203] = "ds", -- Fortifying Brew
 		[115310] = "o", -- Revival
-		[115399] = "od", -- Black Ox Brew
+		[115399] = "ods", -- Black Ox Brew
 		[115750] = "u", -- Blinding Light
 		[116680] = "o", -- Thunder Focus Tea
-		[116841] = "u", -- Tiger's Lust
+		[116841] = "ux", -- Tiger's Lust
 		[116844] = "u", -- Ring of Peace
-		[116849] = "d", -- Life Cocoon
+		[116849] = "ux", -- Life Cocoon
 		[117526] = "u", -- Binding Shot
-		[118038] = "d", -- Die by the Sword
-		[118779] = "d", -- Victory Rush
+		[118038] = "ds", -- Die by the Sword
+		[118779] = "ds", -- Victory Rush
 		[120517] = "o", -- Halo
 		[120644] = "o", -- Halo
-		[121093] = "d", -- Gift of the Naaru
+		[121093] = "ds", -- Gift of the Naaru
 		[121471] = "o", -- Shadow Blades
-		[122278] = "d", -- Dampen Harm
-		[122281] = "d", -- Healing Elixir
-		[122470] = "d", -- Touch of Karma
-		[122783] = "d", -- Diffuse Magic
+		[122278] = "ds", -- Dampen Harm
+		[122281] = "ds", -- Healing Elixir
+		[122470] = "db", -- Touch of Karma
+		[122783] = "db", -- Diffuse Magic
 		[123586] = "u", -- Flying Serpent Kick
 		[123904] = "o", -- Invoke Xuen, the White Tiger
 		[123986] = "o", -- Chi Burst
 		[124081] = "o", -- Zen Pulse
-		[124280] = "d", -- Touch of Karma
+		[124280] = "db", -- Touch of Karma
 		[129597] = "u", -- Arcane Torrent
 		[130654] = "o", -- Chi Burst
 		[132158] = "o", -- Nature's Swiftness
@@ -742,23 +824,23 @@ ns.GameData = {
 		[152175] = "o", -- Whirling Dragon Punch
 		[153561] = "o", -- Meteor
 		[155145] = "u", -- Arcane Torrent
-		[155835] = "d", -- Bristling Fur
+		[155835] = "ds", -- Bristling Fur
 		[156287] = "o", -- Ravager
 		[157980] = "u", -- Supernova
 		[157982] = "o", -- Tranquility
 		[167105] = "o", -- Colossus Smash
 		[169340] = "o", -- Touch of Fatality
 		[179057] = "o", -- Chaos Nova
-		[184364] = "d", -- Enraged Regeneration
-		[185311] = "d", -- Crimson Vial
+		[184364] = "ds", -- Enraged Regeneration
+		[185311] = "ds", -- Crimson Vial
 		[186257] = "u", -- Aspect of the Cheetah
-		[186265] = "d", -- Aspect of the Turtle
+		[186265] = "db", -- Aspect of the Turtle
 		[186289] = "u", -- Aspect of the Eagle
 		[187650] = "u", -- Freezing Trap
 		[187698] = "u", -- Tar Trap
 		[187827] = "o", -- Metamorphosis
 		[190319] = "o", -- Combustion
-		[190456] = "d", -- Ignore Pain
+		[190456] = "ds", -- Ignore Pain
 		[190784] = "u", -- Divine Steed
 		[191427] = "o", -- Metamorphosis
 		[191634] = "o", -- Stormkeeper
@@ -766,6 +848,7 @@ ns.GameData = {
 		[192077] = "u", -- Wind Rush Totem
 		[192222] = "o", -- Liquid Magma Totem
 		[192249] = "o", -- Storm Elemental
+		[194223] = "o", -- Celestial Alignment
 		[196586] = "o", -- Dimensional Rift
 		[196718] = "u", -- Darkness
 		[196725] = "o", -- Refreshing Jade Wind
@@ -773,25 +856,25 @@ ns.GameData = {
 		[197214] = "o", -- Sundering
 		[198013] = "o", -- Eye Beam
 		[198067] = "o", -- Fire Elemental
-		[198103] = "o", -- Earth Elemental
-		[198589] = "d", -- Blur
+		[198103] = "u", -- Earth Elemental
+		[198589] = "ds", -- Blur
 		[198838] = "o", -- Earthen Wall Totem
 		[200183] = "o", -- Apotheosis
 		[202137] = "u", -- Sigil of Silence
 		[202138] = "u", -- Sigil of Chains
 		[202719] = "u", -- Arcane Torrent
 		[202770] = "o", -- Fury of Elune
-		[203720] = "d", -- Demon Spikes
-		[204018] = "u", -- Blessing of Spellwarding
-		[204021] = "d", -- Fiery Brand
+		[203720] = "ds", -- Demon Spikes
+		[204018] = "ux", -- Blessing of Spellwarding
+		[204021] = "db", -- Fiery Brand
 		[204066] = "o", -- Lunar Beam
 		[204596] = "o", -- Sigil of Flame
 		[205021] = "o", -- Ray of Frost
 		[205025] = "o", -- Presence of Mind
 		[205065] = "o", -- Void Torrent
 		[205180] = "o", -- Summon Darkglare
-		[205223] = "d", -- Consumption
-		[205224] = "d", -- Consumption
+		[205223] = "ds", -- Consumption
+		[205224] = "ds", -- Consumption
 		[205273] = "o", -- Wake of Ashes
 		[205495] = "o", -- Stormkeeper
 		[205545] = "o", -- Odyn's Fury
@@ -806,17 +889,17 @@ ns.GameData = {
 		[211004] = "u", -- Hex
 		[211010] = "u", -- Hex
 		[211015] = "u", -- Hex
-		[212084] = "od", -- Fel Devastation
+		[212084] = "ods", -- Fel Devastation
 		[212431] = "o", -- Explosive Shot
 		[212552] = "u", -- Wraith Walk
 		[214743] = "o", -- Soul Carver
+		[216331] = "o", -- Avenging Crusader
 		[227847] = "o", -- Bladestorm
 		[228260] = "o", -- Voidform
 		[228920] = "o", -- Ravager
 		[232633] = "u", -- Arcane Torrent
-		[235219] = "u", -- Cold Snap
-		[235313] = "d", -- Blazing Barrier
-		[235450] = "d", -- Prismatic Barrier
+		[235313] = "ds", -- Blazing Barrier
+		[235450] = "ds", -- Prismatic Barrier
 		[252216] = "u", -- Tiger Dash
 		[255647] = "o", -- Light's Judgment
 		[255654] = "u", -- Bull Rush
@@ -830,7 +913,7 @@ ns.GameData = {
 		[262161] = "o", -- Warbreaker
 		[263165] = "o", -- Void Torrent
 		[264130] = "o", -- Power Siphon
-		[264735] = "d", -- Survival of the Fittest
+		[264735] = "ds", -- Survival of the Fittest
 		[265187] = "o", -- Summon Demonic Tyrant
 		[265221] = "u", -- Fireblood
 		[267171] = "o", -- Demonic Strength
@@ -846,7 +929,7 @@ ns.GameData = {
 		[279302] = "o", -- Frostwyrm's Fury
 		[287712] = "o", -- Haymaker
 		[288613] = "o", -- Trueshot
-		[291944] = "d", -- Regeneratin'
+		[291944] = "ds", -- Regeneratin'
 		[292752] = "u", -- Embrace of the Loa
 		[305483] = "o", -- Lightning Lasso
 		[309328] = "u", -- Hex
@@ -856,7 +939,7 @@ ns.GameData = {
 		[321507] = "o", -- Touch of the Magi
 		[322109] = "o", -- Touch of Death
 		[322118] = "o", -- Invoke Yu'lon, the Jade Serpent
-		[322507] = "d", -- Celestial Brew
+		[322507] = "ds", -- Celestial Brew
 		[324312] = "u", -- Clash
 		[325028] = "o", -- Death Chakram
 		[325037] = "o", -- Death Chakram
@@ -864,7 +947,7 @@ ns.GameData = {
 		[325197] = "o", -- Invoke Chi-Ji, the Red Crane
 		[327163] = "o", -- Primordial Wave
 		[328774] = "u", -- Amplify Curse
-		[342245] = "d", -- Alter Time
+		[342245] = "ds", -- Alter Time
 		[343527] = "o", -- Execution Sentence
 		[344572] = "o", -- Bestial Wrath
 		[354831] = "o", -- Wailing Arrow
@@ -872,7 +955,7 @@ ns.GameData = {
 		[355596] = "o", -- Wailing Arrow
 		[355913] = "o", -- Emerald Blossom
 		[355936] = "o", -- Dream Breath
-		[357170] = "o", -- Time Dilation
+		[357170] = "ox", -- Time Dilation
 		[357208] = "o", -- Fire Breath
 		[357210] = "o", -- Deep Breath
 		[357214] = "u", -- Wing Buffet
@@ -883,14 +966,14 @@ ns.GameData = {
 		[360194] = "o", -- Deathmark
 		[360827] = "u", -- Blistering Scales
 		[363534] = "o", -- Rewind
-		[363916] = "d", -- Obsidian Scales
+		[363916] = "ds", -- Obsidian Scales
 		[365350] = "o", -- Arcane Surge
 		[367226] = "o", -- Spiritbloom
 		[368970] = "u", -- Tail Swipe
 		[370537] = "o", -- Stasis
 		[370553] = "o", -- Tip the Scales
-		[370626] = "d", -- Gift of the Naaru
-		[370665] = "u", -- Rescue
+		[370626] = "ds", -- Gift of the Naaru
+		[370665] = "ux", -- Rescue
 		[370960] = "o", -- Emerald Communion
 		[370965] = "o", -- The Hunt
 		[372048] = "u", -- Oppressing Roar
@@ -902,12 +985,13 @@ ns.GameData = {
 		[375982] = "o", -- Primordial Wave
 		[376079] = "o", -- Champion's Spear
 		[378081] = "o", -- Nature's Swiftness
+		[381623] = "o", -- Thistle Tea
 		[381989] = "o", -- Keep It Rolling
 		[383013] = "u", -- Poison Cleansing Totem
 		[383017] = "u", -- Stoneskin Totem
 		[383019] = "u", -- Tranquil Air Totem
 		[383121] = "u", -- Mass Polymorph
-		[383762] = "d", -- Bitter Immunity
+		[383762] = "ds", -- Bitter Immunity
 		[384100] = "u", -- Berserker Shout
 		[384110] = "o", -- Wrecking Throw
 		[384318] = "o", -- Thunderous Roar
@@ -924,25 +1008,24 @@ ns.GameData = {
 		[387976] = "o", -- Dimensional Rift
 		[388193] = "o", -- Jadefire Stomp
 		[388615] = "o", -- Restoral
-		[389539] = "d", -- Sentinel
+		[389539] = "ds", -- Sentinel
 		[390163] = "o", -- Sigil of Spite
 		[390386] = "o", -- Fury of the Aspects
 		[391528] = "o", -- Convoke the Spirits
-		[392966] = "d", -- Spell Block
+		[392966] = "ds", -- Spell Block
 		[392983] = "o", -- Strike of the Windlord
 		[395152] = "o", -- Ebon Might
 		[396286] = "o", -- Upheaval
 		[403631] = "o", -- Breath of Eons
-		[403876] = "d", -- Divine Protection
+		[403876] = "ds", -- Divine Protection
 		[404977] = "o", -- Time Skip
 		[406732] = "o", -- Spatial Paradox
-		[414658] = "d", -- Ice Cold
 		[414664] = "u", -- Mass Invisibility
-		[416250] = "d", -- Gift of the Naaru
+		[416250] = "ds", -- Gift of the Naaru
 		[421453] = "o", -- Ultimate Penitence
 		[426591] = "o", -- Goremaw's Bite
 		[428332] = "o", -- Primordial Wave
-		[432459] = "d", -- Holy Bulwark
+		[432459] = "ds", -- Holy Bulwark
 		[436344] = "o", -- Azerite Surge
 		[436358] = "o", -- Demolish
 		[439843] = "o", -- Reaper's Mark
@@ -956,8 +1039,8 @@ ns.GameData = {
 		[1233448] = "o", -- Dark Transformation
 		[1234195] = "o", -- Void Nova
 		[1237885] = "o", -- Thorn Bloom
-		[1241059] = "d", -- Celestial Infusion
-		[1241937] = "d", -- Soul Immolation
+		[1241059] = "ds", -- Celestial Infusion
+		[1241937] = "ds", -- Soul Immolation
 		[1243807] = "o", -- Frantic Frenzy
 		[1244088] = "u", -- Interpose
 		[1245412] = "o", -- Voidblade
@@ -971,12 +1054,12 @@ ns.GameData = {
 		[1257052] = "o", -- Dark Harvest
 		[1261193] = "o", -- Boomstick
 		[1261867] = "o", -- Heart of the Wild
-		[1263824] = "d", -- Consumption
+		[1263824] = "ds", -- Consumption
 		[1271802] = "u", -- Blight of Tongues
 		[1276452] = "o", -- Grimoire: Imp Lord
 		[1276467] = "o", -- Grimoire: Fel Ravager
 		[1276672] = "o", -- Summon Doomguard
-		[1277297] = "d", -- Ignore Pain
+		[1277297] = "ds", -- Ignore Pain
 		[1277933] = "o", -- Preparation
 		[1298826] = "o", -- Thistle Tea
 	},
@@ -1026,6 +1109,8 @@ ns.GameData = {
 		[102342] = { 105 }, -- Ironbark
 		[102543] = { 103 }, -- Incarnation: Avatar of Ashamane
 		[102558] = { 104 }, -- Incarnation: Guardian of Ursoc
+		[102560] = { 102 }, -- Incarnation: Chosen of Elune
+		[106951] = { 104 }, -- Berserk
 		[108199] = { 250 }, -- Gorefiend's Grasp
 		[108280] = { 264 }, -- Healing Tide Totem
 		[108503] = { 265, 267 }, -- Grimoire of Sacrifice
@@ -1056,6 +1141,7 @@ ns.GameData = {
 		[190456] = { 71, 73 }, -- Ignore Pain
 		[192222] = { 262 }, -- Liquid Magma Totem
 		[192249] = { 262 }, -- Storm Elemental
+		[194223] = { 102 }, -- Celestial Alignment
 		[196725] = { 270 }, -- Refreshing Jade Wind
 		[196884] = { 263 }, -- Feral Lunge
 		[197214] = { 263 }, -- Sundering
@@ -1079,8 +1165,8 @@ ns.GameData = {
 		[207684] = { 581 }, -- Sigil of Misery
 		[212084] = { 581 }, -- Fel Devastation
 		[212431] = { 254 }, -- Explosive Shot
+		[216331] = { 65 }, -- Avenging Crusader
 		[228260] = { 258 }, -- Voidform
-		[235219] = { 64 }, -- Cold Snap
 		[258860] = { 577 }, -- Essence Break
 		[260243] = { 254 }, -- Volley
 		[260708] = { 71 }, -- Sweeping Strikes

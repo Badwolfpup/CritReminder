@@ -90,7 +90,8 @@ function ns.GetSuggestedSpellIDs()
 	end
 	local cooldowns = {}
 	for id, cd in pairs(ns.GameData.cooldowns) do
-		if cd.class == classToken and (not cd.specs or Contains(cd.specs, specID)) then
+		-- Utility spells are in the list for raid notes only: not a suggestion of what to plan.
+		if cd.class == classToken and cd.kind ~= "utility" and (not cd.specs or Contains(cd.specs, specID)) then
 			table.insert(cooldowns, id)
 		end
 	end

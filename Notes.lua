@@ -102,6 +102,13 @@ function Notes.IsExternal(spellID)
 	return data ~= nil and data.kind == "external"
 end
 
+--- Is this an external or a utility spell? Those have a row of their own in a raid note
+--- ("External / Utility"), apart from the healing and raid cooldowns.
+function Notes.IsSupport(spellID)
+	local data = spellID and ns.GameData.cooldowns[spellID]
+	return data ~= nil and (data.kind == "external" or data.kind == "utility")
+end
+
 function Notes.AppliesTo(entry, myName, myRole)
 	local who = entry.who or "all"
 	if who == "all" or who == myRole then return true end

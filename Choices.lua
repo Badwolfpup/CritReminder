@@ -44,13 +44,47 @@ local function Candidates(category)
 	return suggested, ns.Pickers.SpellGroups({ all = showAll })
 end
 
+--- The player's own defensives for a Defensive or Big defensive call, in two lists: the
+--- kind the call asks for first, the other kind after it (a player may want to save the
+--- big one). Sorted by hand on the spell roles page: "s" small, "b" big, some are both.
+function Choices.Defensives(category)
+	local wanted, other = category == "big" and "b" or "s", category == "big" and "s" or "b"
+	local first, second = {}, {}
+	for _, group in ipairs(ns.Pickers.SpellGroups({ role = "d" })) do
+		for _, id in ipairs(group.ids) do
+			if ns.Pickers.HasRole(id, wanted) then
+				table.insert(first, id)
+			elseif ns.Pickers.HasRole(id, other) then
+				table.insert(second, id)
+			end
+		end
+	end
+	return first, second
+end
+
 --- Fill a menu with spell radios for `category`. isSel(id) / set(id) as for CreateRadio.
 local function SpellMenu(root, category, isSel, set)
 	local suggested, groups = Candidates(category)
-	root:CreateTitle("Suggested")
-	if #suggested == 0 then root:CreateTitle("(none known)") end
-	for _, id in ipairs(suggested) do
-		root:CreateRadio(SpellName(id), isSel, set, id)
+	if category == "defensive" or category == "big" then
+		local first, second = Choices.Defensives(category)
+		local big = category == "big"
+		root:CreateTitle(big and "Big defensives: choose between these" or "Defensives: choose between these")
+		if #first == 0 then root:CreateTitle("(none known)") end
+		for _, id in ipairs(first) do
+			root:CreateRadio(SpellName(id), isSel, set, id)
+		end
+		if #second > 0 then
+			root:CreateTitle(big and "Smaller ones, to save the big" or "Big ones, if you would rather")
+			for _, id in ipairs(second) do
+				root:CreateRadio(SpellName(id), isSel, set, id)
+			end
+		end
+	else
+		root:CreateTitle("Suggested")
+		if #suggested == 0 then root:CreateTitle("(none known)") end
+		for _, id in ipairs(suggested) do
+			root:CreateRadio(SpellName(id), isSel, set, id)
+		end
 	end
 	if category == "defensive" or category == "big" then
 		local items = root:CreateButton("Healthstone and potions")

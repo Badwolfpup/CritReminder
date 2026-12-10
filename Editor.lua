@@ -390,10 +390,25 @@ local function LaneKey(lane)
 	return (selectedTimeline.kind == "note" and "note" or "my") .. lane
 end
 
---- Own timelines: Offensive, Defensive, Utility, Text. Raid notes: Cooldowns, Events, Text.
+--- Own timelines: Offensive, Defensive, Utility, Text. Raid notes: Cooldowns, Events, Text,
+--- and as lane 4 the externals and utility spells (NOTE_SUPPORT), drawn under Cooldowns.
+local NOTE_SUPPORT = 4
 local function LaneNames()
-	if selectedTimeline.kind == "note" then return { "Cooldowns", "Events", "Text" } end
+	if selectedTimeline.kind == "note" then return { "Cooldowns", "Events", "Text", "Ext / Util" } end
 	return { "Offensive", "Defensive", "Utility", "Text" }
+end
+
+local LaneOf
+
+--- The lanes top to bottom. A raid note shows "Ext / Util" only when it has such an entry
+--- in the phase on screen: most fights have none.
+local function LaneOrder()
+	if selectedTimeline.kind ~= "note" then return { 1, 2, 3, 4 } end
+	local phase = ns.IsPhased(selectedTimeline) and selectedPhase or nil
+	for _, e in ipairs(selectedTimeline.entries) do
+		if LaneOf(e) == NOTE_SUPPORT and (not phase or (e.phase or 1) == phase) then return { 1, NOTE_SUPPORT, 2, 3 } end
+	end
+	return { 1, 2, 3 }
 end
 
 local function IsLaneCollapsed(lane)
@@ -410,8 +425,8 @@ local function ToggleLane(lane)
 end
 
 --- Lane of an entry; see LaneNames.
-local function LaneOf(entry)
-	if entry.kind == "cd" then return 1 end
+function LaneOf(entry)
+	if entry.kind == "cd" then return ns.Notes.IsSupport(entry.spellID) and NOTE_SUPPORT or 1 end
 	if entry.kind == "event" then return 2 end
 	if entry.kind == "spell" then return (entry.role == "def" and 2) or (entry.role == "util" and 3) or 1 end
 	if entry.kind == "item" then return 3 end
@@ -422,7 +437,7 @@ end
 local function LaneColor(lane)
 	local C = W.C
 	if selectedTimeline.kind == "note" then
-		return (lane == 1 and C.defensive) or (lane == 2 and C.offensive) or C.note
+		return (lane == 1 and C.defensive) or (lane == 2 and C.offensive) or (lane == NOTE_SUPPORT and C.utility) or C.note
 	end
 	return (lane == 1 and C.offensive) or (lane == 2 and C.defensive) or (lane == 3 and C.utility) or C.note
 end
@@ -560,12 +575,12 @@ local function BuildBands()
 		table.insert(list, band)
 		return band
 	end
-	for lane = 1, #names do
+	for _, lane in ipairs(LaneOrder()) do
 		local collapsed = IsLaneCollapsed(lane)
 		if lane == 1 and isNote and not collapsed and CdMode() == "player" then
 			local has, other = {}, false
 			for _, e in ipairs(tl.entries) do
-				if e.kind == "cd" then
+				if LaneOf(e) == 1 then
 					local p = e.who and ns.Notes.FindPlayer(tl, e.who)
 					if p and p.role == "HEALER" then has[p] = true else other = true end
 				end
@@ -579,7 +594,8 @@ local function BuildBands()
 				others = Add({ lane = 1, label = #list == 0 and names[1] or "Others" })
 			end
 		else
-			byLane[lane] = Add({ lane = lane, label = names[lane], header = true, collapsed = collapsed })
+			byLane[lane] = Add({ lane = lane, label = names[lane], header = true, collapsed = collapsed,
+				title = isNote and lane == NOTE_SUPPORT and "External / Utility" or nil })
 		end
 	end
 	return list, function(entry)
@@ -847,7 +863,7 @@ local function RefreshTrack()
 		widgets.bg:SetHeight(height - GAP)
 		local button = widgets.button
 		button.lane = band.lane
-		button.name = band.label
+		button.name = band.title or band.label
 		button.laneName = band.header and "this row" or "the cooldown rows"
 		button.collapsed = band.collapsed
 		local laneColor = LaneColor(band.lane)
@@ -2156,10 +2172,25 @@ local function BuildTimelinesPanel(parent)
 		ns.NoteDialog:Open(selectedTimeline, "cd", nil, NextFreeTime())
 	end)
 	addCd:SetPoint("TOPLEFT", track, "BOTTOMLEFT", -LANE_LABEL_W - 6, -18 - VIEW_BAR_H - 4)
+	local addSupport = W.Button(center, "+ Ext / Utility", 110, 22, function()
+		ns.NoteDialog:Open(selectedTimeline, "util", nil, NextFreeTime())
+	end)
+	addSupport:SetPoint("LEFT", addCd, "RIGHT", 6, 0)
+	local function Tip(button, title, text)
+		button:HookScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(title, 1, 1, 1)
+			GameTooltip:AddLine(text, 0.7, 0.7, 0.7, true)
+			GameTooltip:Show()
+		end)
+		button:HookScript("OnLeave", GameTooltip_Hide)
+	end
+	Tip(addCd, "Cooldown", "A healing or raid cooldown of one of the note's players.")
+	Tip(addSupport, "External / Utility", "An external (one player casts it on another: Ironbark on the tank) or a utility spell (Stampeding Roar), for one of the note's players. They get a row of their own.")
 	local addEvent = W.Button(center, "+ Raid event", 100, 22, function()
 		ns.NoteDialog:Open(selectedTimeline, "event", nil, NextFreeTime())
 	end)
-	addEvent:SetPoint("LEFT", addCd, "RIGHT", 6, 0)
+	addEvent:SetPoint("LEFT", addSupport, "RIGHT", 6, 0)
 	local addNoteText = W.Button(center, "+ Note text", 100, 22, function()
 		ns.NoteDialog:Open(selectedTimeline, "text", nil, NextFreeTime())
 	end)
@@ -2173,7 +2204,8 @@ local function BuildTimelinesPanel(parent)
 		ns.Roster:Open(selectedTimeline)
 	end)
 	players:SetPoint("LEFT", mySpells, "RIGHT", 6, 0)
-	header.noteButtons = { addCd, addEvent, addNoteText, mySpells, players }
+	header.noteButtons = { addCd, addSupport, addEvent, addNoteText, mySpells, players }
+	header.addSupport = addSupport
 	header.mySpells = mySpells
 	header.lockText = W.Label(center, "Locked: only the raid leader and the assists can change a raid note during a raid.", "GameFontDisableSmall")
 	header.lockText:SetPoint("LEFT", addCd, "LEFT", 0, 0)

@@ -1,7 +1,9 @@
 -- NoteDialog: add or edit a raid-note entry.
 --   Cooldown   - pick a player's healing/raid cooldown from an icon grid. Cooldowns still
 --                recharging at the chosen time are greyed out and cannot be picked.
---                Externals (cast on someone else) have their own section and a target.
+--   External / Utility - the same grid with the players' externals (cast on someone
+--                else: they get a target) and utility spells. Also kind "cd": what a
+--                spell is (GameData.cooldowns[id].kind) decides its row on the track.
 --   Raid event - Defensive / Big defensive / Use CDs / Don't use 2 min CDs, for a target.
 --   Text       - free text for a target.
 local _, ns = ...
@@ -11,6 +13,7 @@ ns.NoteDialog = Dialog
 
 local MODES = {
 	{ key = "cd", label = "Cooldown" },
+	{ key = "util", label = "External / Utility" },
 	{ key = "event", label = "Raid event" },
 	{ key = "text", label = "Text" },
 }
@@ -18,7 +21,8 @@ local CELL_W, CELL_H, ICON = 50, 54, 34
 local COLUMNS = 10
 
 local win, modeButtons, timeBox, slider, errorText, saveButton
-local cdFrame, gridContent, noRoster, extHeader, extRow, onButton, tellCheck
+local cdFrame, gridContent, noRoster, extHeader, utilHeader, cdHint, noRosterText, extRow, onButton, tellCheck
+local section = "cd" -- which part of the grid is shown: "cd" or "util"
 local cells = {}
 local eventFrame, eventButtons, targetButton, eventTextBox
 local textFrame, textBox, colorSwatch, textTargetButton
@@ -111,13 +115,13 @@ local function BuildGrid()
 		if a.role ~= b.role then return (ROLE_ORDER[a.role] or 9) < (ROLE_ORDER[b.role] or 9) end
 		return a.name < b.name
 	end)
-	-- Healing and raid cooldowns first, then externals under their own heading.
+	-- Healing and raid cooldowns, or externals and utility under a heading each.
 	local index, y = 0, 0
-	local function Section(external)
+	local function Section(kinds)
 		local count = 0
 		for _, player in ipairs(players) do
 			for _, spellID in ipairs(ns.Notes.PlayerCooldowns(player)) do
-				if ns.Notes.IsExternal(spellID) == external then
+				if kinds[ns.GameData.cooldowns[spellID].kind] then
 					index, count = index + 1, count + 1
 					local cell = GetCell(index)
 					cell.player, cell.spellID = player, spellID
@@ -133,11 +137,26 @@ local function BuildGrid()
 		y = y - math.ceil(count / COLUMNS) * CELL_H
 		return count
 	end
-	Section(false)
-	extHeader:ClearAllPoints()
-	extHeader:SetPoint("TOPLEFT", gridContent, "TOPLEFT", 2, y - 4)
-	y = y - 22
-	extHeader:SetShown(Section(true) > 0)
+	local function Headed(header, kinds)
+		header:ClearAllPoints()
+		header:SetPoint("TOPLEFT", gridContent, "TOPLEFT", 2, y - 4)
+		y = y - 22
+		local shown = Section(kinds) > 0
+		header:SetShown(shown)
+		if not shown then y = y + 22 end
+	end
+	extHeader:Hide()
+	utilHeader:Hide()
+	if section == "util" then
+		Headed(extHeader, { external = true })
+		Headed(utilHeader, { utility = true })
+		cdHint:SetText("Externals and utility spells of the players in this note. Grey = still on cooldown at this time.")
+		noRosterText:SetText("This note has no players yet, or none of them has an external or a utility spell.")
+	else
+		Section({ healing = true, raid = true })
+		cdHint:SetText("Healing and raid cooldowns of the players in this note. Grey = still on cooldown at this time.")
+		noRosterText:SetText("This note has no players yet, or none of them has a planned cooldown.")
+	end
 	gridContent:SetHeight(math.max(1, -y))
 	noRoster:SetShown(index == 0)
 	RefreshGrid()
@@ -176,7 +195,9 @@ end
 --
 
 local function RefreshMode()
-	for _, b in ipairs(modeButtons) do b:SetSelected(b.mode == draft.kind) end
+	for _, b in ipairs(modeButtons) do
+		b:SetSelected(b.mode == ((draft.kind == "cd" and section == "util") and "util" or draft.kind))
+	end
 	cdFrame:SetShown(draft.kind == "cd")
 	eventFrame:SetShown(draft.kind == "event")
 	textFrame:SetShown(draft.kind == "text")
@@ -309,10 +330,13 @@ local function Build()
 	modeButtons = {}
 	local prev
 	for _, m in ipairs(MODES) do
-		local b = W.Button(win, m.label, 110, 22, function(self)
+		local b = W.Button(win, m.label, 124, 22, function(self)
 			-- Switching kind clears what does not carry over.
-			if draft.kind == "cd" or self.mode == "cd" then draft.who = nil end
-			draft.kind = self.mode
+			local kind = self.mode == "util" and "cd" or self.mode
+			local part = self.mode == "util" and "util" or "cd"
+			if draft.kind == "cd" or kind == "cd" then draft.who = nil end
+			if kind == "cd" and (draft.kind ~= "cd" or part ~= section) then draft.spellID, draft.target = nil, nil end
+			draft.kind, section = kind, part
 			errorText:SetText("")
 			RefreshMode()
 		end)
@@ -359,7 +383,7 @@ local function Build()
 	cdFrame = CreateFrame("Frame", nil, win)
 	cdFrame:SetPoint("TOPLEFT", 16, -98)
 	cdFrame:SetSize(528, 300) -- 10 columns (500) plus room for the scroll bar
-	local cdHint = W.Label(cdFrame, "Healing and raid cooldowns of the players in this note. Grey = still on cooldown at this time.", "GameFontDisableSmall")
+	cdHint = W.Label(cdFrame, "Healing and raid cooldowns of the players in this note. Grey = still on cooldown at this time.", "GameFontDisableSmall")
 	cdHint:SetPoint("TOPLEFT")
 	local scroll = CreateFrame("ScrollFrame", nil, cdFrame, "UIPanelScrollFrameTemplate")
 	scroll:SetPoint("TOPLEFT", 0, -18)
@@ -368,6 +392,7 @@ local function Build()
 	gridContent:SetSize(COLUMNS * CELL_W, 10)
 	scroll:SetScrollChild(gridContent)
 	extHeader = W.Label(gridContent, "Externals (cast on another player)", "GameFontNormal")
+	utilHeader = W.Label(gridContent, "Utility", "GameFontNormal")
 	-- Target of an external, shown when one is picked.
 	extRow = CreateFrame("Frame", nil, cdFrame)
 	extRow:SetSize(500, 22)
@@ -400,7 +425,7 @@ local function Build()
 	noRoster = CreateFrame("Frame", nil, cdFrame)
 	noRoster:SetPoint("TOPLEFT", 4, -30)
 	noRoster:SetSize(480, 60)
-	local noRosterText = W.Label(noRoster, "This note has no players yet, or none of them has a planned cooldown.", "GameFontDisable")
+	noRosterText = W.Label(noRoster, "This note has no players yet, or none of them has a planned cooldown.", "GameFontDisable")
 	noRosterText:SetPoint("TOPLEFT")
 	local openRoster = W.Button(noRoster, "Players...", 120, 22, function() ns.Roster:Open(note) end)
 	openRoster:SetPoint("TOPLEFT", noRosterText, "BOTTOMLEFT", 0, -8)
@@ -489,13 +514,15 @@ local function Build()
 	-- Handles for the UI smoke test.
 	win.timeBox, win.textBox, win.eventTextBox, win.cells = timeBox, textBox, eventTextBox, cells
 	win.extRow, win.onButton, win.tellCheck = extRow, onButton, tellCheck
+	win.modeButtons, win.utilHeader, win.extHeader = modeButtons, utilHeader, extHeader
 end
 
 --------------------------------------------------------------------------------
 -- Public
 --
 
---- Open for a new entry of `kind` ("cd", "event", "text") in `tl`, or to edit `entry`.
+--- Open for a new entry of `kind` ("cd", "util" = a cooldown entry picked among the
+--- externals and utility spells, "event", "text") in `tl`, or to edit `entry`.
 function Dialog:Open(tl, kind, entry, defaultTime)
 	if not win then Build() end
 	note, editing = tl, entry
@@ -503,8 +530,10 @@ function Dialog:Open(tl, kind, entry, defaultTime)
 		draft = {}
 		for k, v in pairs(entry) do draft[k] = v end
 		if entry.color then draft.color = { entry.color[1], entry.color[2], entry.color[3] } end
+		section = (entry.kind == "cd" and ns.Notes.IsSupport(entry.spellID)) and "util" or "cd"
 	else
-		draft = { kind = kind, time = defaultTime or 30, phase = ns.Editor:GetPhase(tl) }
+		section = kind == "util" and "util" or "cd"
+		draft = { kind = kind == "util" and "cd" or kind, time = defaultTime or 30, phase = ns.Editor:GetPhase(tl) }
 	end
 	local phaseName = #ns.GetPhases(note) > 1 and (" - phase " .. (draft.phase or 1)) or ""
 	win.title:SetText((entry and "Edit raid note entry" or "New raid note entry") .. " - " .. note.name .. phaseName)
