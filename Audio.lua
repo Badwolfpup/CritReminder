@@ -166,7 +166,7 @@ function Audio:Build(parent)
 	local testNote = W.Label(panel, "A countdown, then \"Cast Arcane Surge\", as set above.", "GameFontDisableSmall")
 	testNote:SetPoint("LEFT", test, "RIGHT", 10, 0)
 
-	local aiNote = Note("The recorded voices are AI voices (see About). A single event can have another voice or phrase: select it on the Timelines tab and look under \"Voice\" in the panel on the right.", test)
+	local aiNote = Note("The recorded voices are AI voices (see About). A single event can have another voice or phrase: select it under My Timeline and look under \"Voice\" in the panel on the right.", test)
 	aiNote:SetPoint("TOPLEFT", test, "BOTTOMLEFT", 0, -14)
 
 	----------------------------------------------------------------------------

@@ -141,8 +141,15 @@ local ROW_W = SIDEBAR_W - 30 -- room for the scroll bar
 local sidebarContent -- scroll child
 local bossRows = {}
 local bossAddRow
-local groupCaptions = {} -- "My timelines" / "Raid notes" headings under the expanded boss
 local expandedBoss -- encounterID expanded in the sidebar
+-- The window has three tabs. "My Timeline" and "Raid Note" are the same editor with the
+-- list on the left filtered: "my" = own timelines, "note" = raid notes.
+local sidebarMode = "my"
+local ShowTab
+
+local function ModeOf(timeline)
+	return timeline.kind == "note" and "note" or "my"
+end
 
 local function SidebarButton(index)
 	local button = sidebarButtons[index]
@@ -192,6 +199,16 @@ local function SidebarHeader(kind)
 			Editor:SelectTimeline(tl)
 		end)
 		h.add:SetPoint("RIGHT")
+		h.add:HookScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:AddLine("New " .. ns.KIND_LABELS[kind]:lower() .. " timeline", 1, 1, 1)
+			GameTooltip:AddLine(kind == "dummy"
+				and "Starts by itself when you enter combat outside a boss fight, for practice on a target dummy, if it is marked Active."
+				or "Starts only when you press Play here or in the control frame. For anything that is not a raid boss: a dungeon pull, an opener to practise.",
+				W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
+			GameTooltip:Show()
+		end)
+		h.add:HookScript("OnLeave", GameTooltip_Hide)
 		sidebarHeaders[kind] = h
 	end
 	return h
@@ -242,7 +259,6 @@ local function BossAddRow()
 	if not bossAddRow then
 		bossAddRow = CreateFrame("Frame", nil, sidebarContent)
 		bossAddRow:SetSize(ROW_W, 22)
-		local half = (ROW_W - 8) / 2
 		local function Tip(button, title, body)
 			button:SetScript("OnEnter", function(self)
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -252,29 +268,20 @@ local function BossAddRow()
 			end)
 			button:SetScript("OnLeave", GameTooltip_Hide)
 		end
-		local own = W.Button(bossAddRow, "+ My timeline", half, 20, function() CreateForBoss("raid") end)
+		local own = W.Button(bossAddRow, "+ My timeline", ROW_W - 8, 20, function() CreateForBoss("raid") end)
 		own:SetPoint("LEFT", 4, 0)
 		Tip(own, "My timeline", "Your own reminders for this boss: your spells, trinkets, potions and texts. "
 			.. "Only you see it; it is never sent to anyone.")
-		local note = W.Button(bossAddRow, "+ Raid note", half, 20, function() CreateForBoss("note") end)
-		note:SetPoint("LEFT", own, "RIGHT", 4, 0)
+		local note = W.Button(bossAddRow, "+ Raid note", ROW_W - 8, 20, function() CreateForBoss("note") end)
+		note:SetPoint("LEFT", 4, 0)
+		bossAddRow.own, bossAddRow.note = own, note
 		Tip(note, "Raid note", "The raid leader's plan for the whole raid: who uses which cooldown and when. "
 			.. "It is sent to the group, and each player sees only their own part.")
 	end
+	bossAddRow.own:SetShown(sidebarMode == "my")
+	bossAddRow.note:SetShown(sidebarMode == "note")
 	bossAddRow:Show()
 	return bossAddRow
-end
-
-local function GroupCaption(index, text, y)
-	local caption = groupCaptions[index]
-	if not caption then
-		caption = W.Caption(sidebarContent, "")
-		groupCaptions[index] = caption
-	end
-	caption:SetText(text:upper()) -- captions are upper case, as W.Caption makes them
-	caption:ClearAllPoints()
-	caption:SetPoint("TOPLEFT", sidebarContent, "TOPLEFT", 14, y - 4)
-	caption:Show()
 end
 
 local function PlaceTimelineButton(used, tl, y, indent)
@@ -299,25 +306,30 @@ end
 local function RefreshSidebar()
 	for _, b in ipairs(sidebarButtons) do b:Hide() end
 	for _, r in ipairs(bossRows) do r:Hide() end
-	for _, c in ipairs(groupCaptions) do c:Hide() end
 	if bossAddRow then bossAddRow:Hide() end
 	if selectedTimeline and selectedTimeline.encounterID then
 		expandedBoss = expandedBoss or selectedTimeline.encounterID
 	end
 	local y = -4
 	local used = 0
+	local mine = sidebarMode == "my"
+	sidebar.combos:SetShown(mine)
+	sidebar.roster:SetShown(not mine)
 	for _, kind in ipairs({ "dummy", "custom" }) do
 		local h = SidebarHeader(kind)
-		h:SetPoint("TOPLEFT", sidebarContent, "TOPLEFT", 0, y)
-		y = y - 26
-		for _, tl in ipairs(ns.db.timelines) do
-			if tl.kind == kind then
-				used = used + 1
-				PlaceTimelineButton(used, tl, y, 0)
-				y = y - 24
+		h:SetShown(mine)
+		if mine then
+			h:SetPoint("TOPLEFT", sidebarContent, "TOPLEFT", 0, y)
+			y = y - 26
+			for _, tl in ipairs(ns.db.timelines) do
+				if tl.kind == kind then
+					used = used + 1
+					PlaceTimelineButton(used, tl, y, 0)
+					y = y - 24
+				end
 			end
+			y = y - 10
 		end
-		y = y - 10
 	end
 
 	sidebar.raidTitle:SetPoint("TOPLEFT", sidebarContent, "TOPLEFT", 2, y - 4)
@@ -327,22 +339,15 @@ local function RefreshSidebar()
 		row:SetPoint("TOPLEFT", sidebarContent, "TOPLEFT", 0, y)
 		y = y - 26
 		local count = 0
-		-- Under the expanded boss: own timelines under one heading, raid notes under another.
-		for group, kind in ipairs({ "raid", "note" }) do
-			local first = true
-			for _, tl in ipairs(ns.db.timelines) do
-				if tl.encounterID == boss.encounterID and tl.kind == kind then
-					count = count + 1
-					if expandedBoss == boss.encounterID then
-						if first then
-							GroupCaption(group, kind == "raid" and "My timelines" or "Raid notes", y)
-							y = y - 20
-							first = false
-						end
-						used = used + 1
-						PlaceTimelineButton(used, tl, y, 12)
-						y = y - 24
-					end
+		-- Under the expanded boss: what this tab is for, own timelines or raid notes.
+		local kind = mine and "raid" or "note"
+		for _, tl in ipairs(ns.db.timelines) do
+			if tl.encounterID == boss.encounterID and tl.kind == kind then
+				count = count + 1
+				if expandedBoss == boss.encounterID then
+					used = used + 1
+					PlaceTimelineButton(used, tl, y, 12)
+					y = y - 24
 				end
 			end
 		end
@@ -1499,7 +1504,7 @@ local function BuildDetail(parent)
 			detail.voice:Refresh()
 			ns.Voice.OnFire(selectedEntry) -- hear it
 		end
-		root:CreateRadio("Default (set on the Audio tab)", function() return selectedEntry.voice == nil end, function()
+		root:CreateRadio("Default (Preferences, Audio)", function() return selectedEntry.voice == nil end, function()
 			selectedEntry.voice = nil
 			detail.voice:Refresh()
 		end)
@@ -1526,7 +1531,7 @@ local function BuildDetail(parent)
 			detail.phrase:Refresh()
 			ns.Voice.OnFire(selectedEntry) -- hear it
 		end
-		root:CreateRadio("Default (set on the Audio tab)", function() return selectedEntry.phrase == nil end, function()
+		root:CreateRadio("Default (Preferences, Audio)", function() return selectedEntry.phrase == nil end, function()
 			selectedEntry.phrase = nil
 			detail.phrase:Refresh()
 		end)
@@ -1930,6 +1935,7 @@ local function BuildHeader(parent)
 		ns.ImportExport.ShowExport(selectedTimeline)
 	end)
 	export:SetPoint("RIGHT", delete, "LEFT", -4, 0)
+	header.export = export
 
 	-- Anchored next to the add buttons in BuildTimelinesPanel.
 	local hint = W.Label(parent, "", "GameFontDisableSmall")
@@ -2137,6 +2143,9 @@ local function BuildTimelinesPanel(parent)
 		ns.Roster:Toggle()
 	end)
 	roster:SetPoint("BOTTOM", import, "TOP", 0, 4)
+	local combos = W.Button(sidebar, "Spell combos...", SIDEBAR_W - 16, 22, function() ShowTab("spells") end)
+	combos:SetPoint("BOTTOM", import, "TOP", 0, 4)
+	sidebar.roster, sidebar.combos, sidebar.import = roster, combos, import
 
 	local scroll = CreateFrame("ScrollFrame", nil, sidebar, "UIPanelScrollFrameTemplate")
 	scroll:SetPoint("TOPLEFT", 4, -4)
@@ -2341,7 +2350,7 @@ local function BuildAboutPanel(parent)
 		{ "Written by an AI",
 			"The code of this addon was written by Claude, an AI model made by Anthropic, directed and tested by the addon's author." },
 		{ "AI voices",
-			"The recorded voice clips that come with this addon were generated with xAI's text-to-speech service. They are AI voices, not recordings of people.\n\nUsing them is your choice: on the \"Audio\" tab you can pick a BigWigs voice for the countdown or the game's own text-to-speech instead, or turn the voice off." },
+			"The recorded voice clips that come with this addon were generated with xAI's text-to-speech service. They are AI voices, not recordings of people.\n\nUsing them is your choice: under Preferences, \"Audio\", you can pick a BigWigs voice for the countdown or the game's own text-to-speech instead, or turn the voice off." },
 		{ "Game data",
 			"Spell, talent and boss lists are generated from the game client's own data. Nothing is copied from other addons; BigWigs and DBM are only listened to for phase changes when you have them installed." },
 	}
@@ -2362,17 +2371,39 @@ local function BuildAboutPanel(parent)
 	return panel
 end
 
-local function ShowTab(name)
-	timelinesPanel:SetShown(name == "timelines")
+local PREFS = { settings = true, audio = true, about = true }
+local shownTab
+
+--- Pages: "my" and "note" (the editor, with the list on the left filtered), "spells"
+--- (Spell combos, a page of My Timeline) and the sections of Preferences: "settings",
+--- "audio", "about" ("prefs" = the section last looked at).
+ShowTab = function(name)
+	if name == "prefs" then name = ns.db.editor.prefs or "settings" end
+	if PREFS[name] then ns.db.editor.prefs = name end
+	local editor = name == "my" or name == "note"
+	if editor and name ~= sidebarMode then
+		-- Each of the two tabs remembers what was selected in it.
+		sidebarMode = name
+		local saved = ns.db.editor.tabSelected
+		local tl = saved and ns.GetTimelineById(saved[name])
+		if tl and ModeOf(tl) ~= name then tl = nil end
+		expandedBoss = tl and tl.encounterID or expandedBoss
+		Editor:SelectTimeline(tl)
+	end
+	shownTab = name
+	timelinesPanel:SetShown(editor)
 	settingsPanel:SetShown(name == "settings")
 	audioPanel:SetShown(name == "audio")
 	spellsPanel:SetShown(name == "spells")
 	aboutPanel:SetShown(name == "about")
-	frame.tabTimelines.line:SetShown(name == "timelines")
-	frame.tabSettings.line:SetShown(name == "settings")
-	frame.tabAudio.line:SetShown(name == "audio")
-	frame.tabSpells.line:SetShown(name == "spells")
-	frame.tabAbout.line:SetShown(name == "about")
+	frame.tabMy.line:SetShown(name == "my" or name == "spells")
+	frame.tabNote.line:SetShown(name == "note")
+	frame.tabPrefs.line:SetShown(PREFS[name] == true)
+	for key, button in pairs(frame.prefButtons) do
+		button:SetShown(PREFS[name] == true)
+		button:SetSelected(key == name)
+	end
+	if editor then Editor:Refresh() end
 	if name == "spells" then ns.Spells:Refresh() end
 	if name == "audio" then ns.Audio:Refresh() end
 	if name == "settings" then ns.Settings:Refresh() end
@@ -2485,16 +2516,24 @@ local function Build()
 		tab.line:SetColorTexture(W.C.accent[1], W.C.accent[2], W.C.accent[3], 1)
 		return tab
 	end
-	frame.tabTimelines = Tab("Timelines", 90, "timelines")
-	frame.tabTimelines:SetPoint("LEFT", frame.titleBar, "LEFT", 130, 0)
-	frame.tabSpells = Tab("Spell combos", 110, "spells")
-	frame.tabSpells:SetPoint("LEFT", frame.tabTimelines, "RIGHT", 4, 0)
-	frame.tabSettings = Tab("Appearance", 100, "settings")
-	frame.tabSettings:SetPoint("LEFT", frame.tabSpells, "RIGHT", 4, 0)
-	frame.tabAudio = Tab("Audio", 70, "audio")
-	frame.tabAudio:SetPoint("LEFT", frame.tabSettings, "RIGHT", 4, 0)
-	frame.tabAbout = Tab("About", 70, "about")
-	frame.tabAbout:SetPoint("LEFT", frame.tabAudio, "RIGHT", 4, 0)
+	frame.tabMy = Tab("My Timeline", 100, "my")
+	frame.tabMy:SetPoint("LEFT", frame.titleBar, "LEFT", 130, 0)
+	Tip(frame.tabMy, "My Timeline", "Your own reminders: target dummy, custom and boss timelines, and your spell combos. Only you see them; nothing here is sent to anyone.")
+	frame.tabNote = Tab("Raid Note", 90, "note")
+	frame.tabNote:SetPoint("LEFT", frame.tabMy, "RIGHT", 4, 0)
+	Tip(frame.tabNote, "Raid Note", "The raid leader's plan per boss: who uses which cooldown and when. It is sent to the group, and each player sees only their own part. Raid rosters and the import from a raid planner are here too.")
+	frame.tabPrefs = Tab("Preferences", 100, "prefs")
+	frame.tabPrefs:SetPoint("LEFT", frame.tabNote, "RIGHT", 4, 0)
+	Tip(frame.tabPrefs, "Preferences", "How reminders look and sound, and about the addon.")
+	-- The sections of Preferences, shown beside the tab while it is open.
+	frame.prefButtons = {}
+	local before = frame.tabPrefs
+	for i, def in ipairs({ { "settings", "Appearance", 90 }, { "audio", "Audio", 60 }, { "about", "About", 60 } }) do
+		local button = W.Button(frame, def[2], def[3], 20, function() ShowTab(def[1]) end)
+		button:SetPoint("LEFT", before, "RIGHT", i == 1 and 16 or 4, 0)
+		frame.prefButtons[def[1]] = button
+		before = button
+	end
 
 	local showControl = W.Button(frame, "", 140, 22, function()
 		ns.Control:SetShown(not ns.Control:IsShown())
@@ -2586,8 +2625,32 @@ local function Build()
 	aboutPanel = BuildAboutPanel(frame)
 	aboutPanel:SetPoint("TOPLEFT", 10, -40)
 	aboutPanel:SetPoint("BOTTOMRIGHT", -10, 10)
+	local back = W.Button(spellsPanel, "< Back to my timelines", 170, 22, function() ShowTab("my") end)
+	back:SetPoint("TOPRIGHT", -10, -6)
 
-	ShowTab("timelines")
+	-- What the buttons are for.
+	Tip(showControl, "Control frame", "A small frame on screen with Play and Stop, to start a custom or target dummy timeline by hand and to stop one that is running. Unlock & move lets you drag it. Right-click on the minimap button does the same as this button.")
+	Tip(frame.maximize, "Maximize", "Makes the window as large as the screen, so more of the fight fits on the track. Restore brings back its own size and place.")
+	Tip(lock, "Unlock & move", "Shows where the reminder text, the icon queue and the control frame are on screen, so you can drag them. This window steps aside meanwhile; \"Lock position\" in the small box that takes its place locks them and brings the window back.")
+	Tip(frame.hideList, "Boss list", "Hides the list on the left, so the track gets the whole width. Click again to show it.")
+	Tip(sidebar.import, "Import from text", "Paste a timeline or raid note that somebody exported from this addon, or a plan exported as text from a raid planner such as Viserio (it becomes a raid note).")
+	Tip(sidebar.roster, "Raid roster", "Your own lists of raiders (name, class, role). A new raid note starts with the players of the active roster. Rosters stay on this account; only a note's own player list is sent.")
+	Tip(sidebar.combos, "Spell combos", "Spells you always cast together, set once for your spec: one is planned at a fixed time, the others are tracked automatically and saved for it.")
+	Tip(header.enabled, "Active", "An active timeline or note runs by itself when its fight starts. Switch it off to keep it without using it. For a boss, one timeline and one note per difficulty can be active: switching one on switches the other off.")
+	Tip(header.useControl, "Use in control frame", "Makes this the timeline that Play in the control frame starts.")
+	Tip(header.play, "Play", "Runs the timeline now, as a test or for real. Click again to stop it.")
+	Tip(header.send, "Send to raid", "Sends this note to everyone in your group who has the addon. It replaces their copy; their own spell choices are kept. Must be done before the pull: the game blocks addon messages during a boss fight.")
+	Tip(header.export, "Export", "Shows the timeline as text to copy, for somebody to paste into Import from text.")
+	Tip(header.delete, "Delete", "Deletes this timeline or note for good, after a question.")
+	Tip(header.spec, "Spec", "The spec this timeline is for. It runs only while you are in that spec; \"All specs\" runs always.")
+	Tip(header.noteButtons[3], "Raid event", "A call for the whole raid, a role or one player: Defensive, Big defensive, Use CDs or \"Don't use 2 min CDs\". Each player chooses their own spell for it under My spells.")
+	Tip(header.noteButtons[4], "Note text", "A free text shown at a time, to everyone, a role or one player.")
+	Tip(header.noteButtons[5], "My spells", "Which of your own spells you use when this note calls Defensive, Big defensive or Use CDs. Yours alone: it is never sent, and it is kept when an updated note arrives.")
+	Tip(header.noteButtons[6], "Players", "The players of this note (sent with it): add them from a raid roster, set spec and talents that change a cooldown, or swap one player for another.")
+	Tip(phaseBar.add, "Add a phase", "Splits the fight after the phase on screen. Each phase has its own clock from 0:00 and starts when the boss mod reports the next stage.")
+	Tip(phaseBar.remove, "Remove the phase", "Removes the phase on screen and what is planned in it, after a question.")
+
+	ShowTab(sidebarMode)
 end
 
 --------------------------------------------------------------------------------
@@ -2605,6 +2668,13 @@ function Editor:SelectTimeline(timeline)
 	selectedTimeline = timeline
 	selectedEntry = nil
 	ns.db.editor.selected = timeline and timeline.id or nil
+	if timeline then
+		-- A raid note belongs to the Raid Note tab, anything else to My Timeline.
+		sidebarMode = ModeOf(timeline)
+		if frame and (shownTab == "my" or shownTab == "note") and shownTab ~= sidebarMode then ShowTab(sidebarMode) end
+	end
+	ns.db.editor.tabSelected = ns.db.editor.tabSelected or {}
+	ns.db.editor.tabSelected[sidebarMode] = timeline and timeline.id or nil
 	self:Refresh()
 end
 
@@ -2669,6 +2739,10 @@ function Editor:Toggle()
 	end
 	if not selectedTimeline then
 		selectedTimeline = ns.GetTimelineById(ns.db.editor.selected)
+		if selectedTimeline and ModeOf(selectedTimeline) ~= sidebarMode then
+			sidebarMode = ModeOf(selectedTimeline)
+			if shownTab == "my" or shownTab == "note" then ShowTab(sidebarMode) end
+		end
 	end
 	frame:Show()
 	self:Refresh()
