@@ -2458,6 +2458,9 @@ function Editor.SetSidebarHidden(hidden)
 end
 
 --- For tests: the view, the lanes (rows, collapsed), the bands and each marker.
+--- For the UI smoke test: the boss that is open in the list.
+function Editor.ExpandedBoss() return expandedBoss end
+
 function Editor.TrackState()
 	local state = {
 		height = track:GetHeight(), trackW = trackW, contentW = contentW, pps = pps, scrollX = scrollX,
@@ -2684,6 +2687,8 @@ function Editor:SelectTimeline(timeline)
 		-- A raid note belongs to the Raid Note tab, anything else to My Timeline.
 		sidebarMode = ModeOf(timeline)
 		ns.db.editor.tab = sidebarMode
+		-- Its boss opens in the list, so that what was selected (or just imported) is in view.
+		if timeline.encounterID then expandedBoss = timeline.encounterID end
 		if frame and (shownTab == "my" or shownTab == "note") and shownTab ~= sidebarMode then ShowTab(sidebarMode) end
 	end
 	ns.db.editor.tabSelected = ns.db.editor.tabSelected or {}
