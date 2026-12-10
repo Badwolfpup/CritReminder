@@ -673,12 +673,6 @@ function ns.DefaultPhases(encounterID, difficultyID)
 	return list
 end
 
---- The boss's own abilities during one phase of a raid timeline or note, in time order:
---- { time, spellID, name, source, approx }. They come from BossData.lua (worked out from
---- logged kills) and exist only for some bosses and difficulties. When the timeline has
---- the boss's phases, the times count from the start of the phase. When it is one long
---- fight, they count from the pull, and `approx` marks those after a phase change that
---- is not on a timer. (Times are from the phase start; the editor adds ns.PhaseOffset.) A timeline with phases of its own making gets none.
 --- Boss abilities the player has hidden on the track, per boss and difficulty (theirs
 --- alone, never sent): { spells = { [spellID] = true }, casts = { [ability.key] = true } }.
 local function BossHiddenSet(timeline, create)
@@ -721,6 +715,12 @@ function ns.ShowBossAbility(timeline, ability)
 	set.casts[ability.key] = nil
 end
 
+--- The boss's own abilities during one phase of a raid timeline or note, in time order:
+--- { time, spellID, name, source, approx }. They come from BossData.lua (worked out from
+--- logged kills) and exist only for some bosses and difficulties. When the timeline has
+--- the boss's phases, the times count from the start of the phase. When it is one long
+--- fight, they count from the pull, and `approx` marks those after a phase change that
+--- is not on a timer. (Times are from the phase start; the editor adds ns.PhaseOffset.) A timeline with phases of its own making gets none.
 function ns.BossAbilities(timeline, phaseIndex)
 	local data = ns.BossData and timeline.encounterID and ns.BossData[timeline.encounterID]
 	data = data and data[timeline.difficultyID]

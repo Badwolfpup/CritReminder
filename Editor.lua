@@ -204,7 +204,7 @@ local function SidebarHeader(kind)
 			GameTooltip:AddLine("New " .. ns.KIND_LABELS[kind]:lower() .. " timeline", 1, 1, 1)
 			GameTooltip:AddLine(kind == "dummy"
 				and "Starts by itself when you enter combat outside a boss fight, for practice on a target dummy, if it is marked Active."
-				or "Starts only when you press Play here or in the control frame. For anything that is not a raid boss: a dungeon pull, an opener to practise.",
+				or "Starts only when you press Play here or Start in the control frame. For anything that is not a raid boss: a dungeon pull, an opener to practise.",
 				W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
 			GameTooltip:Show()
 		end)
@@ -2384,6 +2384,7 @@ ShowTab = function(name)
 	if editor and name ~= sidebarMode then
 		-- Each of the two tabs remembers what was selected in it.
 		sidebarMode = name
+		ns.db.editor.tab = name
 		local saved = ns.db.editor.tabSelected
 		local tl = saved and ns.GetTimelineById(saved[name])
 		if tl and ModeOf(tl) ~= name then tl = nil end
@@ -2629,15 +2630,15 @@ local function Build()
 	back:SetPoint("TOPRIGHT", -10, -6)
 
 	-- What the buttons are for.
-	Tip(showControl, "Control frame", "A small frame on screen with Play and Stop, to start a custom or target dummy timeline by hand and to stop one that is running. Unlock & move lets you drag it. Right-click on the minimap button does the same as this button.")
+	Tip(showControl, "Control frame", "A small frame on screen with Start and Stop, to start a custom or target dummy timeline by hand and to stop one that is running. Unlock & move lets you drag it. Right-click on the minimap button does the same as this button.")
 	Tip(frame.maximize, "Maximize", "Makes the window as large as the screen, so more of the fight fits on the track. Restore brings back its own size and place.")
 	Tip(lock, "Unlock & move", "Shows where the reminder text, the icon queue and the control frame are on screen, so you can drag them. This window steps aside meanwhile; \"Lock position\" in the small box that takes its place locks them and brings the window back.")
 	Tip(frame.hideList, "Boss list", "Hides the list on the left, so the track gets the whole width. Click again to show it.")
 	Tip(sidebar.import, "Import from text", "Paste a timeline or raid note that somebody exported from this addon, or a plan exported as text from a raid planner such as Viserio (it becomes a raid note).")
 	Tip(sidebar.roster, "Raid roster", "Your own lists of raiders (name, class, role). A new raid note starts with the players of the active roster. Rosters stay on this account; only a note's own player list is sent.")
 	Tip(sidebar.combos, "Spell combos", "Spells you always cast together, set once for your spec: one is planned at a fixed time, the others are tracked automatically and saved for it.")
-	Tip(header.enabled, "Active", "An active timeline or note runs by itself when its fight starts. Switch it off to keep it without using it. For a boss, one timeline and one note per difficulty can be active: switching one on switches the other off.")
-	Tip(header.useControl, "Use in control frame", "Makes this the timeline that Play in the control frame starts.")
+	Tip(header.enabled, "Active", "An active timeline or note runs by itself when its fight starts. Switch it off to keep it without using it. It also has to be for your current spec. For a boss and difficulty one of your own timelines can be active, and one raid note: making another one active switches the earlier one off.")
+	Tip(header.useControl, "Use in control frame", "Makes this the timeline that Start in the control frame runs.")
 	Tip(header.play, "Play", "Runs the timeline now, as a test or for real. Click again to stop it.")
 	Tip(header.send, "Send to raid", "Sends this note to everyone in your group who has the addon. It replaces their copy; their own spell choices are kept. Must be done before the pull: the game blocks addon messages during a boss fight.")
 	Tip(header.export, "Export", "Shows the timeline as text to copy, for somebody to paste into Import from text.")
@@ -2650,6 +2651,8 @@ local function Build()
 	Tip(phaseBar.add, "Add a phase", "Splits the fight after the phase on screen. Each phase has its own clock from 0:00 and starts when the boss mod reports the next stage.")
 	Tip(phaseBar.remove, "Remove the phase", "Removes the phase on screen and what is planned in it, after a question.")
 
+	-- The tab that was open last time.
+	sidebarMode = ns.db.editor.tab == "note" and "note" or "my"
 	ShowTab(sidebarMode)
 end
 
@@ -2671,6 +2674,7 @@ function Editor:SelectTimeline(timeline)
 	if timeline then
 		-- A raid note belongs to the Raid Note tab, anything else to My Timeline.
 		sidebarMode = ModeOf(timeline)
+		ns.db.editor.tab = sidebarMode
 		if frame and (shownTab == "my" or shownTab == "note") and shownTab ~= sidebarMode then ShowTab(sidebarMode) end
 	end
 	ns.db.editor.tabSelected = ns.db.editor.tabSelected or {}
