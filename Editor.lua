@@ -313,7 +313,6 @@ local function RefreshSidebar()
 	local y = -4
 	local used = 0
 	local mine = sidebarMode == "my"
-	sidebar.combos:SetShown(mine)
 	sidebar.roster:SetShown(not mine)
 	for _, kind in ipairs({ "dummy", "custom" }) do
 		local h = SidebarHeader(kind)
@@ -1278,7 +1277,7 @@ local function RefreshDetail()
 		end
 	end
 	Row(detail.pairInfo, pairText ~= nil, 46, 12)
-	if pairText then detail.pairInfo:SetText(pairText .. " Change it under Spell combos.") end
+	if pairText then detail.pairInfo:SetText(pairText .. " Change it under Preferences, Spell combos.") end
 	Row(detail.holdRow, auto, 60, 12)
 	if auto then
 		local pair = ns.PairOf(entry.spellID)
@@ -2143,9 +2142,7 @@ local function BuildTimelinesPanel(parent)
 		ns.Roster:Toggle()
 	end)
 	roster:SetPoint("BOTTOM", import, "TOP", 0, 4)
-	local combos = W.Button(sidebar, "Spell combos...", SIDEBAR_W - 16, 22, function() ShowTab("spells") end)
-	combos:SetPoint("BOTTOM", import, "TOP", 0, 4)
-	sidebar.roster, sidebar.combos, sidebar.import = roster, combos, import
+	sidebar.roster, sidebar.import = roster, import
 
 	local scroll = CreateFrame("ScrollFrame", nil, sidebar, "UIPanelScrollFrameTemplate")
 	scroll:SetPoint("TOPLEFT", 4, -4)
@@ -2371,12 +2368,13 @@ local function BuildAboutPanel(parent)
 	return panel
 end
 
-local PREFS = { settings = true, audio = true, about = true }
+local PREFS_TOP = 72 -- the sections' pages start under their row of small tabs
+local PREFS = { settings = true, audio = true, spells = true, about = true }
 local shownTab
 
---- Pages: "my" and "note" (the editor, with the list on the left filtered), "spells"
---- (Spell combos, a page of My Timeline) and the sections of Preferences: "settings",
---- "audio", "about" ("prefs" = the section last looked at).
+--- Pages: "my" and "note" (the editor, with the list on the left filtered) and the
+--- sections of Preferences: "settings", "audio", "spells" (Spell combos), "about"
+--- ("prefs" = the section last looked at).
 ShowTab = function(name)
 	if name == "prefs" then name = ns.db.editor.prefs or "settings" end
 	if PREFS[name] then ns.db.editor.prefs = name end
@@ -2397,7 +2395,7 @@ ShowTab = function(name)
 	audioPanel:SetShown(name == "audio")
 	spellsPanel:SetShown(name == "spells")
 	aboutPanel:SetShown(name == "about")
-	frame.tabMy.line:SetShown(name == "my" or name == "spells")
+	frame.tabMy.line:SetShown(name == "my")
 	frame.tabNote.line:SetShown(name == "note")
 	frame.tabPrefs.line:SetShown(PREFS[name] == true)
 	for key, button in pairs(frame.prefButtons) do
@@ -2519,22 +2517,27 @@ local function Build()
 	end
 	frame.tabMy = Tab("My Timeline", 100, "my")
 	frame.tabMy:SetPoint("LEFT", frame.titleBar, "LEFT", 130, 0)
-	Tip(frame.tabMy, "My Timeline", "Your own reminders: target dummy, custom and boss timelines, and your spell combos. Only you see them; nothing here is sent to anyone.")
+	Tip(frame.tabMy, "My Timeline", "Your own reminders: target dummy, custom and boss timelines. Only you see them; nothing here is sent to anyone.")
 	frame.tabNote = Tab("Raid Note", 90, "note")
 	frame.tabNote:SetPoint("LEFT", frame.tabMy, "RIGHT", 4, 0)
 	Tip(frame.tabNote, "Raid Note", "The raid leader's plan per boss: who uses which cooldown and when. It is sent to the group, and each player sees only their own part. Raid rosters and the import from a raid planner are here too.")
 	frame.tabPrefs = Tab("Preferences", 100, "prefs")
 	frame.tabPrefs:SetPoint("LEFT", frame.tabNote, "RIGHT", 4, 0)
-	Tip(frame.tabPrefs, "Preferences", "How reminders look and sound, and about the addon.")
-	-- The sections of Preferences, shown beside the tab while it is open.
+	Tip(frame.tabPrefs, "Preferences", "How reminders look and sound, your spell combos, and about the addon.")
+	-- The sections of Preferences: a row of small tabs under the title bar while it is open.
 	frame.prefButtons = {}
-	local before = frame.tabPrefs
-	for i, def in ipairs({ { "settings", "Appearance", 90 }, { "audio", "Audio", 60 }, { "about", "About", 60 } }) do
-		local button = W.Button(frame, def[2], def[3], 20, function() ShowTab(def[1]) end)
-		button:SetPoint("LEFT", before, "RIGHT", i == 1 and 16 or 4, 0)
+	local before
+	for _, def in ipairs({ { "settings", "Appearance", 100 }, { "audio", "Audio", 70 }, { "spells", "Spell combos", 110 }, { "about", "About", 70 } }) do
+		local button = W.Button(frame, def[2], def[3], 22, function() ShowTab(def[1]) end)
+		if before then
+			button:SetPoint("LEFT", before, "RIGHT", 4, 0)
+		else
+			button:SetPoint("TOPLEFT", frame, "TOPLEFT", 20, -PREFS_TOP + 30)
+		end
 		frame.prefButtons[def[1]] = button
 		before = button
 	end
+	Tip(frame.prefButtons.spells, "Spell combos", "Spells you always cast together, set once for your spec: one is planned at a fixed time, the others are tracked automatically and saved for it.")
 
 	local showControl = W.Button(frame, "", 140, 22, function()
 		ns.Control:SetShown(not ns.Control:IsShown())
@@ -2615,19 +2618,17 @@ local function Build()
 
 	BuildTimelinesPanel(frame)
 	settingsPanel = ns.Settings:Build(frame)
-	settingsPanel:SetPoint("TOPLEFT", 10, -40)
+	settingsPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
 	settingsPanel:SetPoint("BOTTOMRIGHT", -10, 10)
 	spellsPanel = ns.Spells:Build(frame)
-	spellsPanel:SetPoint("TOPLEFT", 10, -40)
+	spellsPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
 	spellsPanel:SetPoint("BOTTOMRIGHT", -10, 10)
 	audioPanel = ns.Audio:Build(frame)
-	audioPanel:SetPoint("TOPLEFT", 10, -40)
+	audioPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
 	audioPanel:SetPoint("BOTTOMRIGHT", -10, 10)
 	aboutPanel = BuildAboutPanel(frame)
-	aboutPanel:SetPoint("TOPLEFT", 10, -40)
+	aboutPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
 	aboutPanel:SetPoint("BOTTOMRIGHT", -10, 10)
-	local back = W.Button(spellsPanel, "< Back to my timelines", 170, 22, function() ShowTab("my") end)
-	back:SetPoint("TOPRIGHT", -10, -6)
 
 	-- What the buttons are for.
 	Tip(showControl, "Control frame", "A small frame on screen with Start and Stop, to start a custom or target dummy timeline by hand and to stop one that is running. Unlock & move lets you drag it. Right-click on the minimap button does the same as this button.")
@@ -2636,7 +2637,6 @@ local function Build()
 	Tip(frame.hideList, "Boss list", "Hides the list on the left, so the track gets the whole width. Click again to show it.")
 	Tip(sidebar.import, "Import from text", "Paste a timeline or raid note that somebody exported from this addon, or a plan exported as text from a raid planner such as Viserio (it becomes a raid note).")
 	Tip(sidebar.roster, "Raid roster", "Your own lists of raiders (name, class, role). A new raid note starts with the players of the active roster. Rosters stay on this account; only a note's own player list is sent.")
-	Tip(sidebar.combos, "Spell combos", "Spells you always cast together, set once for your spec: one is planned at a fixed time, the others are tracked automatically and saved for it.")
 	Tip(header.enabled, "Active", "An active timeline or note runs by itself when its fight starts. Switch it off to keep it without using it. It also has to be for your current spec. For a boss and difficulty one of your own timelines can be active, and one raid note: making another one active switches the earlier one off.")
 	Tip(header.useControl, "Use in control frame", "Makes this the timeline that Start in the control frame runs.")
 	Tip(header.play, "Play", "Runs the timeline now, as a test or for real. Click again to stop it.")
