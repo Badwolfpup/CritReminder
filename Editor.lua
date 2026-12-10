@@ -805,6 +805,9 @@ local function RefreshTrack()
 	viewBar.frame:SetShown(selectedTimeline ~= nil)
 	if not selectedTimeline then
 		DrawBoss({}, 0)
+		-- Nothing to draw, but the window still has its own height (after Restore too).
+		track:SetHeight(RULER_H + LANES * ROW_H)
+		Editor.FitWindow()
 		return
 	end
 
@@ -2318,7 +2321,9 @@ end
 function Editor.SetMaximized(on)
 	ns.db.editor.maximized = on and true or nil
 	if not on then
-		-- Back to where the window was.
+		-- Back to the size and the place the window had. The height first: the saved
+		-- place is an anchor, and the top edge is worked out from it and the height.
+		frame:SetHeight(WINDOW_BASE_H + track:GetHeight())
 		local p = ns.db.editor.point
 		frame:ClearAllPoints()
 		if p and p[1] then
