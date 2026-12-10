@@ -656,7 +656,47 @@ local BOSS_OUTER = BOSS_ICON + 2 * BORDER
 local BOSS_ROW_H = BOSS_OUTER + GAP
 local bossMarks = {}
 local bossRow -- background and name of the row, made when first needed
-local bossState = { count = 0, rows = 0, collapsed = false }
+local bossState = { count = 0, rows = 0, collapsed = false, hidden = 0, shown = false, has = false }
+local showHiddenBoss = false -- "Show hidden": hidden abilities are drawn dimmed, this session
+
+--- Is the boss row on for this kind of timeline? A raid note shows it unless switched
+--- off; an own timeline only when switched on.
+local function BossRowOn()
+	local saved = ns.db.editor.bossRow
+	if selectedTimeline.kind == "note" then return not (saved and saved.note == false) end
+	return saved ~= nil and saved.my == true
+end
+
+--- The boss abilities to draw: none when the row is off, without the hidden ones unless
+--- "Show hidden" is on (those get `dim`).
+local function BossList()
+	local all = ns.BossAbilities(selectedTimeline, ns.IsPhased(selectedTimeline) and selectedPhase or 1)
+	bossState.has, bossState.shown, bossState.hidden = #all > 0, false, 0
+	if #all == 0 or not BossRowOn() then return {} end
+	bossState.shown = true
+	local list = {}
+	for _, a in ipairs(all) do
+		local hidden = ns.BossAbilityHidden(selectedTimeline, a)
+		if hidden then
+			bossState.hidden = bossState.hidden + 1
+			a.dim = hidden
+		end
+		if not hidden or showHiddenBoss then table.insert(list, a) end
+	end
+	return list
+end
+
+local function BossMark_OnClick(mark, button)
+	if button ~= "RightButton" then return end
+	local a = mark.ability
+	if a.dim then
+		ns.ShowBossAbility(selectedTimeline, a)
+	else
+		ns.HideBossAbility(selectedTimeline, a, IsShiftKeyDown() and "cast" or "spell")
+	end
+	GameTooltip:Hide()
+	Editor:Refresh()
+end
 
 local function IsBossCollapsed()
 	local collapsed = ns.db.editor.collapsed
@@ -674,6 +714,12 @@ local function BossMark_OnEnter(mark)
 	if a.approx then
 		GameTooltip:AddLine("The time moves with the phase changes of this boss.", W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
 	end
+	if a.dim then
+		GameTooltip:AddLine(a.dim == "spell" and "Hidden: every cast of it." or "Hidden: this cast only.", 1, 0.4, 0.4)
+		GameTooltip:AddLine("Right-click to show it again.", W.C.muted[1], W.C.muted[2], W.C.muted[3])
+	else
+		GameTooltip:AddLine("Right-click hides every cast of it. Shift + right-click hides this cast only.", W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
+	end
 	GameTooltip:Show()
 end
 
@@ -686,7 +732,8 @@ local function DrawBoss(list, top)
 		row.button:Hide()
 	end
 	bossState.count, bossState.rows, bossState.collapsed = #list, 0, false
-	if #list == 0 then return 0 end
+	-- Everything hidden: the row stays, so that the name is there to click.
+	if #list == 0 and not (bossState.shown and bossState.hidden > 0) then return 0 end
 	if not row then
 		row = { bg = track:CreateTexture(nil, "BORDER") }
 		row.bg:SetColorTexture(W.C.field[1], W.C.field[2], W.C.field[3], 1)
@@ -733,9 +780,13 @@ local function DrawBoss(list, top)
 			mark.border:SetColorTexture(W.C.danger[1], W.C.danger[2], W.C.danger[3], 1)
 			mark:SetScript("OnEnter", BossMark_OnEnter)
 			mark:SetScript("OnLeave", GameTooltip_Hide)
+			mark:RegisterForClicks("RightButtonUp")
+			mark:SetScript("OnClick", BossMark_OnClick)
 			bossMarks[index] = mark
 		end
 		mark.ability = ability
+		mark:SetAlpha(ability.dim and 0.35 or 1)
+		mark.icon:SetDesaturated(ability.dim and true or false)
 		local width = collapsed and MINI_W or BOSS_ICON
 		local x = ns.Clamp(ability.time * pps, 0, math.max(0, contentW - width - 2 * BORDER)) - scrollX
 		local line = 1
@@ -784,8 +835,17 @@ local function RefreshViewBar()
 	local isNote = selectedTimeline.kind == "note"
 	viewBar.rows:SetShown(isNote)
 	viewBar.rows:SetText(CdMode() == "player" and "Rows: per healer" or "Rows: stacked")
+	-- The boss row: on or off for this kind of timeline, and the abilities hidden from it.
+	local left = isNote and viewBar.rows or viewBar.zoomOut
+	viewBar.boss:SetShown(bossState.has)
+	viewBar.boss:SetText(bossState.shown and "Boss: shown" or "Boss: hidden")
+	viewBar.boss:ClearAllPoints()
+	viewBar.boss:SetPoint("RIGHT", left, "LEFT", -10, 0)
+	local hiddenShown = bossState.has and bossState.shown and bossState.hidden > 0
+	viewBar.bossHidden:SetShown(hiddenShown)
+	viewBar.bossHidden:SetText(showHiddenBoss and "Hide hidden" or ("Show hidden (" .. bossState.hidden .. ")"))
 	-- The scroll strip fills what the buttons leave; its thumb is the part in view.
-	local stripW = trackW - 106 - (isNote and 126 or 0)
+	local stripW = trackW - 106 - (isNote and 126 or 0) - (bossState.has and 106 or 0) - (hiddenShown and 120 or 0)
 	local scrollable = contentW > trackW + 0.5
 	viewBar.strip:SetShown(scrollable)
 	viewBar.strip:SetWidth(stripW)
@@ -804,6 +864,7 @@ local function RefreshTrack()
 	for _, b in ipairs(track.bands) do b.bg:Hide() b.button:Hide() end
 	viewBar.frame:SetShown(selectedTimeline ~= nil)
 	if not selectedTimeline then
+		bossState.has, bossState.shown, bossState.hidden = false, false, 0
 		DrawBoss({}, 0)
 		-- Nothing to draw, but the window still has its own height (after Restore too).
 		track:SetHeight(RULER_H + LANES * ROW_H)
@@ -855,7 +916,7 @@ local function RefreshTrack()
 	-- Bands are as tall as their rows need; the window follows. The boss's abilities
 	-- come first, where there are any for this boss.
 	local y = -RULER_H
-	y = y - DrawBoss(ns.BossAbilities(selectedTimeline, ns.IsPhased(selectedTimeline) and selectedPhase or 1), y)
+	y = y - DrawBoss(BossList(), y)
 	for index, band in ipairs(bands) do
 		local height = band.collapsed and COLLAPSED_H or band.rows * ROW_H
 		band.top = y
@@ -1969,6 +2030,24 @@ local function BuildViewBar(parent)
 	viewBar.rows:SetPoint("RIGHT", viewBar.zoomOut, "LEFT", -10, 0)
 	Tip(viewBar.rows, "Cooldown rows", "Stacked: cooldowns at the same time go under each other, whoever they belong to.\nPer healer: every healer with a cooldown gets rows of their own, everybody else shares \"Others\".")
 
+	viewBar.boss = W.Button(bar, "", 96, 20, function()
+		local e = ns.db.editor
+		e.bossRow = e.bossRow or {}
+		if selectedTimeline.kind == "note" then
+			if e.bossRow.note == false then e.bossRow.note = nil else e.bossRow.note = false end
+		else
+			e.bossRow.my = (not e.bossRow.my) or nil
+		end
+		Editor:Refresh()
+	end)
+	Tip(viewBar.boss, "Boss abilities", "Shows or hides the row with what the boss casts and when (from logged kills). Remembered apart for raid notes, where it starts shown, and for your own timelines, where it starts hidden.")
+	viewBar.bossHidden = W.Button(bar, "", 114, 20, function()
+		showHiddenBoss = not showHiddenBoss
+		Editor:Refresh()
+	end)
+	viewBar.bossHidden:SetPoint("RIGHT", viewBar.boss, "LEFT", -6, 0)
+	Tip(viewBar.bossHidden, "Hidden boss abilities", "You hide an ability with a right-click on its icon (Shift + right-click: that cast only). This shows the hidden ones dimmed; right-click one to bring it back. Hidden abilities are yours alone, per boss and difficulty.")
+
 	-- Scroll strip with a thumb to drag; a click beside the thumb jumps there.
 	local strip = CreateFrame("Button", nil, bar)
 	strip:SetPoint("LEFT")
@@ -2345,7 +2424,8 @@ function Editor.TrackState()
 	local state = {
 		height = track:GetHeight(), trackW = trackW, contentW = contentW, pps = pps, scrollX = scrollX,
 		step = TickStep(), lanes = {}, bands = {}, markers = {}, offset = Offset(),
-		boss = { count = bossState.count, rows = bossState.rows, collapsed = bossState.collapsed, marks = {} },
+		boss = { count = bossState.count, rows = bossState.rows, collapsed = bossState.collapsed, marks = {},
+			hidden = bossState.hidden, shown = bossState.shown },
 	}
 	for _, mark in ipairs(bossMarks) do
 		if mark:IsShown() then

@@ -626,6 +626,48 @@ end
 --- the boss's phases, the times count from the start of the phase. When it is one long
 --- fight, they count from the pull, and `approx` marks those after a phase change that
 --- is not on a timer. (Times are from the phase start; the editor adds ns.PhaseOffset.) A timeline with phases of its own making gets none.
+--- Boss abilities the player has hidden on the track, per boss and difficulty (theirs
+--- alone, never sent): { spells = { [spellID] = true }, casts = { [ability.key] = true } }.
+local function BossHiddenSet(timeline, create)
+	local e, d = timeline.encounterID, timeline.difficultyID
+	if not e or not d then return nil end
+	local all = ns.db.bossHidden
+	if not all then
+		if not create then return nil end
+		all = {}
+		ns.db.bossHidden = all
+	end
+	if not all[e] and create then all[e] = {} end
+	local byBoss = all[e]
+	if not byBoss then return nil end
+	if not byBoss[d] and create then byBoss[d] = { spells = {}, casts = {} } end
+	return byBoss[d]
+end
+
+--- "spell" when every cast of the ability is hidden, "cast" when only this one, else nil.
+function ns.BossAbilityHidden(timeline, ability)
+	local set = BossHiddenSet(timeline)
+	if not set then return nil end
+	if set.spells[ability.spellID] then return "spell" end
+	if set.casts[ability.key] then return "cast" end
+	return nil
+end
+
+--- Hide an ability: every cast of it (scope "spell") or this cast only ("cast").
+function ns.HideBossAbility(timeline, ability, scope)
+	local set = BossHiddenSet(timeline, true)
+	if not set then return end
+	if scope == "cast" then set.casts[ability.key] = true else set.spells[ability.spellID] = true end
+end
+
+--- Show an ability again, however it was hidden.
+function ns.ShowBossAbility(timeline, ability)
+	local set = BossHiddenSet(timeline)
+	if not set then return end
+	set.spells[ability.spellID] = nil
+	set.casts[ability.key] = nil
+end
+
 function ns.BossAbilities(timeline, phaseIndex)
 	local data = ns.BossData and timeline.encounterID and ns.BossData[timeline.encounterID]
 	data = data and data[timeline.difficultyID]
@@ -635,7 +677,8 @@ function ns.BossAbilities(timeline, phaseIndex)
 	if #phases == #data.phases then
 		for _, a in ipairs(data.abilities) do
 			if a.phase == (phaseIndex or 1) then
-				table.insert(list, { time = a.time, spellID = a.spellID, name = a.name, source = a.source })
+				table.insert(list, { time = a.time, spellID = a.spellID, name = a.name, source = a.source,
+					key = a.phase .. ":" .. a.time .. ":" .. a.spellID })
 			end
 		end
 	elseif #phases == 1 then
@@ -646,7 +689,7 @@ function ns.BossAbilities(timeline, phaseIndex)
 		end
 		for _, a in ipairs(data.abilities) do
 			table.insert(list, { time = data.phases[a.phase].start + a.time, spellID = a.spellID, name = a.name,
-				source = a.source, approx = approx[a.phase] or nil })
+				source = a.source, approx = approx[a.phase] or nil, key = a.phase .. ":" .. a.time .. ":" .. a.spellID })
 		end
 	end
 	table.sort(list, function(a, b)
