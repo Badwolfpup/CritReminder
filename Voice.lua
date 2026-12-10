@@ -1,5 +1,8 @@
 -- Voice: spoken countdown ("5, 4, 3, 2, 1") before each reminder, an optional early
--- heads-up ("Combustion in 10"), and the reminder's name at zero ("Cast Combustion").
+-- heads-up ("Combustion in 10"), and the reminder's name. In which order is a setting
+-- (db.voice.order): "before" says the name first, so you know what is coming, then the
+-- numbers, and a short "Cast" / "Use" at zero; "after" counts first and says
+-- "Cast Combustion" at zero.
 --
 -- Sources, chosen apart for the numbers (db.voice.mode) and for names (db.voice.names):
 --   recorded - the addon's own voice clips (Media/voice, tools/gen_voice_pack.py). Every
@@ -113,6 +116,17 @@ Voice.PHRASES = {
 }
 local PREFIX_TEXT = { cast = "Cast", use = "Use" }
 
+--- When the name is said: before the countdown or at its end.
+Voice.ORDERS = {
+	{ key = "before", name = "Name, then the countdown, then Cast / Use" },
+	{ key = "after", name = "Countdown, then Cast + the name" },
+}
+local NAME_GAP = 0.3 -- seconds between the end of the name and the first number
+local NAMED_FOR = 30 -- seconds a name said ahead counts for the reminder that follows
+-- [entry] = GetTime() when its name was said ahead of its countdown
+local named = setmetatable({}, { __mode = "k" })
+local quietUntil = 0 -- numbers wait while a name is being said
+
 function Voice.GetRecordedVoices()
 	return ns.VoiceData and ns.VoiceData.voices or {}
 end
@@ -215,6 +229,13 @@ function Voice.PrefixFor(entry)
 	return PREFIX_TEXT[phrase] and phrase or nil
 end
 
+--- "cast", "use" or nil: the short word at zero when the name was said before the
+--- countdown. "Only the name" as the phrase leaves it out.
+function Voice.ActionFor(entry)
+	if (entry.phrase or ns.db.voice.phrase or "auto") == "name" then return nil end
+	return Voice.PrefixFor(entry)
+end
+
 --- Where the name of `entry` comes from: "recorded", "tts" or "off".
 function Voice.NameSource(entry)
 	if entry and entry.voice == "tts" then return "tts" end
@@ -229,6 +250,50 @@ end
 function Voice.Lead(entry)
 	if Voice.NameSource(entry) ~= "tts" then return 0 end
 	return ns.Clamp(ns.db.voice.ttsLead or 0, 0, 1)
+end
+
+--- How a name is going to be said: the words of a recording or the text for
+--- text-to-speech, and how long it takes. nil when names are off.
+local function NamePlan(entry, prefix)
+	local source = Voice.NameSource(entry)
+	if source == "off" then return nil end
+	if source == "recorded" then
+		local word = Voice.WordFor(entry)
+		local voice = Voice.RecordedVoice(entry)
+		if word and voice then
+			local words = prefix and { prefix, word } or { word }
+			local lengths = ns.VoiceData.length[voice] or {}
+			local length = 0
+			for _, w in ipairs(words) do length = length + (lengths[w] or 0.6) + WORD_GAP end
+			return { voice = voice, words = words, length = length, entry = entry, prefix = prefix }
+		end
+	end
+	local _, name = ns.GetEntryDisplay(entry)
+	local text = prefix and (PREFIX_TEXT[prefix] .. " " .. name) or name
+	-- Text-to-speech: a guess, it does not say how long it takes.
+	return { text = text, length = 0.5 + 0.06 * #text, entry = entry, prefix = prefix }
+end
+
+local function PlayPlan(plan)
+	if plan.words and Voice.PlayWords(plan.voice, plan.words) then return end
+	local text = plan.text
+	if not text then
+		local _, name = ns.GetEntryDisplay(plan.entry)
+		text = plan.prefix and (PREFIX_TEXT[plan.prefix] .. " " .. name) or name
+	end
+	Voice.Speak(text)
+end
+
+--- The word before a name that is said ahead of the countdown: only when "Cast ..." or
+--- "Use ..." was chosen outright; "Automatic" keeps it for zero.
+local function AheadPrefix(entry)
+	local phrase = entry.phrase or ns.db.voice.phrase or "auto"
+	if phrase ~= "cast" and phrase ~= "use" then return nil end
+	return Voice.PrefixFor(entry)
+end
+
+local function NameFirst()
+	return (ns.db.voice.order or "before") == "before"
 end
 
 --- Say one countdown number with the configured source. `entry`: whose countdown it is.
@@ -258,13 +323,28 @@ end
 --- Only that one is counted, so overlapping countdowns don't talk over each other.
 --- `spoken` is per-run state: { [entry] = lastNumber }. `upcoming.from` caps the
 --- first number (an entry with a 3 s countdown counts from 3).
+--- With the name first (db.voice.order), the name is said so that it ends just as the
+--- numbers begin; numbers that would fall inside it are left out.
 function Voice.Tick(spoken, upcoming)
 	local v = ns.db.voice
-	if v.mode == "off" or not upcoming then return end
-	local n = Voice.NextNumber(spoken[upcoming.entry], upcoming.remaining, upcoming.from or v.from)
+	if not upcoming then return end
+	local entry = upcoming.entry
+	local from = v.mode == "off" and 0 or (upcoming.from or v.from)
+	local now = GetTime()
+	if NameFirst() and not (named[entry] and now - named[entry] < NAMED_FOR) then
+		local who = ns.Tracker.SpokenFor(entry)
+		local plan = NamePlan(who, AheadPrefix(who))
+		if plan and upcoming.remaining <= from + plan.length + NAME_GAP + Voice.Lead(who) then
+			named[entry] = now
+			PlayPlan(plan)
+			quietUntil = now + plan.length
+		end
+	end
+	if v.mode == "off" then return end
+	local n = Voice.NextNumber(spoken[entry], upcoming.remaining, upcoming.from or v.from)
 	if n then
-		spoken[upcoming.entry] = n
-		Voice.SayNumber(n, upcoming.entry)
+		spoken[entry] = n
+		if now >= quietUntil - 0.2 then Voice.SayNumber(n, entry) end
 	end
 end
 
@@ -286,11 +366,23 @@ function Voice.OnEarly(entry, remaining)
 	Voice.Speak(string.format("%s in %d", name, seconds))
 end
 
---- At the entry's time: its name, after "Cast" or "Use" when the phrase says so.
+--- At the entry's time: its name, after "Cast" or "Use" when the phrase says so. When the
+--- name was already said ahead of the countdown, only the short "Cast" / "Use".
 function Voice.OnFire(entry)
+	local ahead = named[entry]
+	ahead = ahead ~= nil and GetTime() - ahead < NAMED_FOR
+	-- Speech can be sent a moment before zero: the name is not said again in that moment.
+	named[entry] = ahead and (GetTime() - NAMED_FOR + 3) or nil
 	entry = ns.Tracker.SpokenFor(entry)
 	local source = Voice.NameSource(entry)
 	if source == "off" then return end
+	if ahead then
+		local action = Voice.ActionFor(entry)
+		if not action then return end
+		if source == "recorded" and Voice.PlayWords(Voice.RecordedVoice(entry), { action }) then return end
+		Voice.Speak(PREFIX_TEXT[action])
+		return
+	end
 	local prefix = Voice.PrefixFor(entry)
 	if source == "recorded" then
 		local word = Voice.WordFor(entry)
@@ -303,13 +395,21 @@ function Voice.OnFire(entry)
 	Voice.Speak(prefix and (PREFIX_TEXT[prefix] .. " " .. name) or name)
 end
 
---- Settings test: a full countdown followed by a spoken name.
+--- Settings test: a whole reminder as it sounds with the chosen order.
 function Voice.Test()
-	local from = ns.db.voice.from
-	for i = from, 1, -1 do
-		C_Timer.After(from - i, function() Voice.SayNumber(i) end)
+	local entry = { kind = "spell", spellID = 365350 } -- Arcane Surge
+	local from = ns.db.voice.mode == "off" and 0 or ns.db.voice.from
+	local start = 0
+	if NameFirst() then
+		local plan = NamePlan(entry, AheadPrefix(entry))
+		if plan then
+			named[entry] = GetTime()
+			PlayPlan(plan)
+			start = plan.length + NAME_GAP
+		end
 	end
-	C_Timer.After(from, function()
-		Voice.OnFire({ kind = "spell", spellID = 365350 }) -- Arcane Surge
-	end)
+	for i = from, 1, -1 do
+		C_Timer.After(start + from - i, function() Voice.SayNumber(i) end)
+	end
+	C_Timer.After(start + from, function() Voice.OnFire(entry) end)
 end

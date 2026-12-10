@@ -115,9 +115,21 @@ function Audio:Build(parent)
 		end
 	end, 300)
 
+	local orderLabel = Menu("Order:", phraseLabel, nil, function()
+		return NameOf(ns.Voice.ORDERS, v.order or "before")
+	end, function(_, root)
+		for _, order in ipairs(ns.Voice.ORDERS) do
+			root:CreateRadio(order.name, function(key) return (v.order or "before") == key end, function(key)
+				v.order = key
+				Audio:Refresh()
+				ns.Voice.Test() -- hear it at once
+			end, order.key)
+		end
+	end, 300)
+
 	-- The recorded voice: which one and how loud. Choosing plays it.
 	local recHeader = W.Label(panel, "Recorded voice", "GameFontNormalLarge")
-	recHeader:SetPoint("TOPLEFT", phraseLabel, "BOTTOMLEFT", 0, -24)
+	recHeader:SetPoint("TOPLEFT", orderLabel, "BOTTOMLEFT", 0, -24)
 	local function Sample()
 		ns.Voice.PlayWords(ns.Voice.RecordedVoice(), { "n3", "n2", "n1" })
 	end

@@ -52,6 +52,7 @@ local DEFAULTS = {
 		recVoice = "ara", -- recorded voice (VoiceData.voices)
 		recLevel = "loud", -- loudness of the recorded voice (VoiceData.levels)
 		phrase = "auto", -- before a name: "auto" (Cast for spells, Use for items) | "cast" | "use" | "name"
+		order = "before", -- "before": the name, then the countdown, then "Cast" / "Use" | "after": the countdown, then "Cast <name>"
 		bigwigsVoice = "English: Amy",
 		ttsVoice = nil, -- voiceID; nil = first available
 		ttsRate = 0, -- -10..10
