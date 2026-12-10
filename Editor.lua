@@ -2442,6 +2442,51 @@ local function Build()
 	RefreshLock()
 	ns:Listen("DISPLAY_LOCK_CHANGED", RefreshLock)
 
+	-- While the frames on screen are unlocked the window makes room: it hides and leaves a
+	-- small box with one button, which locks again and brings the window back. Closing
+	-- the window locks too, so nothing is left movable by accident.
+	local moveBox, reopen, hidingToMove
+	local function MoveBox()
+		if moveBox then return moveBox end
+		moveBox = W.Panel(UIParent)
+		moveBox:SetFrameStrata("DIALOG")
+		moveBox:SetSize(300, 78)
+		moveBox:SetPoint("TOP", UIParent, "TOP", 0, -90)
+		moveBox:EnableMouse(true)
+		local text = W.Label(moveBox, "Drag the text, the queue and the control frame where you want them.", "GameFontHighlightSmall")
+		text:SetPoint("TOPLEFT", 12, -10)
+		text:SetWidth(276)
+		local done = W.Button(moveBox, "Lock position", 130, 24, function() ns.Display:SetLocked(true) end, "primary")
+		done:SetPoint("BOTTOM", 0, 10)
+		moveBox.done = done
+		frame.moveBox = moveBox -- for the UI smoke test
+		return moveBox
+	end
+	ns:Listen("DISPLAY_LOCK_CHANGED", function(locked)
+		if not locked then
+			reopen = frame:IsShown()
+			if reopen then
+				hidingToMove = true
+				frame:Hide()
+				hidingToMove = false
+			end
+			MoveBox():Show()
+		else
+			if moveBox then moveBox:Hide() end
+			if reopen then
+				reopen = false
+				frame:Show()
+				Editor:Refresh()
+			end
+		end
+	end)
+	frame:HookScript("OnHide", function()
+		if not hidingToMove and not ns.db.display.locked then
+			reopen = false -- closed by hand: it stays closed
+			ns.Display:SetLocked(true)
+		end
+	end)
+
 	-- Hides the boss list on the left, so the track gets the whole width.
 	frame.hideList = W.Button(frame, "Hide boss list", 110, 22, function()
 		Editor.SetSidebarHidden(not ns.db.editor.sidebarHidden)
