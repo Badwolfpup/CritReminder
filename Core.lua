@@ -562,7 +562,7 @@ function ns.CreateTimeline(kind, encounterID, difficultyID)
 		local boss = ns.GetBoss(encounterID)
 		timeline.encounterID = encounterID
 		timeline.difficultyID = difficultyID or 15
-		timeline.phases = ns.DefaultPhases(encounterID)
+		timeline.phases = ns.DefaultPhases(encounterID, timeline.difficultyID)
 		ns.SyncLength(timeline)
 		timeline.name = (boss and boss.name or "Boss") .. " " .. ns.GetDifficulty(timeline.difficultyID).name
 		if kind == "note" then
@@ -594,21 +594,28 @@ function ns.IsPhased(timeline)
 	return timeline.kind == "raid" or timeline.kind == "note"
 end
 
--- TEMPORARY, for the user's testing (2026-12-09): bosses that start as one long fight
--- instead of the journal's stages, and its length in seconds. How fixed-time phases
--- should really look is not decided yet.
-local ONE_FIGHT = { [3492] = 600 } -- Ula'tek
-
---- Suggested phases for a boss, from the dungeon journal's stage headers.
-function ns.DefaultPhases(encounterID)
+--- Suggested phases for a boss, from the dungeon journal's stage headers. Where logged
+--- kills (BossData.lua) show that a phase of this boss and difficulty starts on a timer,
+--- it is marked `fixed` and the phase before it gets the real length: such a phase starts
+--- where the earlier ones end, and its times are shown on the fight's clock.
+function ns.DefaultPhases(encounterID, difficultyID)
 	local boss = ns.GetBoss(encounterID)
 	local list = {}
-	if ONE_FIGHT[encounterID] then return { { name = "Fight", length = ONE_FIGHT[encounterID] } } end
 	for _, p in ipairs(boss and boss.phases or {}) do
 		local length = p.name == "Intermission" and INTERMISSION_LENGTH or STAGE_LENGTH
 		table.insert(list, { name = p.name, length = length })
 	end
 	if #list == 0 then list[1] = { name = "Fight", length = SINGLE_LENGTH } end
+	local data = ns.BossData and ns.BossData[encounterID]
+	data = data and difficultyID and data[difficultyID]
+	if data and #data.phases == #list then
+		for i = 2, #list do
+			if data.phases[i].fixed and data.phases[i - 1].fixed then
+				list[i].fixed = true
+				list[i - 1].length = math.max(5, data.phases[i].start - data.phases[i - 1].start)
+			end
+		end
+	end
 	return list
 end
 
@@ -617,7 +624,7 @@ end
 --- logged kills) and exist only for some bosses and difficulties. When the timeline has
 --- the boss's phases, the times count from the start of the phase. When it is one long
 --- fight, they count from the pull, and `approx` marks those after a phase change that
---- is not on a timer. A timeline with phases of its own making gets none.
+--- is not on a timer. (Times are from the phase start; the editor adds ns.PhaseOffset.) A timeline with phases of its own making gets none.
 function ns.BossAbilities(timeline, phaseIndex)
 	local data = ns.BossData and timeline.encounterID and ns.BossData[timeline.encounterID]
 	data = data and data[timeline.difficultyID]
@@ -684,8 +691,30 @@ function ns.AbsoluteTime(timeline, entry)
 	return ns.PhaseStart(timeline, entry.phase) + entry.time
 end
 
---- "1:10", or "P2 1:10" when the timeline has more than one phase.
+--- What is added to an entry's time when it is shown: a phase on a timer (`fixed`) shows
+--- the fight's clock, so the seconds from the pull to its start; other phases show their
+--- own clock from 0:00. Stored times always count from the start of the phase.
+function ns.PhaseOffset(timeline, index)
+	local phase = timeline.phases and timeline.phases[index or 1]
+	return phase and phase.fixed and ns.PhaseStart(timeline, index) or 0
+end
+
+--- Is this phase shown on the fight's clock? (A phase on a timer, or the first phase
+--- when the second is one.)
+function ns.OnFightClock(timeline, index)
+	local phases = timeline.phases
+	if not phases then return false end
+	index = index or 1
+	if phases[index] and phases[index].fixed then return true end
+	return index == 1 and phases[2] ~= nil and phases[2].fixed == true
+end
+
+--- "1:10", or "P2 1:10" when the timeline has more than one phase. A phase on the
+--- fight's clock needs no phase in front of it.
 function ns.FormatPhaseTime(timeline, phase, t)
+	if ns.OnFightClock(timeline, phase) then
+		return ns.FormatTime(t + ns.PhaseOffset(timeline, phase))
+	end
 	if #ns.GetPhases(timeline) > 1 then
 		return "P" .. (phase or 1) .. " " .. ns.FormatTime(t)
 	end

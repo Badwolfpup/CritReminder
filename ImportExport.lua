@@ -152,9 +152,13 @@ function IE.Export(timeline)
 		if timeline.author then table.insert(lines, "author=" .. timeline.author) end
 	end
 	if ns.IsPhased(timeline) then
-		for _, p in ipairs(ns.GetPhases(timeline)) do
+		local fixed = {}
+		for i, p in ipairs(ns.GetPhases(timeline)) do
 			table.insert(lines, "phase=" .. ns.FormatTime(p.length) .. " " .. p.name)
+			if p.fixed then table.insert(fixed, i) end
 		end
+		-- Phases that start on a timer; a line of its own, which older versions skip.
+		if #fixed > 0 then table.insert(lines, "fixed=" .. table.concat(fixed, ",")) end
 	end
 	if isNote then
 		for _, p in ipairs(timeline.players or {}) do
@@ -333,8 +337,8 @@ local PLANNER_DIFFICULTY = { lfr = 17, normal = 14, heroic = 15, mythic = 16 }
 
 --- The boss's phases with the number a planner gives each: stages count 1, 2, 3 and an
 --- intermission is the stage before it and a half.
-local function PlannerPhases(encounterID)
-	local phases, numbers, stage = ns.DefaultPhases(encounterID), {}, 0
+local function PlannerPhases(encounterID, difficultyID)
+	local phases, numbers, stage = ns.DefaultPhases(encounterID, difficultyID), {}, 0
 	for i, phase in ipairs(phases) do
 		if phase.name == "Intermission" then
 			numbers[stage + 0.5] = i
@@ -398,7 +402,7 @@ local function ImportPlanner(text)
 		return nil, "This plan is for a boss that is not in the current raid (EncounterID " .. tostring(header.encounterid) .. ")."
 	end
 	local difficultyID = PLANNER_DIFFICULTY[(header.difficulty or ""):lower()] or 15
-	local phases, numbers = PlannerPhases(encounterID)
+	local phases, numbers = PlannerPhases(encounterID, difficultyID)
 
 	-- A plan with phase numbers the boss does not have: phases in the order of the numbers.
 	local used, fits = {}, true
@@ -426,6 +430,13 @@ local function ImportPlanner(text)
 	-- A note of its own unless the player chooses one to replace (IE.CommitPlanner).
 	timeline.key = (timeline.author or "?") .. "-planner-" .. encounterID .. "-" .. difficultyID .. "-" .. ns.NewId()
 	timeline.fromPlanner = true
+	-- Where each phase starts. Phases on a timer are planned on one running clock: a
+	-- row that runs past the end of its phase belongs to the phase that has begun by then.
+	local starts, total = {}, 0
+	for i, phase in ipairs(phases) do
+		starts[i] = total
+		total = total + phase.length
+	end
 	for _, row in ipairs(rows) do
 		local time, who = tonumber(row.time), row.tag
 		local spellID = tonumber(row.spellid)
@@ -437,7 +448,12 @@ local function ImportPlanner(text)
 			table.insert(errors, "Line " .. row.line .. ": no spell")
 		else
 			local index = numbers[row.ph]
-			local entry = { time = math.floor(time + 0.5), phase = index > 1 and index or nil }
+			time = math.floor(time + 0.5)
+			while phases[index + 1] and phases[index + 1].fixed and starts[index] + time >= starts[index + 1] do
+				time = starts[index] + time - starts[index + 1]
+				index = index + 1
+			end
+			local entry = { time = time, phase = index > 1 and index or nil }
 			local group = PLANNER_GROUPS[who:lower()]
 			local cooldown = spellID and ns.GameData.cooldowns[spellID]
 			local event = not spellID and PlannerEvent(row.text)
@@ -475,7 +491,7 @@ end
 function IE.Import(text)
 	if text:find("EncounterID:%s*%d+") then return ImportPlanner(text) end
 	local timeline = { kind = "custom", name = "Imported", length = 300, entries = {} }
-	local phases
+	local phases, fixedPhases
 	local players = {}
 	local errors = {}
 	local lineNumber = 0
@@ -502,6 +518,9 @@ function IE.Import(text)
 					end
 				elseif key == "length" then
 					timeline.length = ns.ParseTime(value) or timeline.length
+				elseif key == "fixed" then
+					fixedPhases = {}
+					for n in value:gmatch("%d+") do fixedPhases[tonumber(n)] = true end
 				elseif key == "phase" then
 					local lengthText, phaseName = value:match("^(%S+)%s*(.*)$")
 					local phaseLength = lengthText and ns.ParseTime(lengthText)
@@ -581,10 +600,16 @@ function IE.Import(text)
 			timeline.phases = { { name = "Fight", length = timeline.length } }
 		end
 		if #timeline.phases > ns.MAX_PHASES then return nil, "At most " .. ns.MAX_PHASES .. " phases." end
+		for i, p in ipairs(timeline.phases) do
+			if i > 1 and fixedPhases and fixedPhases[i] then p.fixed = true end
+		end
 		for _, e in ipairs(timeline.entries) do
-			local p = timeline.phases[e.phase or 1]
+			local index = e.phase or 1
+			local p = timeline.phases[index]
 			if not p then return nil, "An entry uses phase " .. e.phase .. ", but there are only " .. #timeline.phases .. "." end
-			if e.time > p.length then p.length = e.time end
+			-- Not the phase before one on a timer: its length is when that one starts.
+			local pinned = timeline.phases[index + 1] and timeline.phases[index + 1].fixed
+			if e.time > p.length and not pinned then p.length = e.time end
 		end
 		ns.SyncLength(timeline)
 		return timeline
@@ -636,8 +661,12 @@ function IE.CommitPlanner(timeline, target, name)
 		timeline.key = target.key
 		-- A raid event that was in the note before keeps its id, and with it every
 		-- player's own choice of spell for it: first the ones at the same time, then
-		-- the rest of the same kind, phase and target in order of time.
-		local function Group(e) return e.event .. "|" .. (e.phase or 1) .. "|" .. tostring(e.who or "all"):lower() end
+		-- the rest of the same kind and target in order of time. Times are counted from
+		-- the pull, so that it also holds when the note's phases are split differently.
+		local function Group(e) return e.event .. "|" .. tostring(e.who or "all"):lower() end
+		local at = {}
+		for _, e in ipairs(target.entries or {}) do at[e] = ns.AbsoluteTime(target, e) end
+		for _, e in ipairs(timeline.entries) do at[e] = ns.AbsoluteTime(timeline, e) end
 		local before, taken = {}, {}
 		for _, e in ipairs(target.entries or {}) do
 			if e.kind == "event" and e.id then
@@ -645,15 +674,15 @@ function IE.CommitPlanner(timeline, target, name)
 				table.insert(before[Group(e)], e)
 			end
 		end
-		for _, list in pairs(before) do table.sort(list, function(a, b) return a.time < b.time end) end
+		for _, list in pairs(before) do table.sort(list, function(a, b) return at[a] < at[b] end) end
 		local events = {}
 		for _, e in ipairs(timeline.entries) do
 			if e.kind == "event" then table.insert(events, e) end
 		end
-		table.sort(events, function(a, b) return a.time < b.time end)
+		table.sort(events, function(a, b) return at[a] < at[b] end)
 		for _, e in ipairs(events) do
 			for _, old in ipairs(before[Group(e)] or {}) do
-				if not taken[old] and old.time == e.time then
+				if not taken[old] and at[old] == at[e] then
 					e.id, taken[old] = old.id, true
 					break
 				end

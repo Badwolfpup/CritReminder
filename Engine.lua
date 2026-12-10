@@ -38,13 +38,26 @@ local function EntrySound(entry)
 	return ns.db.sound.atZero
 end
 
+--- Does a phase of this run still wait for the boss mod? Not when every phase between
+--- the current one and it is on a timer: those start by the clock.
+local function Waits(run, phase)
+	for p = run.phase + 1, phase do
+		if not run.fixed[p] then return true end
+	end
+	return false
+end
+
 --- Process one run. `quiet` = own (non-note) speech must stay silent this tick.
 --- Returns the soonest entry in its countdown and its remaining time.
 local function TickRun(run, fightTime, quiet)
 	local soonest, soonestRemaining
 	local speak = not quiet
+	-- A phase on a timer starts by itself, boss mod or not.
+	while run.fixed[run.phase + 1] and fightTime >= run.phaseStart[run.phase + 1] do
+		run.phase = run.phase + 1
+	end
 	-- Waiting for the boss mod: a later phase that is overdue slides forward.
-	local nextStart = run.waitSignal and run.phaseStart[run.phase + 1]
+	local nextStart = run.waitSignal and not run.fixed[run.phase + 1] and run.phaseStart[run.phase + 1]
 	if nextStart and fightTime > nextStart then
 		local delta = fightTime - nextStart
 		for p = run.phase + 1, #run.phaseStart do run.phaseStart[p] = run.phaseStart[p] + delta end
@@ -53,7 +66,7 @@ local function TickRun(run, fightTime, quiet)
 		local state = run.state[entry.id]
 		local entryPhase = entry.phase or 1
 		local base = run.phaseStart[entryPhase] or 0
-		if state ~= "fired" and run.waitSignal and entryPhase > run.phase then
+		if state ~= "fired" and run.waitSignal and Waits(run, entryPhase) then
 			-- Not started yet: show as upcoming only.
 			queue[#queue + 1] = entry
 			queueStarts[#queueStarts + 1] = run.start + base
@@ -202,8 +215,11 @@ end
 function Engine:Add(timeline, source)
 	local entries = EntriesFor(timeline)
 	local phases = ns.GetPhases(timeline)
-	local phaseStart = {}
-	for i = 1, #phases do phaseStart[i] = ns.PhaseStart(timeline, i) end
+	local phaseStart, fixed = {}, {}
+	for i = 1, #phases do
+		phaseStart[i] = ns.PhaseStart(timeline, i)
+		fixed[i] = phases[i].fixed == true or nil
+	end
 	local lastTime = 0
 	for _, entry in ipairs(entries) do
 		ns.picked[entry] = nil
@@ -223,6 +239,7 @@ function Engine:Add(timeline, source)
 		lastTime = lastTime,
 		phase = 1,
 		phaseStart = phaseStart,
+		fixed = fixed, -- [phase] = true: starts on a timer, not on the boss mod's signal
 		waitSignal = source == "raid" and #phases > 1 and Engine.HasStageSource(),
 	}
 	if run.isNote then
@@ -265,7 +282,9 @@ function Engine:NextPhase()
 	local now = GetTime()
 	for _, run in ipairs(runs) do
 		local newPhase = math.min(stageCount, #run.phaseStart)
-		if newPhase > run.phase then
+		-- A phase on a timer is entered by the clock (TickRun): the signal for it, a
+		-- moment before or after, changes nothing.
+		if newPhase > run.phase and not run.fixed[newPhase] then
 			local shift = (now - run.start) - run.phaseStart[newPhase]
 			for p = newPhase, #run.phaseStart do run.phaseStart[p] = run.phaseStart[p] + shift end
 			run.phase = newPhase

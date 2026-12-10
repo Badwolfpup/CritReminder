@@ -197,6 +197,11 @@ local function RefreshMode()
 	end
 end
 
+--- A phase on a timer shows the fight's clock: what is added to the time in the box.
+local function Offset()
+	return ns.PhaseOffset(note, draft.phase)
+end
+
 local function SetTime(t, fromSlider)
 	draft.time = ns.Clamp(t, 0, ns.PhaseLength(note, draft.phase))
 	if not fromSlider then slider:SetValue(draft.time) end
@@ -248,6 +253,7 @@ local function Save()
 		errorText:SetText("Invalid time. Use for example 1:25 or 85.")
 		return
 	end
+	t = t - Offset()
 	SetTime(t)
 	if not ReadWarnings() then return end
 
@@ -321,7 +327,7 @@ local function Build()
 	timeLabel:SetPoint("TOPLEFT", 16, -68)
 	timeBox = W.EditBox(win, 60, function(text)
 		local t = ns.ParseTime(text)
-		if t then SetTime(t) end
+		if t then SetTime(t - Offset()) end
 	end)
 	timeBox:SetPoint("LEFT", timeLabel, "RIGHT", 10, 0)
 	slider = CreateFrame("Slider", nil, win)
@@ -342,7 +348,7 @@ local function Build()
 		local t = math.floor(value + 0.5)
 		if t ~= draft.time then
 			SetTime(t, true)
-			timeBox:SetValue(ns.FormatTime(t))
+			timeBox:SetValue(ns.FormatTime(t + Offset()))
 		end
 	end)
 	slider:SetScript("OnMouseWheel", function(self, delta)
@@ -506,7 +512,7 @@ function Dialog:Open(tl, kind, entry, defaultTime)
 	errorText:SetText("")
 	slider:SetMinMaxValues(0, ns.PhaseLength(note, draft.phase))
 	slider:SetValue(draft.time)
-	timeBox:SetValue(ns.FormatTime(draft.time))
+	timeBox:SetValue(ns.FormatTime(draft.time + Offset()))
 	earlyOn = ns.EarlySeconds(draft) > 0
 	earlyBox:SetValue(tostring(draft.early or 10))
 	earlyCheck:Refresh()

@@ -126,6 +126,13 @@ local function TimeToX(t)
 	return t * pps - scrollX
 end
 
+--- Seconds added to the times of the shown phase: a phase on a timer shows the fight's
+--- clock (see ns.PhaseOffset). Entries keep their time from the start of the phase.
+local function Offset()
+	if not selectedTimeline or not ns.IsPhased(selectedTimeline) then return 0 end
+	return ns.PhaseOffset(selectedTimeline, selectedPhase)
+end
+
 --------------------------------------------------------------------------------
 -- Sidebar
 --
@@ -423,7 +430,7 @@ end
 local function ShowDragLabel(marker)
 	dragLabel:ClearAllPoints()
 	dragLabel:SetPoint("BOTTOM", marker, "TOP", 0, 2)
-	dragLabel.text:SetText(ns.FormatTime(marker.entry.time))
+	dragLabel.text:SetText(ns.FormatTime(marker.entry.time + Offset()))
 	dragLabel:SetWidth(dragLabel.text:GetStringWidth() + 12)
 	dragLabel:Show()
 end
@@ -436,7 +443,7 @@ local function Marker_OnDragUpdate(marker)
 		marker.entry.time = t
 		marker.moved = true
 		PositionMarker(marker)
-		if detail.time then detail.time:SetValue(ns.FormatTime(t)) end
+		if detail.time then detail.time:SetValue(ns.FormatTime(t + Offset())) end
 	end
 	ShowDragLabel(marker)
 end
@@ -496,7 +503,7 @@ local function Marker_OnEnter(marker)
 	if marker:GetScript("OnUpdate") then return end
 	local _, name = ns.GetEntryDisplay(marker.entry)
 	GameTooltip:SetOwner(marker, "ANCHOR_TOP")
-	GameTooltip:AddLine(ns.FormatTime(marker.entry.time) .. "  " .. name, 1, 1, 1)
+	GameTooltip:AddLine(ns.FormatTime(marker.entry.time + Offset()) .. "  " .. name, 1, 1, 1)
 	GameTooltip:AddLine("Drag to change time", 0.7, 0.7, 0.7)
 	GameTooltip:Show()
 end
@@ -646,7 +653,7 @@ local function BossMark_OnEnter(mark)
 	-- The game's own description of the spell, where it has one.
 	if GameTooltip.SetSpellByID then GameTooltip:SetSpellByID(a.spellID) end
 	GameTooltip:AddLine(" ")
-	GameTooltip:AddLine((a.approx and "About " or "") .. ns.FormatTime(a.time) .. "  " .. a.name, 0.949, 0.722, 0.294)
+	GameTooltip:AddLine((a.approx and "About " or "") .. ns.FormatTime(a.time + Offset()) .. "  " .. a.name, 0.949, 0.722, 0.294)
 	GameTooltip:AddLine("Cast by " .. a.source, W.C.muted[1], W.C.muted[2], W.C.muted[3])
 	if a.approx then
 		GameTooltip:AddLine("The time moves with the phase changes of this boss.", W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
@@ -868,7 +875,9 @@ local function RefreshTrack()
 	local length = ViewLength()
 	local step = TickStep()
 	local i = 0
-	for t = math.floor(scrollX / pps / step) * step, length, step do
+	-- The steps fall on whole steps of the clock that is shown.
+	local offset = Offset()
+	for t = math.floor((scrollX / pps + offset) / step) * step - offset, length, step do
 		local x = TimeToX(t)
 		if x > trackW + 0.5 then break end
 		if x >= -0.5 then
@@ -879,7 +888,7 @@ local function RefreshTrack()
 			tick.line:SetPoint("BOTTOM", track, "BOTTOMLEFT", x, 0)
 			tick.label:ClearAllPoints()
 			tick.label:SetPoint("TOP", track, "TOPLEFT", x, -2)
-			tick.label:SetText(ns.FormatTime(t))
+			tick.label:SetText(ns.FormatTime(t + offset))
 		end
 	end
 
@@ -1005,7 +1014,7 @@ local function RefreshList()
 		row:SetWidth(listW)
 		row.info:SetText(EntryInfo(entry))
 		row:SetPoint("TOPLEFT", listContent, "TOPLEFT", 0, -(index - 1) * LIST_ROW_H)
-		row.time:SetText(ns.FormatTime(entry.time))
+		row.time:SetText(ns.FormatTime(entry.time + Offset()))
 		row.icon:SetTexture(EntryIcon(entry))
 		local _, name = ns.GetEntryDisplay(entry)
 		row.name:SetText(name)
@@ -1119,7 +1128,7 @@ local function RefreshDetail()
 	end
 
 	Row(detail.timeRow, not auto, 22, 12)
-	if not auto then detail.time:SetValue(ns.FormatTime(entry.time)) end
+	if not auto then detail.time:SetValue(ns.FormatTime(entry.time + Offset())) end
 	Row(detail.autoInfo, auto, 54, 12)
 	if auto then
 		detail.autoInfo:SetText("No fixed time: you are reminded each time it is ready.\n" .. ns.Tracker.Describe(entry.spellID))
@@ -1309,7 +1318,7 @@ local function BuildDetail(parent)
 	detail.time = W.EditBox(detail.timeRow, 60, function(text)
 		local t = ns.ParseTime(text)
 		if t and selectedEntry then
-			selectedEntry.time = ns.Clamp(t, 0, ViewLength())
+			selectedEntry.time = ns.Clamp(t - Offset(), 0, ViewLength())
 			ns.SortEntries(selectedTimeline)
 		end
 		Editor:Refresh()
@@ -2298,7 +2307,7 @@ end
 function Editor.TrackState()
 	local state = {
 		height = track:GetHeight(), trackW = trackW, contentW = contentW, pps = pps, scrollX = scrollX,
-		step = TickStep(), lanes = {}, bands = {}, markers = {},
+		step = TickStep(), lanes = {}, bands = {}, markers = {}, offset = Offset(),
 		boss = { count = bossState.count, rows = bossState.rows, collapsed = bossState.collapsed, marks = {} },
 	}
 	for _, mark in ipairs(bossMarks) do
