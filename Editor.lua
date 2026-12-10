@@ -1256,14 +1256,14 @@ local function RefreshDetail()
 	if entry.kind == "text" then detail.color:Refresh() end
 
 	-- An automatic entry stays quiet while a use planned by hand is close, and shows this.
-	-- Used together with another spell (a rule of the spec, set on the Spell pairs tab).
+	-- Used together with another spell (a rule of the spec, set under Spell combos).
 	local pairText
 	if not isNote and entry.kind == "spell" and entry.spellID and not ns.IsDefensive(entry) then
 		local function Name(id) return C_Spell.GetSpellName(id) or ("Spell " .. id) end
 		local pair = ns.PairOf(entry.spellID)
 		if pair and auto then
 			pairText = "Used together with " .. Name(pair.main) .. ": saved for its planned uses. Shown and said then: "
-				.. Name(pair.say == "with" and pair.with or pair.main) .. "."
+				.. Name(ns.ComboSay(pair.main)) .. "."
 		elseif not auto then
 			local others = {}
 			for _, p in ipairs(ns.PairsOfMain(entry.spellID)) do
@@ -1273,7 +1273,7 @@ local function RefreshDetail()
 		end
 	end
 	Row(detail.pairInfo, pairText ~= nil, 46, 12)
-	if pairText then detail.pairInfo:SetText(pairText .. " Change it on the Spell pairs tab.") end
+	if pairText then detail.pairInfo:SetText(pairText .. " Change it under Spell combos.") end
 	Row(detail.holdRow, auto, 60, 12)
 	if auto then
 		local pair = ns.PairOf(entry.spellID)
@@ -2487,7 +2487,7 @@ local function Build()
 	end
 	frame.tabTimelines = Tab("Timelines", 90, "timelines")
 	frame.tabTimelines:SetPoint("LEFT", frame.titleBar, "LEFT", 130, 0)
-	frame.tabSpells = Tab("Spell pairs", 100, "spells")
+	frame.tabSpells = Tab("Spell combos", 110, "spells")
 	frame.tabSpells:SetPoint("LEFT", frame.tabTimelines, "RIGHT", 4, 0)
 	frame.tabSettings = Tab("Appearance", 100, "settings")
 	frame.tabSettings:SetPoint("LEFT", frame.tabSpells, "RIGHT", 4, 0)
