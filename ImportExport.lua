@@ -639,6 +639,136 @@ function IE.ClashLines(note)
 	return lines
 end
 
+--- What is wrong with a note, as lines to read: uses planned sooner than the cooldown
+--- allows, and (in a group) assigned players who are not there. Returns the lines of
+--- each kind.
+function IE.Issues(note)
+	local missing = {}
+	for _, m in ipairs(ns.Comms.MissingPlayers(note)) do
+		table.insert(missing, ns.Notes.ShortName(m.name))
+	end
+	return IE.ClashLines(note), missing
+end
+
+function IE.IssueCount(note)
+	local clashes, missing = IE.Issues(note)
+	return #clashes + #missing
+end
+
+local MAX_FIXES = 4
+
+--- The list of a note's problems, with a tick box for every talent that would explain a
+--- clash (ticking it sets the talent on the note's player, as under "Players...", and the
+--- note is checked again). Used by the import window and by the "Errors" box.
+function IE.IssuesView(parent, onChange)
+	local W = ns.W
+	local view = CreateFrame("Frame", nil, parent)
+	view.offered, view.checks = {}, {}
+	view.caption = W.Label(view, "Tick the talents these players have, and the plan is checked again:", "GameFontNormalSmall")
+	view.caption:SetPoint("TOPLEFT")
+	for i = 1, MAX_FIXES do
+		local check
+		check = W.Checkbox(view, "", function()
+			local fix = check and check.fix
+			return fix ~= nil and ns.Notes.TalentTaken(fix.player, fix.spellID, fix.talent)
+		end, function(value)
+			local fix = check.fix
+			ns.Notes.SetTalentTaken(fix.player, fix.spellID, fix.talent.spellID, value)
+			view:Set(view.note, view.height, view.canEdit)
+			if onChange then onChange() end
+		end)
+		check:SetPoint("TOPLEFT", 0, -18 - (i - 1) * 22)
+		view.checks[i] = check
+	end
+	view.text = W.Label(view, "", "GameFontRedSmall")
+	-- Larger than the small print: this list is what the leader has to read.
+	local font, _, flags = view.text:GetFont()
+	if font then view.text:SetFont(font, 13, flags) end
+	view.text:SetJustifyH("LEFT")
+	view.text:SetJustifyV("TOP")
+
+	--- Shows the problems of `note` in `height` pixels; what does not fit is counted.
+	function view:Set(note, height, canEdit)
+		if note ~= self.note then self.offered = {} end
+		self.note, self.height, self.canEdit = note, height, canEdit
+		-- A talent that was offered stays listed after it is ticked, so it can be unticked.
+		if canEdit then
+			for _, fix in ipairs(ns.Notes.TalentFixes(note)) do
+				local known = false
+				for _, o in ipairs(self.offered) do
+					if o.player == fix.player and o.spellID == fix.spellID and o.talent == fix.talent then known = true end
+				end
+				if not known and #self.offered < MAX_FIXES then table.insert(self.offered, fix) end
+			end
+		end
+		local boxes = #self.offered
+		self.caption:SetShown(boxes > 0)
+		for i, check in ipairs(self.checks) do
+			local fix = self.offered[i]
+			check.fix = fix
+			check:SetShown(fix ~= nil)
+			if fix then
+				local reduce = fix.talent.reduce
+				check.label:SetText(ns.Notes.ShortName(fix.player.name) .. " has " .. fix.talent.name .. " ("
+					.. ns.GameData.cooldowns[fix.spellID].name .. " " .. ns.FormatTime(reduce) .. " shorter)")
+				check:SetHitRectInsets(0, -(check.label:GetStringWidth() + 8), 0, 0)
+				check:Refresh()
+			end
+		end
+		local top = boxes > 0 and (18 + boxes * 22 + 6) or 0
+		local clashes, missing = IE.Issues(note)
+		local list = {}
+		if #clashes > 0 then
+			local fit = math.max(0, math.floor((height - top) / 15) - 3 - (#missing > 0 and 2 or 0))
+			list[#list + 1] = "Planned sooner than the cooldown allows (" .. #clashes .. "):"
+			for i = 1, math.min(fit, #clashes) do list[#list + 1] = clashes[i] end
+			if #clashes > fit then
+				list[#list + 1] = (fit > 0 and ("and " .. (#clashes - fit) .. " more. ") or "") .. "All are listed in chat after the import."
+			end
+			if boxes == 0 then
+				list[#list + 1] = "A cooldown that is shorter for a player is set under Players..."
+			end
+		elseif boxes > 0 then
+			list[#list + 1] = "|cff60ff60No cooldown is planned too soon now.|r"
+		end
+		if #missing > 0 then
+			list[#list + 1] = "|cffffd060In the note but not in your group: " .. table.concat(missing, ", ")
+				.. ". Ignore it if they are still coming.|r"
+		end
+		self.text:ClearAllPoints()
+		self.text:SetPoint("TOPLEFT", 0, -top)
+		self.text:SetPoint("TOPRIGHT", 0, -top)
+		self.text:SetText(table.concat(list, "\n"))
+	end
+	return view
+end
+
+local issuesBox
+
+--- The "Errors" box of the editor: what is wrong with a saved note, to fix before sending.
+function IE.ShowIssues(note)
+	local W = ns.W
+	if not issuesBox then
+		issuesBox = W.Window("CritReminderIssues", "", 624, 300)
+		issuesBox:SetFrameStrata("DIALOG")
+		issuesBox.view = IE.IssuesView(issuesBox, function()
+			ns:Send("TIMELINES_CHANGED")
+			ns.Editor:Refresh()
+		end)
+		issuesBox.view:SetPoint("TOPLEFT", 14, -40)
+		issuesBox.view:SetPoint("BOTTOMRIGHT", -14, 44)
+		local close = W.Button(issuesBox, "Close", 80, 22, function() issuesBox:Hide() end)
+		close:SetPoint("BOTTOMRIGHT", -14, 12)
+		local players = W.Button(issuesBox, "Players...", 90, 22, function() ns.Roster:Open(issuesBox.note) end)
+		players:SetPoint("RIGHT", close, "LEFT", -6, 0)
+	end
+	issuesBox.note = note
+	issuesBox.title:SetText("Errors: " .. note.name)
+	issuesBox.view:Set(note, 216, not ns.Notes.Locked(note))
+	issuesBox:Show()
+	return issuesBox
+end
+
 function IE.PlannerTargets(timeline)
 	local targets = {}
 	for _, tl in ipairs(ns.db.timelines) do
@@ -701,7 +831,14 @@ function IE.CommitPlanner(timeline, target, name)
 		for _, player in ipairs(timeline.players) do
 			local before = ns.Notes.FindIn(target.players or {}, player.name)
 			if before and before.class == player.class then
+				-- The settings of the note that is replaced, plus what was ticked in this import.
+				local ticked = player.cds
 				player.cds = before.cds
+				for spellID, data in pairs(ticked or {}) do
+					for talentID, taken in pairs(data.talents or {}) do
+						ns.Notes.SetTalentTaken(player, spellID, talentID, taken)
+					end
+				end
 				player.specID = player.specID or before.specID
 				if not player.specID then player.role = before.role or player.role end
 			end
@@ -814,12 +951,8 @@ local function BuildDialog()
 	dialog.choose = choose
 	choose.rows = {}
 	choose.more = W.Label(choose, "", "GameFontDisableSmall")
-	choose.warn = W.Label(choose, "", "GameFontRedSmall")
-	-- Larger than the small print: this list is what the leader has to read.
-	local font, _, flags = choose.warn:GetFont()
-	if font then choose.warn:SetFont(font, 13, flags) end
-	choose.warn:SetJustifyH("LEFT")
-	choose.warn:SetJustifyV("TOP")
+	choose.issues = IE.IssuesView(choose)
+	choose.warn = choose.issues.text
 	local nameLabel = W.Label(choose, "Name:", "GameFontNormalSmall")
 	nameLabel:SetPoint("BOTTOMLEFT", 0, 6)
 	choose.name = W.EditBox(choose, 380)
@@ -861,24 +994,13 @@ local function BuildDialog()
 		choose.more:ClearAllPoints()
 		choose.more:SetPoint("TOPLEFT", 0, -(shown + 1) * 24 - 4)
 		choose.more:SetText(#targets > MAX_ROWS and ("and " .. (#targets - MAX_ROWS) .. " more notes for this boss, not listed") or "")
-		-- Cooldowns planned too close together: as many as fit, the rest go to chat.
+		-- What is wrong with the plan, and the talents that would explain it: as much as
+		-- fits, the rest goes to chat.
 		local top = (shown + 1) * 24 + 4 + (#targets > MAX_ROWS and 16 or 0)
-		local lines = IE.ClashLines(timeline)
-		local text = ""
-		if #lines > 0 then
-			local fit = math.max(0, math.floor((340 - top - 40) / 15) - 3)
-			local list = { "Planned sooner than the cooldown allows (" .. #lines .. "):" }
-			for i = 1, math.min(fit, #lines) do list[#list + 1] = lines[i] end
-			if #lines > fit then
-				list[#list + 1] = (fit > 0 and ("and " .. (#lines - fit) .. " more. ") or "") .. "All are listed in chat after the import."
-			end
-			list[#list + 1] = "A talent that shortens a cooldown is set per player under Players... after the import."
-			text = table.concat(list, "\n")
-		end
-		choose.warn:ClearAllPoints()
-		choose.warn:SetPoint("TOPLEFT", 0, -top - 6)
-		choose.warn:SetPoint("TOPRIGHT", 0, -top - 6)
-		choose.warn:SetText(text)
+		choose.issues:ClearAllPoints()
+		choose.issues:SetPoint("TOPLEFT", 0, -top - 6)
+		choose.issues:SetPoint("BOTTOMRIGHT", 0, 34)
+		choose.issues:Set(timeline, 340 - top - 40, true)
 		dialog.info:SetText(#targets > 0
 			and "There are already raid notes for this boss and difficulty. Make a new note, or replace one of them."
 			or "This plan becomes a new raid note. Give it a name.")

@@ -1735,6 +1735,9 @@ local function RefreshHeader()
 	for _, b in ipairs(header.noteButtons) do b:SetShown(tl.kind == "note" and (not locked or b == header.mySpells)) end
 	header.lockText:SetShown(locked)
 	header.send:SetShown(tl.kind == "note" and not locked)
+	local issues = tl.kind == "note" and ns.ImportExport.IssueCount(tl) or 0
+	header.errors:SetShown(issues > 0)
+	header.errors:SetText("Errors (" .. issues .. ")")
 	header.length:SetValue(ns.FormatTime(ViewLength()))
 	header.lengthLabel:SetText(isRaid and "Phase length:" or "Length (m:ss):")
 	RefreshPhaseBar()
@@ -1920,6 +1923,11 @@ local function BuildHeader(parent)
 		ns.Comms:SendNote(selectedTimeline)
 	end)
 	header.send:SetPoint("LEFT", header.play, "RIGHT", 6, 0)
+	-- Shown only while something is wrong with the note: look before sending.
+	header.errors = W.Button(parent, "", 100, 22, function()
+		ns.ImportExport.ShowIssues(selectedTimeline)
+	end, "danger")
+	header.errors:SetPoint("LEFT", header.send, "RIGHT", 6, 0)
 
 	-- Export/delete share the second row with length/play, clear of the
 	-- spec/active/control widgets on the first row.
@@ -2641,6 +2649,7 @@ local function Build()
 	Tip(header.useControl, "Use in control frame", "Makes this the timeline that Start in the control frame runs.")
 	Tip(header.play, "Play", "Runs the timeline now, as a test or for real. Click again to stop it.")
 	Tip(header.send, "Send to raid", "Sends this note to everyone in your group who has the addon. It replaces their copy; their own spell choices are kept. Must be done before the pull: the game blocks addon messages during a boss fight.")
+	Tip(header.errors, "Errors", "Something in this note does not add up: a cooldown planned again before it is ready, or (in a group) a player who is not there. Click to see what, and to tick a talent that explains it. Worth a look before you send the note.")
 	Tip(header.export, "Export", "Shows the timeline as text to copy, for somebody to paste into Import from text.")
 	Tip(header.delete, "Delete", "Deletes this timeline or note for good, after a question.")
 	Tip(header.spec, "Spec", "The spec this timeline is for. It runs only while you are in that spec; \"All specs\" runs always.")

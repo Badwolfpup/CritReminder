@@ -464,6 +464,32 @@ function Notes.Clashes(note)
 	return clashes
 end
 
+--- Talents that would explain a clash: a talent the player is not set to have, which
+--- shortens the cooldown enough for the planned use. One per player, spell and talent:
+--- { { player, spellID, talent } }. Nothing for a cooldown whose length was typed in.
+function Notes.TalentFixes(note)
+	local fixes, seen = {}, {}
+	for _, clash in ipairs(Notes.Clashes(note)) do
+		local entry = clash.entry
+		local player = Notes.FindPlayer(note, entry.who)
+		local data = ns.GameData.cooldowns[entry.spellID]
+		local typed = player and player.cds and player.cds[entry.spellID] and player.cds[entry.spellID].cd
+		if player and data and not typed then
+			for _, talent in ipairs(data.talents) do
+				local key = Notes.ShortName(player.name) .. ":" .. entry.spellID .. ":" .. talent.spellID
+				local forSpec = not (talent.specs and player.specID and not Contains(talent.specs, player.specID))
+				if not seen[key] and forSpec and (talent.reduce or 0) > 0
+					and not Notes.TalentTaken(player, entry.spellID, talent)
+					and clash.gap >= clash.length - talent.reduce then
+					seen[key] = true
+					table.insert(fixes, { player = player, spellID = entry.spellID, talent = talent })
+				end
+			end
+		end
+	end
+	return fixes
+end
+
 --- Is `who`'s `spellID` free to use at `time` into `phase` of `note`? Phases are placed
 --- at their expected starts. Returns true, or false and a reason ("Ready at P2 0:45" /
 --- "Blocks use at 3:30"). `ignore` is the entry being edited.
