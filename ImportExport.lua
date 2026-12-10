@@ -766,7 +766,7 @@ local dialog
 
 local function BuildDialog()
 	local W = ns.W
-	dialog = W.Window("CritReminderImportExport", "", 520, 400)
+	dialog = W.Window("CritReminderImportExport", "", 624, 440)
 	dialog:SetFrameStrata("DIALOG")
 
 	dialog.info = W.Label(dialog, "", "GameFontNormalSmall")
@@ -786,7 +786,7 @@ local function BuildDialog()
 	box:SetMaxLetters(0) -- no length limit
 	box:SetAutoFocus(false)
 	box:SetFontObject(ChatFontNormal)
-	box:SetWidth(460)
+	box:SetWidth(564)
 	box:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
 	box:SetScript("OnTextChanged", function(self, userInput)
 		if dialog.mode == "export" and userInput then
@@ -815,6 +815,9 @@ local function BuildDialog()
 	choose.rows = {}
 	choose.more = W.Label(choose, "", "GameFontDisableSmall")
 	choose.warn = W.Label(choose, "", "GameFontRedSmall")
+	-- Larger than the small print: this list is what the leader has to read.
+	local font, _, flags = choose.warn:GetFont()
+	if font then choose.warn:SetFont(font, 13, flags) end
 	choose.warn:SetJustifyH("LEFT")
 	choose.warn:SetJustifyV("TOP")
 	local nameLabel = W.Label(choose, "Name:", "GameFontNormalSmall")
@@ -863,12 +866,13 @@ local function BuildDialog()
 		local lines = IE.ClashLines(timeline)
 		local text = ""
 		if #lines > 0 then
-			local fit = math.max(0, math.floor((300 - top - 40) / 12) - 2)
+			local fit = math.max(0, math.floor((340 - top - 40) / 15) - 3)
 			local list = { "Planned sooner than the cooldown allows (" .. #lines .. "):" }
 			for i = 1, math.min(fit, #lines) do list[#list + 1] = lines[i] end
 			if #lines > fit then
 				list[#list + 1] = (fit > 0 and ("and " .. (#lines - fit) .. " more. ") or "") .. "All are listed in chat after the import."
 			end
+			list[#list + 1] = "A talent that shortens a cooldown is set per player under Players... after the import."
 			text = table.concat(list, "\n")
 		end
 		choose.warn:ClearAllPoints()
