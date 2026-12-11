@@ -342,16 +342,52 @@ local reviewing = false
 --- Report missing players of `notes`. Where a replacement is in the group, ask whether
 --- to swap (one question at a time). onDone(changed) runs after the last answer with
 --- the notes that were changed.
-ReviewMissing = function(notes, onDone)
-	local questions, changed, isChanged = {}, {}, {}
-	for _, note in ipairs(notes) do
-		for _, missing in ipairs(Comms.MissingPlayers(note)) do
-			table.insert(questions, { note = note, missing = missing })
+--- Is the player who changed role and took another's place in `note` (note.before) back
+--- in the old role in the group, or gone from it? Then the note can go back.
+function Comms.BeforeDue(note)
+	local before = note.before
+	if not before or not IsInGroup() then return false end
+	for _, m in ipairs(ns.Roster.GroupMembers()) do
+		if ns.Notes.ShortName(m.name) == before.player then
+			return m.role == before.was
 		end
 	end
+	return true
+end
+
+ReviewMissing = function(notes, onDone)
+	local questions, changed, isChanged = {}, {}, {}
 	local offer = not reviewing -- one round of questions at a time
 	local index = 0
-	local function Next()
+	local Next
+	-- First: notes to take back to how they were before a role swap. Then who is missing.
+	local restore = {}
+	for _, note in ipairs(notes) do
+		if offer and Comms.BeforeDue(note) then table.insert(restore, note) end
+	end
+	local function Missing()
+		for _, note in ipairs(notes) do
+			for _, missing in ipairs(Comms.MissingPlayers(note)) do
+				table.insert(questions, { note = note, missing = missing })
+			end
+		end
+		Next()
+	end
+	local function NextRestore()
+		local note = table.remove(restore, 1)
+		if not note then return Missing() end
+		local before = note.before
+		ns.Roster.AskRestore(note, function(yes)
+			if yes and ns.Notes.Restore(note) then
+				ns.Print(string.format("\"%s\" is as it was before %s took %s's place.", note.name, before.player, before.missing))
+				isChanged[note] = true
+				table.insert(changed, note)
+				ns:Send("TIMELINES_CHANGED")
+			end
+			NextRestore()
+		end)
+	end
+	Next = function()
 		index = index + 1
 		local q = questions[index]
 		if not q then
@@ -393,7 +429,7 @@ ReviewMissing = function(notes, onDone)
 		end)
 	end
 	if offer then reviewing = true end
-	Next()
+	NextRestore()
 end
 
 --- Print this player's problems with `notes` (default: the active notes) and tell the group.

@@ -457,9 +457,50 @@ function Notes.SwapCandidates(note, player, pool)
 	return list
 end
 
+local function Deep(value)
+	if type(value) ~= "table" then return value end
+	local copy = {}
+	for k, v in pairs(value) do copy[k] = Deep(v) end
+	return copy
+end
+
+--- Before a player who changed role takes someone's place (a DPS who goes healer for a
+--- while), the note is kept as it was: `note.before` = { player, was, now, missing,
+--- entries, players }. Never sent or exported. When that player is back in the old role
+--- (or gone) the leader is asked whether to go back to it (Notes.Restore), and plans on
+--- from there: whoever comes instead of the lost healer may be another class. One copy
+--- only: a second such swap keeps the first, so going back undoes both.
+function Notes.KeepBefore(note, newPlayer, oldName)
+	if note.before then return end
+	note.before = {
+		player = Notes.ShortName(newPlayer.name), was = newPlayer.was, now = newPlayer.role,
+		missing = Notes.ShortName(oldName),
+		entries = Deep(note.entries), players = Deep(note.players or {}),
+	}
+end
+
+--- Back to the note as it was before the swap; what was changed in it since is lost.
+--- Entries that are still there keep their tables (a selected entry stays valid).
+function Notes.Restore(note)
+	local before = note.before
+	if not before then return false end
+	local byId = {}
+	for _, e in ipairs(note.entries) do byId[e.id] = e end
+	local entries = {}
+	for _, saved in ipairs(before.entries) do
+		local e = byId[saved.id] or {}
+		for k in pairs(e) do e[k] = nil end
+		for k, v in pairs(saved) do e[k] = v end
+		table.insert(entries, e)
+	end
+	note.entries, note.players, note.before = entries, before.players, nil
+	return true
+end
+
 --- Give everything assigned to `oldName` to `newPlayer`. The old player stays in the
 --- note's player list (benched), so swapping back later is one click too.
 function Notes.SwapPlayer(note, oldName, newPlayer)
+	if newPlayer.was then Notes.KeepBefore(note, newPlayer, oldName) end
 	local old = Notes.FindPlayer(note, oldName)
 	local new, added = Notes.AddPlayer(note, newPlayer)
 	if not added and new ~= newPlayer and newPlayer.was and new.role ~= newPlayer.role then

@@ -360,6 +360,10 @@ function Roster:Refresh()
 	win.title:SetText(editNote and ("Players - " .. editNote.name) or "Raid roster")
 	libraryBar:SetShown(not editNote)
 	noteBar:SetShown(editNote ~= nil)
+	local before = editNote and editNote.before
+	noteBar.undo:SetShown(before ~= nil)
+	noteBar.hint:SetShown(before == nil)
+	if before then noteBar.undo:SetText("Back to before " .. before.player .. " took " .. before.missing .. "'s place") end
 	rosterMenu:Refresh()
 	nameBox:SetValue(roster.name)
 	deleteButton:SetEnabled(#ns.db.rosters > 1)
@@ -482,6 +486,16 @@ local function Build()
 	addFrom:SetPoint("LEFT")
 	local noteHint = W.Label(noteBar, "These players are sent with the note. More than a full raid is fine.", "GameFontDisableSmall")
 	noteHint:SetPoint("LEFT", addFrom, "RIGHT", 10, 0)
+	-- After a player who changed role took someone's place: back to the note before it.
+	local undo = W.Button(noteBar, "", 300, 22, function()
+		if ns.Notes.Restore(editNote) then
+			ns:Send("TIMELINES_CHANGED")
+			Roster:Refresh()
+		end
+	end)
+	undo:SetPoint("LEFT", addFrom, "RIGHT", 10, 0)
+	ns.Editor.Tip(undo, "Go back", "The note was kept as it was before this player changed role and took another's place. This goes back to it: everyone has their own entries and role again. What was changed in the note since then is lost.")
+	noteBar.undo, noteBar.hint = undo, noteHint
 
 	local import = W.Button(win, "Import from group", 150, 22, function()
 		Roster.ImportGroup(List())
@@ -572,9 +586,7 @@ local function AnswerAsk(choice)
 	if callback then callback(choice) end
 end
 
---- Ask whether one of `candidates` should take over `name`'s entries in `note`.
---- onChoice(player) runs with the chosen candidate, or nil when skipped or closed.
-function Roster.AskSwap(note, name, detail, candidates, onChoice)
+local function AskWindow()
 	local W = ns.W
 	if not ask then
 		ask = W.Window("CritReminderSwap", "Replace player", 420, 230)
@@ -590,6 +602,44 @@ function Roster.AskSwap(note, name, detail, candidates, onChoice)
 		ask:SetScript("OnHide", function() AnswerAsk(nil) end) -- closed with x or Escape
 	end
 	AnswerAsk(nil) -- a question still open is skipped
+	for _, b in ipairs(ask.buttons) do b:Hide() end
+end
+
+local function AskButton(i, text, value)
+	local b = ask.buttons[i]
+	if not b then
+		b = ns.W.Button(ask, "", 100, 24, function(self) AnswerAsk(self.player) end, "primary")
+		if i == 1 then
+			b:SetPoint("BOTTOMLEFT", 16, 14)
+		else
+			b:SetPoint("LEFT", ask.buttons[i - 1], "RIGHT", 6, 0)
+		end
+		ask.buttons[i] = b
+	end
+	b.player = value
+	b:SetText(text)
+	b:Show()
+end
+
+--- Ask whether `note` should go back to how it was before a player who changed role took
+--- someone's place (note.before). onChoice(true) on yes, nil when skipped or closed.
+function Roster.AskRestore(note, onChoice)
+	local before = note.before
+	AskWindow()
+	ask.title:SetText("Go back")
+	ask.text:SetText(string.format("%s is no longer %s here.\n\nGo back to \"%s\" as it was before %s took %s's place? %s's entries are %s's again and %s is %s in the note. What was changed in the note since then is lost.",
+		before.player, RoleLabel(before.now), note.name, before.player, before.missing,
+		before.missing, before.missing, before.player, RoleLabel(before.was)))
+	AskButton(1, "Go back", true)
+	askPending = onChoice
+	ask:Show()
+end
+
+--- Ask whether one of `candidates` should take over `name`'s entries in `note`.
+--- onChoice(player) runs with the chosen candidate, or nil when skipped or closed.
+function Roster.AskSwap(note, name, detail, candidates, onChoice)
+	AskWindow()
+	ask.title:SetText("Replace player")
 	local short = ns.Notes.ShortName(name)
 	local text = string.format("%s is not in the group (%s).\n\nGive %s's entries in \"%s\" to someone here and send the note again?",
 		short, detail, short, note.name)
@@ -605,21 +655,8 @@ function Roster.AskSwap(note, name, detail, candidates, onChoice)
 		end
 	end
 	ask.text:SetText(text)
-	for _, b in ipairs(ask.buttons) do b:Hide() end
 	for i = 1, math.min(#candidates, 3) do
-		local b = ask.buttons[i]
-		if not b then
-			b = W.Button(ask, "", 100, 24, function(self) AnswerAsk(self.player) end, "primary")
-			if i == 1 then
-				b:SetPoint("BOTTOMLEFT", 16, 14)
-			else
-				b:SetPoint("LEFT", ask.buttons[i - 1], "RIGHT", 6, 0)
-			end
-			ask.buttons[i] = b
-		end
-		b.player = candidates[i]
-		b:SetText(ns.Notes.ShortName(candidates[i].name))
-		b:Show()
+		AskButton(i, ns.Notes.ShortName(candidates[i].name), candidates[i])
 	end
 	askPending = onChoice
 	ask:Show()
