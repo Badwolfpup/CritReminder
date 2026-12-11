@@ -183,6 +183,31 @@ local function Draw()
 		end
 	end
 
+	-- Last row: the raid events of the note, where everyone is told to use a defensive.
+	local eventY = y + #state.rows * ROW_H
+	for _, entry in ipairs(note.entries) do
+		if entry.kind == "event" then
+			local at = ns.AbsoluteTime(note, entry)
+			local x = X(at)
+			if x then
+				local big = entry.event == "big"
+				local colour = big and W.C.danger or W.C.gold
+				local bar = Bar()
+				bar:SetSize(8, ROW_H - 6)
+				bar:SetPoint("TOPLEFT", win.track, "TOPLEFT", x, -eventY - 3)
+				bar.fill:SetColorTexture(colour[1], colour[2], colour[3], 1)
+				local event = ns.Notes.GetEvent(entry.event)
+				bar.tipTitle = (event and event.label or entry.event) .. "  " .. ns.FormatTime(at)
+				bar.tipBody = "Raid event for " .. ns.Notes.TargetLabel(entry.who or "all"):lower()
+					.. ((entry.who or "all") == "all" and (big or entry.event == "defensive") and " (not shown to tanks)" or "")
+					.. ": each player is shown their own defensive."
+				local label = Text("GameFontHighlightSmall")
+				label:SetPoint("TOPLEFT", win.track, "TOPLEFT", x + 11, -eventY - 6)
+				label.text:SetText(big and "Big" or (entry.event == "defensive" and "Def" or (event and event.label or "")))
+			end
+		end
+	end
+
 	local last = math.min(state.offset + PAGE, state.length)
 	win.position:SetText(ns.FormatTime(state.offset) .. " to " .. ns.FormatTime(last) .. " of " .. ns.FormatTime(state.length))
 	win.back:SetEnabled(state.offset > 0)
@@ -241,7 +266,7 @@ local function Build()
 		ns.Editor.Tip(button, "Show " .. minutes .. " min", "How much of the fight is in view at once. Fewer minutes spread the icons out.")
 		win.zooms[i] = button
 	end
-	win.legend = W.Label(win, "Red: extreme damage (Big defensive). Gold: large (Defensive).", "GameFontDisableSmall")
+	win.legend = W.Label(win, "Red: extreme damage, Big defensive. Gold: large damage, Defensive.", "GameFontDisableSmall")
 	win.legend:SetPoint("LEFT", win.zooms[#ZOOMS], "RIGHT", 16, 0)
 
 	win.save = W.Button(win, "Save as raid note...", 150, 22, function()
@@ -291,10 +316,10 @@ function Preview.Show(note, uses, groupCount)
 	local length = 0
 	for i = 1, #ns.GetPhases(note) do length = ns.PhaseStart(note, i) + ns.GetPhases(note)[i].length end
 	state = { note = note, uses = shown, data = data, rows = names, offset = 0, length = length }
-	state.height = 16 + ROW_H * (2 + #names)
+	state.height = 16 + ROW_H * (3 + #names)
 
 	local fixed = { "Time", "Boss", "Damage" }
-	for i = 1, math.max(#win.names, #names + 3) do
+	for i = 1, math.max(#win.names, #names + 4) do
 		local label = win.names[i]
 		if not label then
 			label = W.Label(win.labels, "")
@@ -303,11 +328,14 @@ function Preview.Show(note, uses, groupCount)
 			win.names[i] = label
 		end
 		local name = names[i - 3]
-		label:SetShown(i <= #names + 3)
+		label:SetShown(i <= #names + 4)
 		label:ClearAllPoints()
 		label:SetPoint("TOPLEFT", 0, i == 1 and 0 or -(16 + (i - 2) * ROW_H + 5))
 		if i <= 3 then
 			label:SetText(fixed[i])
+			label:SetTextColor(W.C.muted[1], W.C.muted[2], W.C.muted[3])
+		elseif i == #names + 4 then
+			label:SetText("Defensives")
 			label:SetTextColor(W.C.muted[1], W.C.muted[2], W.C.muted[3])
 		elseif name then
 			label:SetTextColor(W.C.text[1], W.C.text[2], W.C.text[3])
