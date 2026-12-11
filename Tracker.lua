@@ -263,20 +263,15 @@ local function NextUse(spellID, now)
 	return soonest
 end
 
---- Seconds until the raid note's next "Use CDs" that this spell is one of the player's
---- spells for (their order for that event), and that has not come yet; or nil.
-local function NextCall(spellID, now)
-	local function Has(list)
-		for _, id in ipairs(list or {}) do
-			if id == spellID then return true end
-		end
-		return false
-	end
+--- Seconds until the raid note's next "Use CDs" for this player that has not come yet,
+--- or nil. Every tracked spell is saved for it (the user, 2026-12-11: only what is
+--- tracked counts, not the Use CDs list of CD priority).
+local function NextCall(now)
 	local soonest
 	for _, run in ipairs(ns.Engine:GetRuns()) do
 		local fightTime = now - run.start
 		for _, e in ipairs(run.entries) do
-			if e.useCDs and run.state[e.id] ~= "fired" and Has(e.defList) then
+			if e.useCDs and run.state[e.id] ~= "fired" then
 				local remaining = (run.phaseStart[e.phase or 1] or 0) + e.time - fightTime
 				if not soonest or remaining < soonest then soonest = remaining end
 			end
@@ -288,7 +283,7 @@ end
 --- Is the spell saved for a "Use CDs" of the raid note: one that comes before the spell
 --- would be back, or within PAIR_WINDOW seconds while its length is not measured?
 local function Called(spellID, now)
-	local remaining = NextCall(spellID, now)
+	local remaining = NextCall(now)
 	return remaining ~= nil and remaining <= (Tracker.Length(spellID) or PAIR_WINDOW)
 end
 

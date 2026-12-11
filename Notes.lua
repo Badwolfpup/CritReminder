@@ -315,8 +315,7 @@ function Notes.BuildView(note, myName, myRole)
 				v.kind, v.role, v.defList, v.spellID = "spell", "def", order, order[1]
 				if e.event == "offensive" then
 					v.noneText, v.noneWord = Notes.GetEvent(e.event).label, "ev_offensive"
-					-- The player's tracked spells of this order are saved for it (Tracker).
-					v.useCDs = true
+					v.useCDs = true -- the player's tracked spells are saved for it (Tracker)
 				end
 				CopyWarnings(e, v)
 			elseif e.kind == "event" then
@@ -325,6 +324,7 @@ function Notes.BuildView(note, myName, myRole)
 					v.kind, v.text = "text", (e.text and e.text ~= "") and e.text or (event and event.label or "?")
 					v.color = { 1, 1, 1 }
 					if event and (not e.text or e.text == "") then v.word = "ev_" .. event.key end
+					if e.event == "offensive" then v.useCDs = true end
 				end
 				CopyWarnings(e, v)
 			elseif e.kind == "text" then

@@ -457,24 +457,19 @@ end
 --- A note with a "Use CDs" for this player counts on their automatic tracking, which saves
 --- the tracked spells for it. Why that will not happen, per such note:
 --- { note, reason }: "off" = tracking is switched off for the note's raid difficulty,
---- "none" = no tracked spell is one of the player's spells for a Use CDs of the note.
+--- "none" = the player tracks no spell at all (one is enough: tracked spells are offensive).
 function Comms.CheckMyTracking(notes)
 	local me, role = ns.PlayerName(), ns.Notes.MyRole()
 	local problems = {}
 	for _, note in ipairs(notes or NotesToCheck()) do
-		local called, covered = false, false
+		local called = false
 		for _, e in ipairs(note.entries) do
-			if e.kind == "event" and e.event == "offensive" and ns.Notes.AppliesTo(e, me, role) then
-				called = true
-				for _, id in ipairs(ns.Notes.EventOrder(note, e)) do
-					if id > 0 and ns.Tracker.IsTracked(id) then covered = true end
-				end
-			end
+			if e.kind == "event" and e.event == "offensive" and ns.Notes.AppliesTo(e, me, role) then called = true end
 		end
 		if called then
 			if not ns.Tracker.IsOn(ns.Tracker.RaidContext(note.difficultyID)) then
 				table.insert(problems, { note = note, reason = "off" })
-			elseif not covered then
+			elseif #ns.Tracker.List() == 0 then
 				table.insert(problems, { note = note, reason = "none" })
 			end
 		end
@@ -486,7 +481,7 @@ end
 local function TrackingText(who, reason, noteName)
 	local subject = who and (who .. " has") or "You have"
 	local what = reason == "off" and "automatic CD tracking switched off for this raid difficulty"
-		or "no automatically tracked spell among the Use CDs spells"
+		or "no automatically tracked offensive cooldown"
 	return string.format("%s %s. \"%s\" has Use CDs events that count on it.", subject, what, noteName)
 end
 
@@ -494,7 +489,7 @@ local function ReportTracking(notes)
 	local channel = GroupChannel()
 	for _, p in ipairs(Comms.CheckMyTracking(notes)) do
 		ns.Print("|cffff6060Raid note:|r " .. TrackingText(nil, p.reason, p.note.name)
-			.. " Set it under Preferences > Auto tracking and CD priority.")
+			.. " Set it under Preferences > Auto tracking.")
 		if channel then
 			Queue(channel, string.format("T:%s:%s:%s", p.note.author or "", p.reason, (p.note.name:gsub("[:\r\n]", " "))))
 		end
