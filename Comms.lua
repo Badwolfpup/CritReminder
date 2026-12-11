@@ -372,6 +372,14 @@ ReviewMissing = function(notes, onDone)
 				ns.Notes.SwapPlayer(q.note, q.missing.name, player)
 				ns.Print(string.format("%s takes %s's place in \"%s\".", DisplayName(player.name),
 					DisplayName(q.missing.name), q.note.name))
+				local cannot = 0
+				for _, item in ipairs(ns.Notes.Impossible(q.note)) do
+					if ns.Notes.ShortName(item.entry.who) == ns.Notes.ShortName(player.name) then cannot = cannot + 1 end
+				end
+				if cannot > 0 then
+					ns.Print(string.format("|cffff6060Raid note:|r %d of %s's earlier entries cannot be cast in the new role. See \"Errors\" in the note.",
+						cannot, DisplayName(player.name)))
+				end
 				if not isChanged[q.note] then
 					isChanged[q.note] = true
 					table.insert(changed, q.note)

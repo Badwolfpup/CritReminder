@@ -33,6 +33,13 @@ Notes.ROLES = {
 	{ key = "DAMAGER", label = "DPS" },
 }
 
+function Notes.RoleLabel(role)
+	for _, r in ipairs(Notes.ROLES) do
+		if r.key == role then return r.label end
+	end
+	return role or "?"
+end
+
 Notes.TARGET_LABELS = { all = "Everyone", TANK = "Tanks", HEALER = "Healers", DAMAGER = "DPS" }
 
 -- Hold warnings are text only: shown from HOLD_LEAD seconds before their time, for HOLD_SHOW seconds.
@@ -417,6 +424,9 @@ end
 
 --- Players from `pool` who could take over `player`'s place in the note: same class, no
 --- entries of their own in the note, and able to have every cooldown assigned to `player`.
+--- A player whose role in the group is not the one the note has for them (a DPS who went
+--- healer; `was` / `fromGroup` set by Roster.GroupPlayers) counts in the new role, also
+--- with entries of their own: those they can no longer cast are for Notes.Impossible.
 function Notes.SwapCandidates(note, player, pool)
 	local needed = {}
 	for _, e in ipairs(Notes.EntriesFor(note, player.name)) do
@@ -425,17 +435,23 @@ function Notes.SwapCandidates(note, player, pool)
 	local list, seen = {}, { [Notes.ShortName(player.name) or ""] = true }
 	for _, candidate in ipairs(pool) do
 		local short = Notes.ShortName(candidate.name)
-		if short and not seen[short] and candidate.class == player.class and #Notes.EntriesFor(note, candidate.name) == 0 then
+		if short and not seen[short] and candidate.class == player.class then
 			seen[short] = true
 			-- The note's own record of the candidate wins (the leader may have set talents there).
 			local record = Notes.FindPlayer(note, candidate.name) or candidate
+			if record ~= candidate and (candidate.was or candidate.fromGroup) and candidate.role ~= record.role then
+				local now = Notes.CopyPlayer(record)
+				now.role, now.specID, now.was = candidate.role, candidate.specID, record.role
+				record = now
+			end
+			local free = #Notes.EntriesFor(note, candidate.name) == 0 or record.was ~= nil
 			local has = {}
 			for _, spellID in ipairs(Notes.PlayerCooldowns(record)) do has[spellID] = true end
 			local ok = true
 			for spellID in pairs(needed) do
 				if not has[spellID] then ok = false end
 			end
-			if ok then table.insert(list, record) end
+			if ok and free then table.insert(list, record) end
 		end
 	end
 	return list
@@ -446,7 +462,10 @@ end
 function Notes.SwapPlayer(note, oldName, newPlayer)
 	local old = Notes.FindPlayer(note, oldName)
 	local new, added = Notes.AddPlayer(note, newPlayer)
-	if added and old and not new.specID and new.class == old.class and new.role == old.role then
+	if not added and new ~= newPlayer and newPlayer.was and new.role ~= newPlayer.role then
+		new.role, new.specID = newPlayer.role, newPlayer.specID -- the role they have in the group now
+	end
+	if old and not new.specID and new.class == old.class and new.role == old.role then
 		new.specID = old.specID -- same class and role: assume the same spec until told otherwise
 	end
 	for _, e in ipairs(Notes.EntriesFor(note, oldName)) do
@@ -458,6 +477,25 @@ function Notes.SwapPlayer(note, oldName, newPlayer)
 		if e.target and Notes.ShortName(e.target) == short then e.target = new.name end
 	end
 	return new
+end
+
+--- Cooldowns planned for a player who cannot have them as the note has that player (the
+--- spec, or the role where no spec is set): { entry, player }. Seen after a DPS took a
+--- healer's place and still has rows from before.
+function Notes.Impossible(note)
+	local list, has = {}, {}
+	for _, e in ipairs(note.entries) do
+		local player = e.kind == "cd" and e.spellID and ns.GameData.cooldowns[e.spellID]
+			and Notes.IsPlayerTarget(e.who) and Notes.FindPlayer(note, e.who)
+		if player then
+			if not has[player] then
+				has[player] = {}
+				for _, spellID in ipairs(Notes.PlayerCooldowns(player)) do has[player][spellID] = true end
+			end
+			if not has[player][e.spellID] then table.insert(list, { entry = e, player = player }) end
+		end
+	end
+	return list
 end
 
 --- Uses of a cooldown that come sooner after the same player's previous use of it than

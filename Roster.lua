@@ -161,12 +161,20 @@ function Roster.GroupPlayers()
 	local list = {}
 	for _, m in ipairs(Roster.GroupMembers()) do
 		local known = ns.Notes.FindIn(Roster.Players(), m.name)
-		if known and known.class == m.class then
+		local real = m.role == "TANK" or m.role == "HEALER" or m.role == "DAMAGER"
+		if known and known.class == m.class and real and known.role ~= m.role then
+			-- The role the player has in the group now wins over the saved one (a DPS who
+			-- went healer): a copy, the roster is not changed. `was` = the saved role.
+			local now = ns.Notes.CopyPlayer(known)
+			now.role, now.was = m.role, known.role
+			AutoSpec(now)
+			table.insert(list, now)
+		elseif known and known.class == m.class then
 			table.insert(list, known)
 		elseif m.class then
 			local role = m.role
 			if role ~= "TANK" and role ~= "HEALER" and role ~= "DAMAGER" then role = "DAMAGER" end
-			local player = { name = m.name, class = m.class, role = role }
+			local player = { name = m.name, class = m.class, role = role, fromGroup = real or nil }
 			AutoSpec(player)
 			table.insert(list, player)
 		end
@@ -253,21 +261,24 @@ Roster.CooldownMenu = CooldownMenu
 --- itself (benched players), the active raid roster and the current group.
 local function SwapPool()
 	local pool = {}
+	-- The group first: the role a player has there now is the one that counts.
+	for _, p in ipairs(Roster.GroupPlayers()) do table.insert(pool, p) end
 	for _, p in ipairs(editNote.players or {}) do table.insert(pool, p) end
 	for _, p in ipairs(Roster.Players()) do table.insert(pool, p) end
-	for _, p in ipairs(Roster.GroupPlayers()) do table.insert(pool, p) end
 	return pool
 end
 
 local function SwapMenu(player, root)
 	local candidates = ns.Notes.SwapCandidates(editNote, player, SwapPool())
 	if #candidates == 0 then
-		root:CreateTitle("Nobody of the same class without entries of their own")
+		root:CreateTitle("Nobody of the same class who can take them over")
 		return
 	end
 	root:CreateTitle("Give " .. ns.Notes.ShortName(player.name) .. "'s entries to")
 	for _, candidate in ipairs(candidates) do
-		root:CreateButton(ns.ClassColored(candidate.class, ns.Notes.ShortName(candidate.name)), function()
+		local label = ns.ClassColored(candidate.class, ns.Notes.ShortName(candidate.name))
+		if candidate.was then label = label .. " (now " .. RoleLabel(candidate.role) .. ", was " .. RoleLabel(candidate.was) .. ")" end
+		root:CreateButton(label, function()
 			ns.Notes.SwapPlayer(editNote, player.name, candidate)
 			ns:Send("TIMELINES_CHANGED")
 			Roster:Refresh()
@@ -566,7 +577,7 @@ end
 function Roster.AskSwap(note, name, detail, candidates, onChoice)
 	local W = ns.W
 	if not ask then
-		ask = W.Window("CritReminderSwap", "Replace player", 420, 170)
+		ask = W.Window("CritReminderSwap", "Replace player", 420, 230)
 		ask:SetFrameStrata("DIALOG")
 		ask.text = W.Label(ask, "")
 		ask.text:SetPoint("TOPLEFT", 16, -40)
@@ -580,8 +591,20 @@ function Roster.AskSwap(note, name, detail, candidates, onChoice)
 	end
 	AnswerAsk(nil) -- a question still open is skipped
 	local short = ns.Notes.ShortName(name)
-	ask.text:SetText(string.format("%s is not in the group (%s).\n\nGive %s's entries in \"%s\" to someone here and send the note again?",
-		short, detail, short, note.name))
+	local text = string.format("%s is not in the group (%s).\n\nGive %s's entries in \"%s\" to someone here and send the note again?",
+		short, detail, short, note.name)
+	-- A player whose role in the group is not the one the note has for them.
+	for i = 1, math.min(#candidates, 3) do
+		local c = candidates[i]
+		if c.was then
+			text = text .. string.format("\n\n%s is %s now (%s in the note).", ns.Notes.ShortName(c.name), RoleLabel(c.role), RoleLabel(c.was))
+			if #ns.Notes.EntriesFor(note, c.name) > 0 then
+				text = text .. " The entries they already have stay theirs: what they cannot cast as "
+					.. RoleLabel(c.role) .. " is listed under Errors."
+			end
+		end
+	end
+	ask.text:SetText(text)
 	for _, b in ipairs(ask.buttons) do b:Hide() end
 	for i = 1, math.min(#candidates, 3) do
 		local b = ask.buttons[i]

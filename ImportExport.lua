@@ -683,18 +683,26 @@ end
 
 --- What is wrong with a note, as lines to read: uses planned sooner than the cooldown
 --- allows, and (in a group) assigned players who are not there. Returns the lines of
---- each kind.
+--- each kind, and third the cooldowns planned for a player who cannot have them in the
+--- role or spec the note has for them.
 function IE.Issues(note)
 	local missing = {}
 	for _, m in ipairs(ns.Comms.MissingPlayers(note)) do
 		table.insert(missing, ns.Notes.ShortName(m.name))
 	end
-	return IE.ClashLines(note), missing
+	local cannot = {}
+	for _, item in ipairs(ns.Notes.Impossible(note)) do
+		local entry, player = item.entry, item.player
+		table.insert(cannot, ns.Notes.ShortName(entry.who) .. ": " .. ns.GameData.cooldowns[entry.spellID].name
+			.. " at " .. ns.FormatPhaseTime(note, entry.phase, entry.time) .. " cannot be cast as "
+			.. ns.Notes.RoleLabel(player.role))
+	end
+	return IE.ClashLines(note), missing, cannot
 end
 
 function IE.IssueCount(note)
-	local clashes, missing = IE.Issues(note)
-	return #clashes + #missing
+	local clashes, missing, cannot = IE.Issues(note)
+	return #clashes + #missing + #cannot
 end
 
 local MAX_FIXES = 4
@@ -758,10 +766,16 @@ function IE.IssuesView(parent, onChange)
 			end
 		end
 		local top = boxes > 0 and (18 + boxes * 22 + 6) or 0
-		local clashes, missing = IE.Issues(note)
+		local clashes, missing, cannot = IE.Issues(note)
 		local list = {}
+		if #cannot > 0 then
+			list[#list + 1] = "Planned for a player who cannot cast it in the role the note has for them (" .. #cannot .. "):"
+			for index = 1, math.min(4, #cannot) do list[#list + 1] = cannot[index] end
+			if #cannot > 4 then list[#list + 1] = "and " .. (#cannot - 4) .. " more." end
+			list[#list + 1] = "Move or remove them, or set the player's role back under Players..."
+		end
 		if #clashes > 0 then
-			local fit = math.max(0, math.floor((height - top) / 15) - 3 - (#missing > 0 and 2 or 0))
+			local fit = math.max(0, math.floor((height - top) / 15) - 3 - (#missing > 0 and 2 or 0) - (#cannot > 0 and math.min(4, #cannot) + 2 or 0))
 			list[#list + 1] = "Planned sooner than the cooldown allows (" .. #clashes .. "):"
 			for i = 1, math.min(fit, #clashes) do list[#list + 1] = clashes[i] end
 			if #clashes > fit then
