@@ -354,16 +354,17 @@ function Tab:Build(parent)
 	Tip(panel.even, "Split evenly", "Deals the players out again: a tank in each group where there are enough, the healers shared evenly, and melee and ranged damage dealers shared evenly. Change single players with their group button.")
 
 	panel.generate = W.Button(panel, "Generate", LEFT_W - 20, 26, function()
-		local note, err = Tab.Generate()
+		local note, uses = Tab.Generate()
 		if note then
 			panel.status:SetText("")
-			ns.ImportExport.ShowGenerated(note)
+			local groups = Groups(Boss())
+			ns.GeneratePreview.Show(note, uses, #Splits(Boss()) > 0 and groups.count or 1)
 		else
-			panel.status:SetText(err or "")
+			panel.status:SetText(type(uses) == "string" and uses or "")
 		end
 	end, "primary")
 	panel.generate:SetPoint("TOPLEFT", panel.groups, "BOTTOMLEFT", 0, -18)
-	Tip(panel.generate, "Generate", "Plans the note and asks whether it becomes a new raid note or replaces one of your saved notes for this boss. Nothing is sent to anyone.")
+	Tip(panel.generate, "Generate", "Plans the note and shows it on a timeline. From there you save it as a raid note or export it as text. Change something here and press Generate again for a new plan. Nothing is sent to anyone.")
 	panel.status = W.Label(panel, "", "GameFontRedSmall")
 	panel.status:SetPoint("TOPLEFT", panel.generate, "BOTTOMLEFT", 0, -6)
 	panel.status:SetWidth(LEFT_W - 10)

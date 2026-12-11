@@ -28,6 +28,7 @@ Roster.lua
 NoteDialog.lua
 ImportExport.lua
 GenerateTab.lua
+GeneratePreview.lua
 Comms.lua
 Choices.lua
 Editor.lua

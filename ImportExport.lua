@@ -364,16 +364,16 @@ local PLANNER_GROUPS = {
 	dps = "DAMAGER", damager = "DAMAGER", damagers = "DAMAGER", damage = "DAMAGER",
 }
 
--- Planners have no raid events of their own; the leader writes them as text. These
--- texts (compared without case, spaces and punctuation) become the addon's events, so
--- that every player gets their own spell for them.
+-- Planners have no raid events of their own; the leader writes them as text. The rule
+-- (the user, 2026-12-11): a text that is exactly one of these (compared without case,
+-- spaces and punctuation) becomes the addon's event, so that every player gets their own
+-- spell for it; any other text stays a text line (a raid warning).
 local PLANNER_EVENTS = {
-	defensive = "defensive", def = "defensive", personal = "defensive", personals = "defensive",
-	usedefensive = "defensive",
-	bigdefensive = "big", bigdef = "big", bigpersonal = "big", usebigdefensive = "big",
-	usecds = "offensive", usecooldowns = "offensive", cds = "offensive", offensive = "offensive",
-	dontusecds = "hold", dontuse2mincds = "hold", holdcds = "hold", savecds = "hold",
+	defensive = "defensive", bigdefensive = "big", usecds = "offensive", dontusecds = "hold",
 }
+-- How the export writes them, and the note's targets.
+local PLANNER_EVENT_TEXT = { defensive = "Defensive", big = "Big defensive", offensive = "Use CDs", hold = "Don't use CDs" }
+local PLANNER_TAG = { all = "Everyone", TANK = "Tanks", HEALER = "Healers", DAMAGER = "DPS" }
 
 local function PlannerEvent(text)
 	return text and PLANNER_EVENTS[(text:lower():gsub("[%s%p]", ""))]
@@ -485,6 +485,48 @@ local function ImportPlanner(text)
 	if #timeline.entries == 0 then return nil, "The plan has no assignments." end
 	ns.SyncLength(timeline)
 	return timeline
+end
+
+--- A raid note as the plan text raid planners export and read (what ImportPlanner reads):
+--- a header line, then a row per assignment. Phases on a timer are written on one running
+--- clock from the phase before them, as such a boss is planned.
+function IE.ExportPlanner(timeline)
+	local boss = ns.GetBoss(timeline.encounterID)
+	local lines = { string.format("EncounterID:%d;Difficulty:%s;Name:%s", timeline.encounterID or 0,
+		ns.GetDifficulty(timeline.difficultyID).name, boss and boss.name or timeline.name) }
+	local phases = ns.GetPhases(timeline)
+	local _, numbers = PlannerPhases(timeline.encounterID, timeline.difficultyID)
+	local numberOf, count = {}, 0
+	for number, index in pairs(numbers) do
+		numberOf[index] = number
+		count = count + 1
+	end
+	if count ~= #phases then numberOf = {} end -- phases of the leader's own making: 1, 2, 3
+	local rows = {}
+	for order, entry in ipairs(timeline.entries) do
+		local index, time = entry.phase or 1, entry.time
+		while index > 1 and phases[index].fixed do
+			index = index - 1
+			time = time + phases[index].length
+		end
+		local who = entry.who or "all"
+		local row = string.format("time:%d;ph:%s;tag:%s;", time, tostring(numberOf[index] or index), PLANNER_TAG[who] or who)
+		if entry.kind == "cd" then
+			row = row .. "spellid:" .. entry.spellID .. ";"
+			if entry.target then row = row .. "glowunit:" .. entry.target .. ";" end
+		elseif entry.kind == "event" then
+			row = row .. "text:" .. (PLANNER_EVENT_TEXT[entry.event] or entry.event) .. ";"
+		else
+			row = row .. "text:" .. ((entry.text or ""):gsub("[;\r\n]", " ")) .. ";"
+		end
+		table.insert(rows, { at = ns.AbsoluteTime(timeline, entry), order = order, text = row })
+	end
+	table.sort(rows, function(a, b)
+		if a.at ~= b.at then return a.at < b.at end
+		return a.order < b.order
+	end)
+	for _, row in ipairs(rows) do table.insert(lines, row.text) end
+	return table.concat(lines, "\n")
 end
 
 --- Parse text into a new timeline (not yet saved). Returns timeline or nil, error.
@@ -1013,7 +1055,8 @@ local function BuildDialog()
 	end
 	dialog.ShowChoose = ShowChoose
 	local function ShowPaste()
-		dialog.generated = nil
+		dialog.generated, dialog.onSaved = nil, nil
+		if dialog.copy then dialog.copy:Hide() end
 		choose:Hide()
 		choose.timeline, choose.target = nil, nil
 		scroll:Show()
@@ -1028,7 +1071,9 @@ local function BuildDialog()
 		if choose:IsShown() then
 			local replacing = choose.target ~= nil
 			local saved = IE.CommitPlanner(choose.timeline, choose.target, choose.name:GetText())
+			local onSaved = dialog.onSaved
 			dialog:Hide()
+			if onSaved then onSaved(saved) end
 			if replacing then
 				ns.Print("Replaced \"" .. saved.name .. "\" with the plan (" .. #saved.entries .. " events). Send it to the raid again to update it for them.")
 			else
@@ -1070,17 +1115,29 @@ local function BuildDialog()
 	end)
 	dialog.back:SetPoint("BOTTOMLEFT", 14, 12)
 	dialog.back:Hide()
+	-- Export: whether the game lets an addon fill the clipboard is not known, so the text
+	-- is selected too and Ctrl+C always works.
+	dialog.copy = W.Button(dialog, "Copy", 110, 22, function()
+		if CopyToClipboard then CopyToClipboard(dialog.exportText or "") end
+		box:SetFocus()
+		box:HighlightText()
+		dialog.info:SetText("Copied. If pasting gives nothing, press Ctrl+C here: the text is selected.")
+	end, "primary")
+	dialog.copy:SetPoint("BOTTOMRIGHT", -14, 12)
+	dialog.copy:Hide()
 end
 
-function IE.ShowExport(timeline)
+--- Shows the export window with `text` (default: the timeline in the addon's own format).
+function IE.ShowExport(timeline, text, info)
 	if not dialog then BuildDialog() end
 	dialog.mode = "export"
 	dialog.ShowPaste()
-	dialog.exportText = IE.Export(timeline)
+	dialog.exportText = text or IE.Export(timeline)
 	dialog.title:SetText("Export: " .. timeline.name)
-	dialog.info:SetText("The text is selected. Press Ctrl+C to copy it and send it to someone.")
+	dialog.info:SetText(info or "The text is selected. Press Copy or Ctrl+C and send it to someone.")
 	dialog.error:SetText("")
 	dialog.action:Hide()
+	dialog.copy:Show()
 	dialog:Show()
 	dialog.box:SetText(dialog.exportText)
 	dialog.box:SetFocus()
@@ -1089,11 +1146,11 @@ end
 
 --- A note from the Generate tab: the same question as for a plan from a raid planner
 --- (a new note or replace a saved one, and its name), without the paste step.
-function IE.ShowGenerated(timeline)
+function IE.ShowGenerated(timeline, onSaved)
 	if not dialog then BuildDialog() end
 	dialog.mode = "import"
 	dialog.ShowPaste()
-	dialog.generated = true
+	dialog.generated, dialog.onSaved = true, onSaved
 	dialog.title:SetText("Save the generated note")
 	dialog.action:Show()
 	dialog:Show()

@@ -111,7 +111,13 @@ end
 
 function Notes.AppliesTo(entry, myName, myRole)
 	local who = entry.who or "all"
-	if who == "all" or who == myRole then return true end
+	if who == "all" then
+		-- "Defensive" and "Big defensive" for everyone are for healers and damage dealers:
+		-- tanks look after their own defensives (the user, 2026-12-11). One aimed at
+		-- tanks or at a named tank is still shown to them.
+		return not (myRole == "TANK" and entry.kind == "event" and (entry.event == "defensive" or entry.event == "big"))
+	end
+	if who == myRole then return true end
 	return Notes.ShortName(who) == Notes.ShortName(myName)
 end
 
