@@ -37,6 +37,5 @@ Settings.lua
 Audio.lua
 AutoTrack.lua
 DefPriority.lua
-Spells.lua
 Diagnostics.lua
 Minimap.lua

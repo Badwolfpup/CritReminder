@@ -76,8 +76,6 @@ local DEFAULTS = {
 	},
 	-- Cooldown lengths the tracker measured itself: [specID][spellID] = { length, samples }.
 	learned = {},
-	-- Spells used together, per spec: [specID] = { { main = spellID, with = spellID, say = "with" or nil } }.
-	pairs = {},
 }
 
 local function MergeDefaults(target, defaults)
@@ -479,110 +477,6 @@ function ns.DefOrder(category)
 		for i = #big, 1, -1 do table.insert(order, big[i]) end
 	end
 	return order
-end
-
---------------------------------------------------------------------------------
--- Spells used together (set under "Spell combos", per spec). `main` is planned at a fixed
--- time, `with` is tracked automatically and saved for it; `say = "with"` makes the
--- tracked one the spell that is shown and said at the planned time (default: main).
---
-
-function ns.Pairs()
-	local spec = ns.GetSpecID() or 0
-	ns.db.pairs[spec] = ns.db.pairs[spec] or {}
-	return ns.db.pairs[spec]
-end
-
---- The pair in which `spellID` is the spell that follows (tracked automatically), or nil.
-function ns.PairOf(spellID)
-	for _, pair in ipairs(ns.Pairs()) do
-		if pair.with == spellID then return pair end
-	end
-end
-
---- The pairs in which `spellID` is the main spell.
-function ns.PairsOfMain(spellID)
-	local found = {}
-	for _, pair in ipairs(ns.Pairs()) do
-		if pair.main == spellID then table.insert(found, pair) end
-	end
-	return found
-end
-
---- A combo is a main spell and every spell used together with it: the pairs that share
---- the main spell. ns.MAX_COMBO spells at most, the main one included.
-ns.MAX_COMBO = 10
-
---- The combos of this spec, in the order their main spells were first paired:
---- { { main = spellID, pairs = { pair, ... } }, ... }.
-function ns.Combos()
-	local list, byMain = {}, {}
-	for _, pair in ipairs(ns.Pairs()) do
-		local combo = byMain[pair.main]
-		if not combo then
-			combo = { main = pair.main, pairs = {} }
-			byMain[pair.main] = combo
-			table.insert(list, combo)
-		end
-		table.insert(combo.pairs, pair)
-	end
-	return list
-end
-
---- Which spell of the combo is shown and said at the planned time: the main spell
---- (the default) or one of those used with it.
-function ns.ComboSay(main)
-	for _, pair in ipairs(ns.PairsOfMain(main)) do
-		if pair.say == "with" then return pair.with end
-	end
-	return main
-end
-
-function ns.SetComboSay(main, spellID)
-	for _, pair in ipairs(ns.PairsOfMain(main)) do
-		pair.say = (pair.with == spellID) and "with" or nil
-	end
-	ns:Send("TIMELINES_CHANGED")
-end
-
-function ns.RemoveCombo(main)
-	local list = ns.Pairs()
-	for i = #list, 1, -1 do
-		if list[i].main == main then table.remove(list, i) end
-	end
-	ns:Send("TIMELINES_CHANGED")
-end
-
---- Returns the new pair, or nil and why not.
-function ns.AddPair(main, with, say)
-	if main == with then return nil, "Choose two different spells." end
-	if ns.PairOf(with) then
-		return nil, (C_Spell.GetSpellName(with) or "That spell") .. " is already used together with another spell."
-	end
-	if ns.PairOf(main) then
-		return nil, (C_Spell.GetSpellName(main) or "That spell") .. " is itself used with another spell: add to that combo instead."
-	end
-	if #ns.PairsOfMain(with) > 0 then
-		return nil, (C_Spell.GetSpellName(with) or "That spell") .. " is the main spell of another combo."
-	end
-	if #ns.PairsOfMain(main) + 2 > ns.MAX_COMBO then
-		return nil, "A combo holds " .. ns.MAX_COMBO .. " spells at most."
-	end
-	local pair = { main = main, with = with, say = say == "with" and "with" or nil }
-	table.insert(ns.Pairs(), pair)
-	ns:Send("TIMELINES_CHANGED")
-	return pair
-end
-
-function ns.RemovePair(pair)
-	local list = ns.Pairs()
-	for i, p in ipairs(list) do
-		if p == pair then
-			table.remove(list, i)
-			ns:Send("TIMELINES_CHANGED")
-			return
-		end
-	end
 end
 
 function ns.GetEntryDisplay(entry)

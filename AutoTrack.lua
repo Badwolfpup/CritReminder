@@ -1,6 +1,8 @@
 -- Preferences > Auto tracking: the spells of the player's spec that are tracked
 -- automatically (reminded when they come back after a use, Tracker.lua) and where that is
--- switched on: open world, and each dungeon and raid difficulty. Nothing else is set here:
+-- switched on: open world, and each dungeon and raid difficulty. The list is in order of
+-- rank: of spells that come ready close to each other only the first is read out
+-- (Tracker.Company). Nothing else is set here:
 -- own timelines and raid notes run wherever they belong, whatever is ticked.
 local _, ns = ...
 
@@ -32,12 +34,6 @@ local function Entry()
 	return selected and ns.Tracker.Find(selected) or nil
 end
 
---- The main spell the tracked spell is used together with (Spell combos), or nil.
-local function MainOf(spellID)
-	local rule = ns.PairOf(spellID)
-	return rule and rule.with == spellID and rule.main or nil
-end
-
 function AutoTrack:Build(parent)
 	local W = ns.W
 	local Tip = ns.Editor.Tip
@@ -46,7 +42,7 @@ function AutoTrack:Build(parent)
 
 	local header = W.Label(panel, "Auto tracking", "GameFontNormalLarge")
 	header:SetPoint("TOPLEFT", 10, -6)
-	local help = W.Label(panel, "Spells you want to use every time they are ready. In combat you are reminded when a tracked spell comes back after you used it. A use planned at a fixed time, in your own timeline or the raid note, comes first: the tracked spell is then held back for it. Your timelines and raid notes always run where they belong, whatever is ticked here.", "GameFontDisableSmall")
+	local help = W.Label(panel, "Spells you want to use every time they are ready. In combat you are reminded when a tracked spell comes back after you used it. A use planned at a fixed time, in your own timeline or the raid note, comes first: the tracked spell is then held back for it. The spells are in your order of rank: when several come ready close to each other, only the first of them is read out. Your timelines and raid notes always run where they belong, whatever is ticked here.", "GameFontDisableSmall")
 	help:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -8)
 	help:SetWidth(640)
 	help:SetJustifyH("LEFT")
@@ -99,7 +95,7 @@ function AutoTrack:Build(parent)
 		icon:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")
 			GameTooltip:AddLine(C_Spell.GetSpellName(self.spellID) or "Spell", 1, 1, 1)
-			GameTooltip:AddLine("Click for its options. Right-click to stop tracking it.", W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
+			GameTooltip:AddLine("Click for its options and to move it in the order. Right-click to stop tracking it.", W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
 			GameTooltip:Show()
 		end)
 		icon:SetScript("OnLeave", GameTooltip_Hide)
@@ -119,11 +115,16 @@ function AutoTrack:Build(parent)
 	Tip(panel.add, "Add spell", "The offensive spells of your spec. A tracked spell is reminded of when it comes back after you used it; the first time its cooldown is measured, after that it can also count down.")
 	panel.none = W.Label(panel, "Nothing is tracked for this spec yet.", "GameFontDisableSmall")
 	panel.none:SetPoint("LEFT", panel.add, "RIGHT", 10, 0)
+	-- How close two spells may come before only the first is read out.
+	panel.gap = W.Stepper(panel, "Time between spoken spells", 5, 10, 1, function() return ns.Tracker.Gap() end,
+		function(value) ns.Tracker.SetGap(value) end, function(value) return value .. " s" end)
+	panel.gap:SetPoint("LEFT", panel.add, "RIGHT", 230, 0)
+	Tip(panel.gap, "Time between spoken spells", "A spell that comes ready sooner than this after (or before) a spell higher up in the list is not read out. One that comes a little later is read out with a shorter countdown, so that it fits: 5 s after gives 3, 2, 1; 6 s gives 4, 3, 2, 1; 7 s or more the whole countdown.")
 
 	-- Options of the selected spell.
 	local box = CreateFrame("Frame", nil, panel)
 	box:SetPoint("TOPLEFT", panel.add, "BOTTOMLEFT", 0, -18)
-	box:SetSize(640, 170)
+	box:SetSize(640, 210)
 	panel.box = box
 	box.name = W.Label(box, "", "GameFontNormal")
 	box.name:SetPoint("TOPLEFT")
@@ -159,22 +160,44 @@ function AutoTrack:Build(parent)
 	box.hold = W.EditBox(box, 260, function(text)
 		local entry = Entry()
 		if not entry then return end
-		local default = ns.Tracker.DefaultHoldText(entry.spellID, MainOf(entry.spellID))
+		local default = ns.Tracker.DefaultHoldText(entry.spellID)
 		entry.holdText = (text ~= "" and text ~= default) and text or nil
 	end)
 	box.hold:SetPoint("LEFT", holdText, "LEFT", 110, 0)
+	-- For every spell but the first: what happens when it comes with a spell above it.
+	box.show = W.Checkbox(box, "Show it when it comes with a spell above it (never read out then)", function()
+		local entry = Entry()
+		return entry ~= nil and not entry.quiet
+	end, function(on)
+		local entry = Entry()
+		if entry then entry.quiet = (not on) and true or nil end
+	end)
+	box.show:SetPoint("TOPLEFT", holdText, "BOTTOMLEFT", 0, -12)
+	box.up = W.Button(box, "< Earlier", 80, 22, function()
+		if selected then ns.Tracker.Move(selected, -1) end
+		AutoTrack:Refresh()
+	end)
+	box.down = W.Button(box, "Later >", 80, 22, function()
+		if selected then ns.Tracker.Move(selected, 1) end
+		AutoTrack:Refresh()
+	end)
+	Tip(box.up, "Earlier in the order", "Moves the spell one place towards the first. Of spells that come ready close to each other, the one first in the list is read out.")
+	Tip(box.down, "Later in the order", "Moves the spell one place towards the last.")
 	box.remove = W.Button(box, "Stop tracking", 110, 22, function()
 		if selected then ns.Tracker.Remove(selected) end
 		selected = nil
 		AutoTrack:Refresh()
 	end, "danger")
-	box.remove:SetPoint("TOPLEFT", holdText, "BOTTOMLEFT", 0, -16)
+	box.remove:SetPoint("TOPLEFT", box.show, "BOTTOMLEFT", 0, -12)
+	box.up:SetPoint("LEFT", box.remove, "RIGHT", 16, 0)
+	box.down:SetPoint("LEFT", box.up, "RIGHT", 4, 0)
 	return panel
 end
 
 function AutoTrack:Refresh()
 	if not panel then return end
 	for _, check in ipairs(panel.checks) do check:Refresh() end
+	panel.gap.Refresh()
 	local list = ns.Tracker.List()
 	local specID = ns.GetSpecID()
 	panel.listCaption:SetText("TRACKED SPELLS" .. (specID and (" (" .. ns.GetSpecName(specID):upper() .. ")") or ""))
@@ -195,12 +218,15 @@ function AutoTrack:Refresh()
 	box:SetShown(entry ~= nil)
 	if entry then
 		box.name:SetText(C_Spell.GetSpellName(entry.spellID) or ("Spell " .. entry.spellID))
-		local main = MainOf(entry.spellID)
-		box.about:SetText(ns.Tracker.Describe(entry.spellID) .. (main and ("\nUsed together with " .. (C_Spell.GetSpellName(main) or "another spell")
-			.. " (Spell combos): saved for its planned use, and only one of the two is shown and said then.") or ""))
+		local _, index = ns.Tracker.Find(entry.spellID)
+		box.about:SetText(ns.Tracker.Describe(entry.spellID) .. "\nPlace " .. index .. " of " .. #list .. " in your order.")
 		box.early.Refresh()
 		box.warn.Refresh()
 		box.label:SetValue(entry.label or "")
-		box.hold:SetValue(entry.holdText or ns.Tracker.DefaultHoldText(entry.spellID, main))
+		box.hold:SetValue(entry.holdText or ns.Tracker.DefaultHoldText(entry.spellID))
+		box.show:SetShown(index > 1)
+		box.show:Refresh()
+		box.up:SetEnabled(index > 1)
+		box.down:SetEnabled(index < #list)
 	end
 end

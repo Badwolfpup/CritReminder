@@ -332,7 +332,7 @@ function Voice.Tick(spoken, upcoming)
 	local from = v.mode == "off" and 0 or (upcoming.from or v.from)
 	local now = GetTime()
 	if NameFirst() and not (named[entry] and now - named[entry] < NAMED_FOR) then
-		local who = ns.Tracker.SpokenFor(entry)
+		local who = entry
 		local plan = NamePlan(who, AheadPrefix(who))
 		if plan and upcoming.remaining <= from + plan.length + NAME_GAP + Voice.Lead(who) then
 			named[entry] = now
@@ -350,7 +350,6 @@ end
 
 --- Early heads-up: "Combustion in 10".
 function Voice.OnEarly(entry, remaining)
-	entry = ns.Tracker.SpokenFor(entry)
 	local source = Voice.NameSource(entry)
 	if source == "off" then return end
 	local seconds = math.floor(remaining + 0.5)
@@ -373,7 +372,6 @@ function Voice.OnFire(entry)
 	ahead = ahead ~= nil and GetTime() - ahead < NAMED_FOR
 	-- Speech can be sent a moment before zero: the name is not said again in that moment.
 	named[entry] = ahead and (GetTime() - NAMED_FOR + 3) or nil
-	entry = ns.Tracker.SpokenFor(entry)
 	local source = Voice.NameSource(entry)
 	if source == "off" then return end
 	if ahead then

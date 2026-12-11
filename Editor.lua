@@ -32,7 +32,7 @@ local RULER_H = 16
 local LIST_ROW_H = 22
 local TEXT_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 
-local frame, timelinesPanel, settingsPanel, audioPanel, spellsPanel, aboutPanel, generatePanel, trackingPanel, priorityPanel, emptyHint
+local frame, timelinesPanel, settingsPanel, audioPanel, aboutPanel, generatePanel, trackingPanel, priorityPanel, emptyHint
 ---@type Frame
 local rightPanel
 -- The track's view: its width follows the window; zooming in makes the content
@@ -1419,29 +1419,10 @@ local function RefreshDetail()
 	if entry.kind == "text" then detail.color:Refresh() end
 
 	-- An automatic entry stays quiet while a use planned by hand is close, and shows this.
-	-- Used together with another spell (a rule of the spec, set under Spell combos).
-	local pairText
-	if not isNote and entry.kind == "spell" and entry.spellID and not ns.IsDefensive(entry) then
-		local function Name(id) return C_Spell.GetSpellName(id) or ("Spell " .. id) end
-		local pair = ns.PairOf(entry.spellID)
-		if pair and auto then
-			pairText = "Used together with " .. Name(pair.main) .. ": saved for its planned uses. Shown and said then: "
-				.. Name(ns.ComboSay(pair.main)) .. "."
-		elseif not auto then
-			local others = {}
-			for _, p in ipairs(ns.PairsOfMain(entry.spellID)) do
-				table.insert(others, Name(p.with) .. (p.say == "with" and " (shown and said instead of this)" or ""))
-			end
-			if #others > 0 then pairText = "Used together with " .. table.concat(others, ", ") .. " when tracked automatically." end
-		end
-	end
-	Row(detail.pairInfo, pairText ~= nil, 46, 12)
-	if pairText then detail.pairInfo:SetText(pairText .. " Change it under Preferences, Spell combos.") end
 	Row(detail.holdRow, auto, 60, 12)
 	if auto then
-		local pair = ns.PairOf(entry.spellID)
 		detail.hold:SetValue((entry.holdText and entry.holdText ~= "") and entry.holdText
-			or ns.Tracker.DefaultHoldText(entry.spellID, pair and pair.main))
+			or ns.Tracker.DefaultHoldText(entry.spellID))
 	end
 
 	Row(detail.remove, true, 22, 18)
@@ -1789,11 +1770,6 @@ local function BuildDetail(parent)
 		RefreshList()
 	end)
 
-	detail.pairInfo = W.Label(f, "", "GameFontDisableSmall")
-	detail.pairInfo:SetWidth(DETAIL_W)
-	detail.pairInfo:SetJustifyH("LEFT")
-	detail.pairInfo:SetJustifyV("TOP")
-	detail.pairInfo:SetHeight(46)
 
 	detail.holdRow = RowFrame(60)
 	local holdLabel = W.Label(detail.holdRow, "Shown instead while it is saved for a\nuse planned at a fixed time:", "GameFontHighlightSmall")
@@ -1802,8 +1778,7 @@ local function BuildDetail(parent)
 	detail.hold = W.EditBox(detail.holdRow, DETAIL_W - 4, function(text)
 		local entry = selectedEntry
 		if not entry or not entry.auto then return end
-		local pair = ns.PairOf(entry.spellID)
-		entry.holdText = (text ~= "" and text ~= ns.Tracker.DefaultHoldText(entry.spellID, pair and pair.main)) and text or nil
+		entry.holdText = (text ~= "" and text ~= ns.Tracker.DefaultHoldText(entry.spellID)) and text or nil
 		Editor:Refresh()
 	end)
 	detail.hold:SetPoint("TOPLEFT", 2, -36)
@@ -2553,14 +2528,15 @@ local function BuildAboutPanel(parent)
 end
 
 local PREFS_TOP = 72 -- the sections' pages start under their row of small tabs
-local PREFS = { settings = true, audio = true, tracking = true, priority = true, spells = true, about = true }
+local PREFS = { settings = true, audio = true, tracking = true, priority = true, about = true }
 local shownTab
 
 --- Pages: "my" and "note" (the editor, with the list on the left filtered), "generate"
---- (GenerateTab.lua) and the sections of Preferences: "settings", "audio", "spells" (Spell combos), "about"
+--- (GenerateTab.lua) and the sections of Preferences: "settings", "audio", "about"
 --- ("prefs" = the section last looked at).
 ShowTab = function(name)
 	if name == "prefs" then name = ns.db.editor.prefs or "settings" end
+	if name == "spells" then name = "tracking" end -- (Spell combos is gone)
 	if PREFS[name] then ns.db.editor.prefs = name end
 	local editor = name == "my" or name == "note"
 	if editor and name ~= sidebarMode then
@@ -2577,7 +2553,6 @@ ShowTab = function(name)
 	timelinesPanel:SetShown(editor)
 	settingsPanel:SetShown(name == "settings")
 	audioPanel:SetShown(name == "audio")
-	spellsPanel:SetShown(name == "spells")
 	trackingPanel:SetShown(name == "tracking")
 	priorityPanel:SetShown(name == "priority")
 	aboutPanel:SetShown(name == "about")
@@ -2591,7 +2566,6 @@ ShowTab = function(name)
 		button:SetSelected(key == name)
 	end
 	if editor then Editor:Refresh() end
-	if name == "spells" then ns.Spells:Refresh() end
 	if name == "tracking" then ns.AutoTrack:Refresh() end
 	if name == "priority" then ns.DefPriority_UI:Refresh() end
 	if name == "audio" then ns.Audio:Refresh() end
@@ -2724,7 +2698,7 @@ local function Build()
 	-- The sections of Preferences: a row of small tabs under the title bar while it is open.
 	frame.prefButtons = {}
 	local before
-	for _, def in ipairs({ { "settings", "Appearance", 100 }, { "audio", "Audio", 70 }, { "tracking", "Auto tracking", 110 }, { "priority", "CD priority", 100 }, { "spells", "Spell combos", 110 }, { "about", "About", 70 } }) do
+	for _, def in ipairs({ { "settings", "Appearance", 100 }, { "audio", "Audio", 70 }, { "tracking", "Auto tracking", 110 }, { "priority", "CD priority", 100 }, { "about", "About", 70 } }) do
 		local button = W.Button(frame, def[2], def[3], 22, function() ShowTab(def[1]) end)
 		if before then
 			button:SetPoint("LEFT", before, "RIGHT", 4, 0)
@@ -2736,7 +2710,6 @@ local function Build()
 	end
 	Tip(frame.prefButtons.tracking, "Auto tracking", "The spells you want to use every time they are ready, and where you want to be reminded of them: open world, and each dungeon and raid difficulty.")
 	Tip(frame.prefButtons.priority, "CD priority", "Which of your spells you are shown when a raid note calls Big defensive, Defensive or Use CDs, in your own order of preference. Set once for your spec.")
-	Tip(frame.prefButtons.spells, "Spell combos", "Spells you always cast together, set once for your spec: one is planned at a fixed time, the others are tracked automatically and saved for it.")
 
 	local showControl = W.Button(frame, "", 140, 22, function()
 		ns.Control:SetShown(not ns.Control:IsShown())
@@ -2819,9 +2792,6 @@ local function Build()
 	settingsPanel = ns.Settings:Build(frame)
 	settingsPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
 	settingsPanel:SetPoint("BOTTOMRIGHT", -10, 10)
-	spellsPanel = ns.Spells:Build(frame)
-	spellsPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
-	spellsPanel:SetPoint("BOTTOMRIGHT", -10, 10)
 	priorityPanel = ns.DefPriority_UI:Build(frame)
 	priorityPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
 	priorityPanel:SetPoint("BOTTOMRIGHT", -10, 10)
