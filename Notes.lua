@@ -635,20 +635,22 @@ end
 --- The windows of damage of a note's boss that have no call for a defensive yet, in time
 --- order: { phase, time, stop, level, event ("big" for extreme damage, else "defensive"),
 --- abilities }. A window counts as covered when a Defensive or Big defensive for everyone
---- is planned from 5 s before it to its end.
-function Notes.DamageCalls(note)
+--- is planned from 5 s before it to its end. With `all`: every window, those that are
+--- covered too, each with `covered` = the events that cover it (empty when none).
+function Notes.DamageCalls(note, all)
 	local list = {}
 	for phase = 1, #ns.GetPhases(note) do
 		for _, w in ipairs(ns.DamageWindows(note, phase)) do
-			local covered = false
+			local covered, by = false, {}
 			for _, e in ipairs(note.entries) do
 				if e.kind == "event" and (e.event == "defensive" or e.event == "big") and (e.who or "all") == "all"
 					and (e.phase or 1) == phase and e.time >= w.time - 5 and e.time <= w.stop then
 					covered = true
+					table.insert(by, e)
 				end
 			end
-			if not covered then
-				table.insert(list, { phase = phase, time = w.time, stop = w.stop, level = w.level,
+			if all or not covered then
+				table.insert(list, { phase = phase, time = w.time, stop = w.stop, level = w.level, covered = by,
 					event = w.level == "extreme" and "big" or "defensive", abilities = w.abilities })
 			end
 		end
@@ -658,11 +660,11 @@ end
 
 --- One window of Notes.DamageCalls as a line to read: when, how bad, what the boss casts,
 --- and the call that would be added.
-function Notes.DamageCallLabel(note, call)
+function Notes.DamageCallLabel(note, call, plain)
 	local from = ns.FormatPhaseTime(note, call.phase, call.time)
 	local to = ns.FormatTime(call.stop + ns.PhaseOffset(note, call.phase))
 	local what = #call.abilities > 0 and table.concat(call.abilities, ", ") or "no cast at a fixed time"
-	return string.format("%s to %s  %s damage (%s): add \"%s\"", from, to,
+	return string.format(plain and "%s to %s  %s damage (%s): \"%s\"" or "%s to %s  %s damage (%s): add \"%s\"", from, to,
 		call.level == "extreme" and "|cffff6060Extreme|r" or "|cfff2b84bLarge|r", what,
 		call.event == "big" and "Big defensive" or "Defensive")
 end

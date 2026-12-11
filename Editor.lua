@@ -1965,7 +1965,7 @@ local function RefreshHeader()
 	-- Anyone may look at who the authors are; adding defensives needs the boss's data.
 	header.authors:SetEnabled(true)
 	Block(header.authors, false)
-	header.addDefensives:SetEnabled(not locked and #ns.Notes.DamageCalls(tl) > 0)
+	header.addDefensives:SetEnabled(not locked and #ns.Notes.DamageCalls(tl, true) > 0)
 	header.send:SetShown(tl.kind == "note")
 	header.send:SetEnabled(not locked)
 	Block(header.send, locked)
@@ -2476,14 +2476,14 @@ local function BuildTimelinesPanel(parent)
 	end)
 	authors:SetPoint("LEFT", players, "RIGHT", 6, 0)
 	-- The boss's big damage that has no defensive call yet.
-	local addDefensives = W.Button(center, "Add defensives...", 124, 22, function()
+	local addDefensives = W.Button(center, "Defensives...", 100, 22, function()
 		ns.AddDefensives:Open(selectedTimeline)
 	end)
 	addDefensives:SetPoint("LEFT", authors, "RIGHT", 6, 0)
 	header.noteButtons = { addCd, addSupport, addEvent, addNoteText, players, authors, addDefensives }
 	header.addSupport, header.authors, header.addDefensives = addSupport, authors, addDefensives
 	Tip(authors, "Authors", "Who may change and send this note: its owner and the co-authors the owner has ticked, for this note or for all of the owner's notes. Raid leader or assist is not enough.")
-	Tip(addDefensives, "Add defensives", "Lists the boss's windows of big damage that this note has no Defensive or Big defensive for, and adds the ones you tick. Only for bosses with damage data.")
+	Tip(addDefensives, "Defensives for the boss's damage", "Lists the boss's windows of big damage, ticked where this note has a Defensive or Big defensive for everyone. Tick to add one, untick to take it away. Only for bosses with damage data.")
 	-- For a note that is someone else's: a copy that is the player's own.
 	header.copy = W.Button(center, "My own copy", 110, 22, function()
 		local copy = ns.Notes.CopyAsOwn(selectedTimeline)

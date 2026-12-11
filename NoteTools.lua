@@ -2,8 +2,9 @@
 --   Authors...       who may change and send the note (ns.Notes.IsAuthor): any author
 --                    ticks co-authors for this note; the owner also for every note
 --                    they make.
---   Add defensives   the boss's windows of damage that the note has no Defensive / Big
---                    defensive for (ns.Notes.DamageCalls), to add with a tick.
+--   Defensives...    every window of the boss's big damage (ns.Notes.DamageCalls), ticked
+--                    when the note has a Defensive / Big defensive in it: tick to add,
+--                    untick to remove.
 local _, ns = ...
 
 local Authors = {}
@@ -158,27 +159,27 @@ end
 --------------------------------------------------------------------------------
 -- Add defensives
 
-local MAX_CALLS = 8
+local MAX_CALLS = 16
 local box
 
+--- Every window of big damage of the note's boss, ticked when the note has a Defensive or
+--- Big defensive for everyone in it. A tick adds the call, taking one away removes it.
 function AddDefensives:Refresh()
-	local calls = ns.Notes.DamageCalls(box.note)
+	local calls = ns.Notes.DamageCalls(box.note, true)
 	while #calls > MAX_CALLS do table.remove(calls) end
 	box.calls = calls
 	for index, check in ipairs(box.checks) do
 		local call = calls[index]
 		check:SetShown(call ~= nil)
 		if call then
-			call.add = true
-			check.label:SetText(ns.Notes.DamageCallLabel(box.note, call))
+			call.add = #call.covered > 0
+			check.label:SetText(ns.Notes.DamageCallLabel(box.note, call, true))
 			check:SetHitRectInsets(0, -(check.label:GetStringWidth() + 8), 0, 0)
 			check:Refresh()
 		end
 	end
-	box.info:SetText(#calls > 0 and "The boss's big damage that this note has no Defensive or Big defensive for. The ticked ones are added for everyone, at the start of the damage:"
-		or (#ns.DamageWindows(box.note, 1) == 0 and #ns.GetPhases(box.note) == 1
-			and "There is no damage data for this boss and difficulty yet."
-			or "Every window of big damage in this note has a defensive call already."))
+	box.info:SetText(#calls > 0 and "The boss's big damage. A ticked one has a Defensive or Big defensive for everyone in this note, at the start of the damage. Tick to add one, untick to take it away:"
+		or "There is no damage data for this boss and difficulty yet.")
 	box.action:SetEnabled(#calls > 0)
 	box:SetHeight(150 + #calls * 22)
 end
@@ -186,7 +187,7 @@ end
 function AddDefensives:Open(forNote)
 	local W = ns.W
 	if not box then
-		box = W.Window("CritReminderAddDefensives", "Add defensives", 640, 150)
+		box = W.Window("CritReminderAddDefensives", "Defensives for the boss's damage", 640, 150)
 		W.Over(box)
 		box:SetFrameStrata("DIALOG")
 		box.info = W.Label(box, "", "GameFontNormalSmall")
@@ -205,20 +206,26 @@ function AddDefensives:Open(forNote)
 			box.checks[index] = check
 		end
 		W.Footer(box)
-		box.action = W.Button(box, "Add the ticked", 120, 22, function()
+		box.action = W.Button(box, "Apply", 100, 22, function()
 			if ns.Notes.Locked(box.note) then return end
-			local added = 0
+			local added, removed = 0, 0
 			for _, call in ipairs(box.calls) do
-				if call.add then
+				if call.add and #call.covered == 0 then
 					local entry = ns.Notes.AddDamageCall(box.note, call)
 					entry.id = ns.NewId()
 					added = added + 1
+				elseif not call.add then
+					for _, entry in ipairs(call.covered) do
+						ns.RemoveEntry(box.note, entry)
+						removed = removed + 1
+					end
 				end
 			end
 			ns.SortEntries(box.note)
 			box:Hide()
-			if added > 0 then
-				ns.Print("Added " .. added .. (added == 1 and " defensive call" or " defensive calls") .. " to \"" .. box.note.name .. "\". Send the note again to update it for the raid.")
+			if added + removed > 0 then
+				ns.Print(string.format("\"%s\": %d defensive %s added, %d removed. Send the note again to update it for the raid.",
+					box.note.name, added, added == 1 and "call" or "calls", removed))
 				ns:Send("TIMELINES_CHANGED")
 			end
 		end, "primary")
