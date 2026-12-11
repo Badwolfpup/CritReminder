@@ -150,6 +150,9 @@ function IE.Export(timeline)
 	if isNote then
 		if timeline.key then table.insert(lines, "key=" .. timeline.key) end
 		if timeline.author then table.insert(lines, "author=" .. timeline.author) end
+		-- Who else may change and send it (older versions skip the line).
+		local co = ns.Notes.CoAuthors(timeline)
+		if #co > 0 then table.insert(lines, "authors=" .. table.concat(co, ",")) end
 	end
 	if ns.IsPhased(timeline) then
 		local fixed = {}
@@ -588,6 +591,9 @@ function IE.Import(text)
 					timeline.key = value
 				elseif key == "author" and value ~= "" then
 					timeline.author = value
+				elseif key == "authors" then
+					timeline.authors = {}
+					for name in value:gmatch("[^,]+") do table.insert(timeline.authors, Trim(name)) end
 				end
 			else
 				local entry, err = ParseEntry(line)
@@ -843,8 +849,12 @@ end
 function IE.CommitPlanner(timeline, target, name)
 	name = name and Trim(name) or ""
 	if name ~= "" then timeline.name = name end
+	-- A plan from a planner or the generator is the note of the one who saves it; a
+	-- replaced note keeps its owner and co-authors.
+	timeline.author = timeline.author or ns.PlayerName()
 	if target then
 		timeline.key = target.key
+		timeline.author, timeline.authors = target.author or timeline.author, target.authors
 		-- A raid event that was in the note before keeps its id, and with it every
 		-- player's own choice of spell for it: first the ones at the same time, then
 		-- the rest of the same kind and target in order of time. Times are counted from
@@ -1032,14 +1042,6 @@ local function BuildDialog()
 		end)
 		choose.callChecks[index] = check
 	end
-	local function CallLabel(timeline, call)
-		local from = ns.FormatPhaseTime(timeline, call.phase, call.time)
-		local to = ns.FormatTime(call.stop + ns.PhaseOffset(timeline, call.phase))
-		local what = #call.abilities > 0 and table.concat(call.abilities, ", ") or "no cast at a fixed time"
-		return string.format("%s to %s  %s damage (%s): add \"%s\"", from, to,
-			call.level == "extreme" and "|cffff6060Extreme|r" or "|cfff2b84bLarge|r", what,
-			call.event == "big" and "Big defensive" or "Defensive")
-	end
 	--- Lays the list out from the bottom of the step and returns its height.
 	local function ShowCalls(timeline)
 		choose.calls = ns.Notes.DamageCalls(timeline)
@@ -1051,7 +1053,7 @@ local function BuildDialog()
 			check:SetShown(call ~= nil)
 			if call then
 				call.add = true -- ticked until the leader unticks it
-				check.label:SetText(CallLabel(timeline, call))
+				check.label:SetText(ns.Notes.DamageCallLabel(timeline, call))
 				check:SetHitRectInsets(0, -(check.label:GetStringWidth() + 8), 0, 0)
 				check:ClearAllPoints()
 				check:SetPoint("BOTTOMLEFT", 0, 34 + (count - index) * 22)

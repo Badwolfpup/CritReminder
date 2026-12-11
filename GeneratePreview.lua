@@ -79,6 +79,17 @@ local function Bar()
 	end)
 end
 
+--- A see-through band behind the rows (cannot be pointed at).
+local function Band()
+	return Take("band", function()
+		local band = CreateFrame("Frame", nil, win.track)
+		band:SetFrameLevel(win.track:GetFrameLevel())
+		band.fill = band:CreateTexture(nil, "BACKGROUND")
+		band.fill:SetAllPoints()
+		return band
+	end)
+end
+
 local function Text(template)
 	return Take("text" .. (template or ""), function()
 		local holder = CreateFrame("Frame", nil, win.track)
@@ -158,6 +169,12 @@ local function Draw()
 			local extreme = w.level == "extreme"
 			local colour = extreme and W.C.danger or W.C.gold
 			bar.fill:SetColorTexture(colour[1], colour[2], colour[3], 0.8)
+			-- The same window as a faint band down over every row, so it is plain which
+			-- cooldowns and calls fall inside it.
+			local band = Band()
+			band:SetSize(bar:GetWidth(), state.height - y - ROW_H)
+			band:SetPoint("TOPLEFT", win.track, "TOPLEFT", x, -y - ROW_H)
+			band.fill:SetColorTexture(colour[1], colour[2], colour[3], 0.13)
 			bar.tipTitle = (extreme and "Extreme damage " or "Large damage ") .. ns.FormatTime(from) .. " to " .. ns.FormatTime(to)
 			bar.tipBody = string.format("A player takes about %.1f health bars here. Raid event for everyone: %s. Healers in the logged kills use about %d healing cooldowns here.",
 				w.bars, extreme and "Big defensive" or "Defensive", w.count)
@@ -191,7 +208,7 @@ local function Draw()
 			local x = X(at)
 			if x then
 				local big = entry.event == "big"
-				local colour = big and W.C.danger or W.C.gold
+				local colour = big and W.C.callBig or W.C.callDefensive
 				local bar = Bar()
 				bar:SetSize(8, ROW_H - 6)
 				bar:SetPoint("TOPLEFT", win.track, "TOPLEFT", x, -eventY - 3)

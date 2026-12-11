@@ -48,14 +48,87 @@ Notes.HOLD_SHOW = 10
 local HOLD_COLOR = { 1, 0.45, 0.3 }
 local INCOMING_COLOR = { 0.45, 1, 0.6 } -- "Pain Suppression from Mia" for the target of an external
 
---- Is the note locked for this player? In a raid group only the raid leader and the
---- assists change a raid note, so that it stays the same for everyone; a player's own
---- choice of spells is not part of the note and stays open. Outside a raid group
---- anything goes: the leader's next send replaces the note anyway.
+--------------------------------------------------------------------------------
+-- Who may change and send a raid note (the user's rule, 2026-12-11): its authors, and
+-- nobody else, in a raid or not. The owner is the one who made it (`note.author`).
+-- Co-authors are chosen by the owner: for the one note (`note.authors`), or for every
+-- note the owner makes (`ns.db.coAuthors`, the owner's own list; folded into the note
+-- when it is sent, so that every client knows them). Being raid leader or assist gives
+-- no right to a note that is someone else's: they make a copy of their own instead
+-- (Notes.CopyAsOwn). Names are compared without realm. This guards against mistakes, not
+-- against someone who edits their own files.
+
+local function HasName(list, name)
+	local short = Notes.ShortName(name)
+	for index, other in ipairs(list or {}) do
+		if Notes.ShortName(other) == short then return index end
+	end
+end
+
+function Notes.IsOwner(note, name)
+	return note.author == nil or Notes.ShortName(note.author) == Notes.ShortName(name or ns.PlayerName())
+end
+
+--- The owner's own list: co-authors of every note they make.
+function Notes.AlwaysAuthors()
+	ns.db.coAuthors = ns.db.coAuthors or {}
+	return ns.db.coAuthors
+end
+
+function Notes.IsAlwaysAuthor(name)
+	return HasName(Notes.AlwaysAuthors(), name) ~= nil
+end
+
+function Notes.SetAlwaysAuthor(name, on)
+	local list = Notes.AlwaysAuthors()
+	local index = HasName(list, name)
+	if on and not index then table.insert(list, Notes.ShortName(name)) end
+	if not on and index then table.remove(list, index) end
+end
+
+--- A co-author of this one note.
+function Notes.SetCoAuthor(note, name, on)
+	note.authors = note.authors or {}
+	local index = HasName(note.authors, name)
+	if on and not index then table.insert(note.authors, Notes.ShortName(name)) end
+	if not on and index then table.remove(note.authors, index) end
+end
+
+--- The co-authors of a note, without the owner: those of the note, and for a note of
+--- the player's own also the ones who are on all of them.
+function Notes.CoAuthors(note)
+	local list = {}
+	local function Add(names)
+		for _, name in ipairs(names or {}) do
+			if not HasName(list, name) and not (note.author and Notes.ShortName(name) == Notes.ShortName(note.author)) then
+				table.insert(list, Notes.ShortName(name))
+			end
+		end
+	end
+	Add(note.authors)
+	if note.author and Notes.IsOwner(note) then Add(Notes.AlwaysAuthors()) end
+	return list
+end
+
+--- May `name` (default: the player) change and send the note? A note without an owner
+--- (made by an older version, or not saved yet) is anyone's.
+function Notes.IsAuthor(note, name)
+	if Notes.IsOwner(note, name) then return true end
+	return HasName(Notes.CoAuthors(note), name or ns.PlayerName()) ~= nil
+end
+
+--- "Kalle, Lisa and Per": the owner first.
+function Notes.AuthorNames(note)
+	local names = { note.author and Notes.ShortName(note.author) or "?" }
+	for _, name in ipairs(Notes.CoAuthors(note)) do table.insert(names, name) end
+	return table.concat(names, ", ")
+end
+
+--- Is the note locked for this player? Only its authors change it; a player's own
+--- choice of spells is not part of the note and stays open.
 function Notes.Locked(timeline)
 	if not timeline or timeline.kind ~= "note" then return false end
-	if not IsInRaid() then return false end
-	return not (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player"))
+	return not Notes.IsAuthor(timeline)
 end
 
 function Notes.GetEvent(key)
@@ -542,6 +615,41 @@ function Notes.DamageCalls(note)
 		end
 	end
 	return list
+end
+
+--- One window of Notes.DamageCalls as a line to read: when, how bad, what the boss casts,
+--- and the call that would be added.
+function Notes.DamageCallLabel(note, call)
+	local from = ns.FormatPhaseTime(note, call.phase, call.time)
+	local to = ns.FormatTime(call.stop + ns.PhaseOffset(note, call.phase))
+	local what = #call.abilities > 0 and table.concat(call.abilities, ", ") or "no cast at a fixed time"
+	return string.format("%s to %s  %s damage (%s): add \"%s\"", from, to,
+		call.level == "extreme" and "|cffff6060Extreme|r" or "|cfff2b84bLarge|r", what,
+		call.event == "big" and "Big defensive" or "Defensive")
+end
+
+--- Make a copy of a note that is the player's own (for a raid leader whose raid has a note
+--- that none of its authors is there to change): a new key, so it is another note to
+--- everyone, and the player as its owner.
+function Notes.CopyAsOwn(note)
+	local copy = ns.CreateTimeline("note", note.encounterID, note.difficultyID)
+	local function Deep(value)
+		if type(value) ~= "table" then return value end
+		local t = {}
+		for k, v in pairs(value) do t[k] = Deep(v) end
+		return t
+	end
+	copy.name = note.name .. " (my copy)"
+	copy.phases, copy.length = Deep(note.phases), note.length
+	copy.players = Deep(note.players or {})
+	copy.entries = {}
+	for _, e in ipairs(note.entries) do
+		local entry = Deep(e)
+		entry.id = nil
+		ns.AddEntry(copy, entry)
+	end
+	copy.enabled = false
+	return copy
 end
 
 --- Add the raid call of a window from Notes.DamageCalls to the note (for everyone, at the

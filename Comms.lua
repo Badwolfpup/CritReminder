@@ -141,6 +141,10 @@ function Comms:SendNote(note, skipReview)
 		ns.Print("The note is empty.")
 		return false
 	end
+	if not ns.Notes.IsAuthor(note) then
+		ns.Print("Only the authors of \"" .. note.name .. "\" can send it: " .. ns.Notes.AuthorNames(note) .. ".")
+		return false
+	end
 	if not IsLeaderOrAssist("player") then
 		ns.Print("Note: others only save notes from the raid leader or an assist.")
 	end
@@ -181,13 +185,31 @@ end
 
 local function ReceiveNote(text, sender)
 	if IsMe(sender) then return end -- our own echo
-	if not IsLeaderOrAssist(ShortSender(sender)) then return end
 	local timeline, err = ns.ImportExport.Import((text:gsub(NEWLINE, "\n")))
 	if not timeline then
-		ns.Print("Could not read a raid note from " .. DisplayName(sender) .. ": " .. tostring(err))
+		if IsLeaderOrAssist(ShortSender(sender)) then
+			ns.Print("Could not read a raid note from " .. DisplayName(sender) .. ": " .. tostring(err))
+		end
 		return
 	end
 	if timeline.kind ~= "note" then return end
+	-- A note we already have is updated only by one of its authors; a note that is new
+	-- to us is taken from the raid leader or an assist.
+	local have
+	for _, tl in ipairs(ns.db.timelines) do
+		if tl.kind == "note" and tl.key == timeline.key then have = tl end
+	end
+	if have and have.author then
+		if not ns.Notes.IsAuthor(have, ShortSender(sender)) then
+			ns.Print(string.format("%s sent a raid note \"%s\", but is not one of its authors (%s). Yours is unchanged.",
+				DisplayName(sender), have.name, ns.Notes.AuthorNames(have)))
+			return
+		end
+		timeline.author = have.author -- the owner cannot be changed by a send
+		timeline.authors = timeline.authors or have.authors -- (an older version sends no list)
+	elseif not IsLeaderOrAssist(ShortSender(sender)) then
+		return
+	end
 	local saved, updated = ns.ImportExport.Commit(timeline, true)
 	ns.Print(string.format("%s raid note \"%s\" from %s. Your spells for its calls follow Preferences, CD priority in /cr.",
 		updated and "Updated" or "Received", saved.name, DisplayName(sender)))

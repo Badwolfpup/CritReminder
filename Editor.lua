@@ -471,7 +471,11 @@ end
 -- A locked raid note (ns.Notes.Locked): everything can be looked at, nothing changed.
 --
 
-local LOCKED_TEXT = "Locked while you are in a raid group: only the raid leader and the assists can change a raid note. Which of your own spells you are shown for a Defensive, Big defensive or Use CDs stays yours to choose: click the event."
+local function LockedText()
+	return "Only the authors of this raid note can change and send it: "
+		.. (selectedTimeline and ns.Notes.AuthorNames(selectedTimeline) or "?")
+		.. ". To change it anyway, make a copy of your own (\"My own copy\"). Which of your own spells you are shown for a Defensive, Big defensive or Use CDs stays yours to choose: click the event."
+end
 local blockers = {}
 
 --- Cover `widget` with a frame that takes the mouse while `locked`, so that nothing in
@@ -486,7 +490,7 @@ local function Block(widget, locked)
 		blocker:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")
 			GameTooltip:AddLine("Locked", 1, 1, 1)
-			GameTooltip:AddLine(LOCKED_TEXT, 0.7, 0.7, 0.7, true)
+			GameTooltip:AddLine(LockedText(), 0.7, 0.7, 0.7, true)
 			GameTooltip:Show()
 		end)
 		blocker:SetScript("OnLeave", GameTooltip_Hide)
@@ -833,7 +837,8 @@ end
 
 -- The windows where the raid takes the most damage, as bars under the boss row (red:
 -- extreme, gold: large), as in the generated note's preview. Shown with the boss row.
-local damageBars, damageRow = {}, nil
+local damageBars, damageBands, damageRow = {}, {}, nil
+local damageTop -- where the damage row was drawn, for the bands under it
 local DAMAGE_H = 12
 
 local function DamageBar_OnEnter(bar)
@@ -855,6 +860,8 @@ end
 --- Draws the damage row from `top` down and returns its height (0 when there is none).
 local function DrawDamage(top)
 	for _, bar in ipairs(damageBars) do bar:Hide() end
+	for _, band in ipairs(damageBands) do band:Hide() end
+	damageTop = nil
 	if damageRow then
 		damageRow.bg:Hide()
 		damageRow.label:Hide()
@@ -895,8 +902,31 @@ local function DrawDamage(top)
 	damageRow.label:ClearAllPoints()
 	damageRow.label:SetPoint("LEFT", track, "TOPLEFT", -LANE_LABEL_W + 7, top - (DAMAGE_H - GAP) / 2)
 	damageRow.label:Show()
-	Editor.damageBars = damageBars
+	Editor.damageBars, Editor.damageBands = damageBars, damageBands
+	damageTop = top - DAMAGE_H
 	return DAMAGE_H
+end
+
+--- The same windows as faint bands from the damage row down over every lane to `bottom`,
+--- so it is plain which entries fall inside one. Behind the markers.
+local function DrawDamageBands(bottom)
+	if not damageTop then return end
+	for index, bar in ipairs(damageBars) do
+		if bar:IsShown() then
+			local band = damageBands[index]
+			if not band then
+				band = track.clip:CreateTexture(nil, "BACKGROUND")
+				damageBands[index] = band
+			end
+			local w = bar.window
+			local colour = w.level == "extreme" and W.C.danger or W.C.gold
+			band:SetColorTexture(colour[1], colour[2], colour[3], 0.13)
+			band:ClearAllPoints()
+			band:SetPoint("TOPLEFT", track, "TOPLEFT", w.time * pps - scrollX, damageTop)
+			band:SetSize(math.max(4, (w.stop - w.time) * pps), math.max(1, damageTop - bottom))
+			band:Show()
+		end
+	end
 end
 
 local function RefreshViewBar()
@@ -1023,6 +1053,7 @@ local function RefreshTrack()
 	end
 	shownBands = bands
 	track:SetHeight(-y)
+	DrawDamageBands(y)
 	Editor.FitWindow()
 
 	-- Grid: only the steps in view.
@@ -1892,9 +1923,20 @@ local function RefreshHeader()
 	header.enabled:SetPoint("LEFT", tl.kind == "note" and header.difficulty or header.spec, "RIGHT", 10, 0)
 	for _, b in ipairs(header.timelineButtons) do b:SetShown(tl.kind ~= "note") end
 	local locked = ns.Notes.Locked(tl)
-	for _, b in ipairs(header.noteButtons) do b:SetShown(tl.kind == "note" and not locked) end
-	header.lockText:SetShown(locked)
-	header.send:SetShown(tl.kind == "note" and not locked)
+	-- A note that is not the player's: the buttons are there, but cannot be clicked.
+	for _, b in ipairs(header.noteButtons) do
+		b:SetShown(tl.kind == "note")
+		b:SetEnabled(not locked)
+		Block(b, locked)
+	end
+	-- Anyone may look at who the authors are; adding defensives needs the boss's data.
+	header.authors:SetEnabled(true)
+	Block(header.authors, false)
+	header.addDefensives:SetEnabled(not locked and #ns.Notes.DamageCalls(tl) > 0)
+	header.send:SetShown(tl.kind == "note")
+	header.send:SetEnabled(not locked)
+	Block(header.send, locked)
+	header.copy:SetShown(locked)
 	local issues = tl.kind == "note" and ns.ImportExport.IssueCount(tl) or 0
 	header.errors:SetShown(issues > 0)
 	header.errors:SetText("Errors (" .. issues .. ")")
@@ -2395,13 +2437,30 @@ local function BuildTimelinesPanel(parent)
 		ns.Roster:Open(selectedTimeline)
 	end)
 	players:SetPoint("LEFT", addNoteText, "RIGHT", 14, 0)
-	header.noteButtons = { addCd, addSupport, addEvent, addNoteText, players }
-	header.addSupport = addSupport
-	header.lockText = W.Label(center, "Locked: only the raid leader and the assists can change a raid note during a raid.", "GameFontDisableSmall")
-	header.lockText:SetPoint("LEFT", addCd, "LEFT", 0, 0)
-	header.lockText:SetPoint("RIGHT", addNoteText, "RIGHT", 0, 0)
-	header.lockText:SetJustifyH("LEFT")
-	header.lockText:Hide()
+	-- Who may change and send the note.
+	local authors = W.Button(center, "Authors...", 90, 22, function()
+		ns.Authors:Open(selectedTimeline)
+	end)
+	authors:SetPoint("LEFT", players, "RIGHT", 6, 0)
+	-- The boss's big damage that has no defensive call yet.
+	local addDefensives = W.Button(center, "Add defensives...", 124, 22, function()
+		ns.AddDefensives:Open(selectedTimeline)
+	end)
+	addDefensives:SetPoint("LEFT", authors, "RIGHT", 6, 0)
+	header.noteButtons = { addCd, addSupport, addEvent, addNoteText, players, authors, addDefensives }
+	header.addSupport, header.authors, header.addDefensives = addSupport, authors, addDefensives
+	Tip(authors, "Authors", "Who may change and send this note: its owner and the co-authors the owner has ticked, for this note or for all of the owner's notes. Raid leader or assist is not enough.")
+	Tip(addDefensives, "Add defensives", "Lists the boss's windows of big damage that this note has no Defensive or Big defensive for, and adds the ones you tick. Only for bosses with damage data.")
+	-- For a note that is someone else's: a copy that is the player's own.
+	header.copy = W.Button(center, "My own copy", 110, 22, function()
+		local copy = ns.Notes.CopyAsOwn(selectedTimeline)
+		ns.Print("\"" .. copy.name .. "\" is your own note now: change it and send it as you like. It is not active until you activate it.")
+		ns:Send("TIMELINES_CHANGED")
+		Editor:SelectTimeline(copy)
+	end)
+	header.copy:SetPoint("LEFT", addDefensives, "RIGHT", 6, 0)
+	header.copy:Hide()
+	Tip(header.copy, "My own copy", "This note belongs to someone else, so you cannot change it. This makes a copy that is yours: another note to everyone, with you as its owner.")
 
 
 	-- Entry list: full width under the add buttons.

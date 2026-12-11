@@ -33,6 +33,10 @@ W.C = {
 	defensive = rgb("6FD08C"),
 	utility = rgb("B79CF2"),
 	note = rgb("8FB4D9"),
+	-- The raid's calls for a defensive, where they are drawn next to the red and gold of
+	-- the damage they answer (the generated note's preview).
+	callDefensive = rgb("5BC0EB"),
+	callBig = rgb("E879F9"),
 }
 local C = W.C
 

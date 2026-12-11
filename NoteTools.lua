@@ -1,0 +1,233 @@
+-- Two small windows opened from a raid note's buttons:
+--   Authors...       who may change and send the note (ns.Notes.IsAuthor): any author
+--                    ticks co-authors for this note; the owner also for every note
+--                    they make.
+--   Add defensives   the boss's windows of damage that the note has no Defensive / Big
+--                    defensive for (ns.Notes.DamageCalls), to add with a tick.
+local _, ns = ...
+
+local Authors = {}
+ns.Authors = Authors
+local AddDefensives = {}
+ns.AddDefensives = AddDefensives
+
+--------------------------------------------------------------------------------
+-- Authors
+
+local ROW_H = 24
+local win, content, note
+local rows = {}
+
+--- Everyone who can be ticked: the note's co-authors and the ones on all notes first,
+--- then the players of the note, of the active raid roster and of the group. { name, class }.
+function Authors.Candidates(forNote)
+	local list, seen = {}, {}
+	local function Add(name, class)
+		local short = ns.Notes.ShortName(name)
+		if not short or short == "" or seen[short] then return end
+		if forNote.author and short == ns.Notes.ShortName(forNote.author) then return end -- the owner
+		seen[short] = true
+		table.insert(list, { name = short, class = class })
+	end
+	local known = {}
+	for _, source in ipairs({ forNote.players or {}, ns.Roster.Players(), ns.Roster.GroupPlayers() }) do
+		for _, p in ipairs(source) do known[ns.Notes.ShortName(p.name) or ""] = p.class end
+	end
+	for _, name in ipairs(forNote.authors or {}) do Add(name, known[ns.Notes.ShortName(name)]) end
+	for _, name in ipairs(ns.Notes.AlwaysAuthors()) do Add(name, known[ns.Notes.ShortName(name)]) end
+	for _, source in ipairs({ forNote.players or {}, ns.Roster.Players(), ns.Roster.GroupPlayers() }) do
+		for _, p in ipairs(source) do Add(p.name, p.class) end
+	end
+	return list
+end
+
+local function Changed()
+	ns:Send("TIMELINES_CHANGED")
+	Authors:Refresh()
+end
+
+local function Row(index)
+	local W = ns.W
+	local row = rows[index]
+	if row then return row end
+	row = CreateFrame("Frame", nil, content)
+	row:SetSize(400, ROW_H)
+	row:SetPoint("TOPLEFT", 0, -(index - 1) * ROW_H)
+	row.name = W.Label(row, "")
+	row.name:SetPoint("LEFT", 4, 0)
+	row.name:SetWidth(150)
+	row.name:SetWordWrap(false)
+	row.one = W.Checkbox(row, "This note", function()
+		return row.player ~= nil and ns.Notes.IsAuthor(note, row.player)
+	end, function(value)
+		ns.Notes.SetCoAuthor(note, row.player, value)
+		Changed()
+	end)
+	row.one:SetPoint("LEFT", 160, 0)
+	row.all = W.Checkbox(row, "All my notes", function()
+		return row.player ~= nil and ns.Notes.IsAlwaysAuthor(row.player)
+	end, function(value)
+		ns.Notes.SetAlwaysAuthor(row.player, value)
+		Changed()
+	end)
+	row.all:SetPoint("LEFT", 270, 0)
+	rows[index] = row
+	return row
+end
+
+function Authors:Refresh()
+	if not win or not win:IsShown() or not note then return end
+	local owner = ns.Notes.IsOwner(note)
+	local author = ns.Notes.IsAuthor(note)
+	win.title:SetText("Authors - " .. note.name)
+	win.info:SetText("Only its authors can change and send a raid note. Owner: "
+		.. (note.author and ns.Notes.ShortName(note.author) or "nobody yet (it is anyone's)") .. "."
+		.. (owner and " Tick who else may: for this note, or for every note you make (those cannot be unticked per note)."
+			or (author and " As an author you can tick who else may, for this note."
+			or " Only its authors can change this list.")))
+	local list = Authors.Candidates(note)
+	for index = 1, math.max(#list, #rows) do
+		local row = Row(index)
+		local player = list[index]
+		row.player = player and player.name or nil
+		row:SetShown(player ~= nil)
+		if player then
+			row.name:SetText(player.class and ns.ClassColored(player.class, player.name) or player.name)
+			local always = ns.Notes.IsAlwaysAuthor(player.name)
+			row.one:Refresh()
+			row.all:Refresh()
+			-- On all notes: the box for this note is ticked and cannot be unticked.
+			always = always and owner
+			row.one:SetEnabled(author and not always)
+			row.one:SetAlpha((author and not always) and 1 or 0.5)
+			row.all:SetShown(owner or ns.Notes.IsAlwaysAuthor(player.name))
+			row.all:SetEnabled(owner)
+			row.all:SetAlpha(owner and 1 or 0.5)
+		end
+	end
+	content:SetHeight(math.max(10, #list * ROW_H))
+	win.add:SetShown(author)
+	win.addBox:SetShown(author)
+	win.addLabel:SetShown(author)
+	win.empty:SetShown(#list == 0)
+end
+
+function Authors:Open(forNote)
+	local W = ns.W
+	note = forNote
+	if not win then
+		win = W.Window("CritReminderAuthors", "Authors", 460, 500)
+		W.Over(win)
+		win:SetFrameStrata("DIALOG")
+		win.info = W.Label(win, "", "GameFontDisableSmall")
+		win.info:SetPoint("TOPLEFT", 16, -36)
+		win.info:SetWidth(428)
+		win.info:SetJustifyH("LEFT")
+		local scroll = CreateFrame("ScrollFrame", nil, win, "UIPanelScrollFrameTemplate")
+		scroll:SetPoint("TOPLEFT", 16, -92)
+		scroll:SetPoint("BOTTOMRIGHT", -32, 52)
+		content = CreateFrame("Frame", nil, scroll)
+		content:SetSize(400, 10)
+		scroll:SetScrollChild(content)
+		win.empty = W.Label(win, "Nobody to choose from yet: add players to a raid roster, or type a name below.", "GameFontDisable")
+		win.empty:SetPoint("TOPLEFT", scroll, "TOPLEFT", 4, -4)
+		win.empty:SetWidth(400)
+		win.empty:SetJustifyH("LEFT")
+		W.Footer(win)
+		win.addLabel = W.Label(win, "Someone else:", "GameFontNormalSmall")
+		win.addLabel:SetPoint("BOTTOMLEFT", 16, 20)
+		win.addBox = W.EditBox(win, 140)
+		win.addBox:SetPoint("LEFT", win.addLabel, "RIGHT", 8, 0)
+		win.add = W.Button(win, "Add to this note", 120, 22, function()
+			local name = win.addBox:GetText()
+			if name and name:match("%S") then
+				ns.Notes.SetCoAuthor(note, (name:gsub("%s", "")), true)
+				win.addBox:SetValue("")
+				Changed()
+			end
+		end)
+		win.add:SetPoint("LEFT", win.addBox, "RIGHT", 6, 0)
+		local close = W.Button(win, "Close", 80, 22, function() win:Hide() end)
+		close:SetPoint("BOTTOMRIGHT", -16, 14)
+		Authors.win = win
+	end
+	win:Show()
+	Authors:Refresh()
+end
+
+--------------------------------------------------------------------------------
+-- Add defensives
+
+local MAX_CALLS = 8
+local box
+
+function AddDefensives:Refresh()
+	local calls = ns.Notes.DamageCalls(box.note)
+	while #calls > MAX_CALLS do table.remove(calls) end
+	box.calls = calls
+	for index, check in ipairs(box.checks) do
+		local call = calls[index]
+		check:SetShown(call ~= nil)
+		if call then
+			call.add = true
+			check.label:SetText(ns.Notes.DamageCallLabel(box.note, call))
+			check:SetHitRectInsets(0, -(check.label:GetStringWidth() + 8), 0, 0)
+			check:Refresh()
+		end
+	end
+	box.info:SetText(#calls > 0 and "The boss's big damage that this note has no Defensive or Big defensive for. The ticked ones are added for everyone, at the start of the damage:"
+		or (#ns.DamageWindows(box.note, 1) == 0 and #ns.GetPhases(box.note) == 1
+			and "There is no damage data for this boss and difficulty yet."
+			or "Every window of big damage in this note has a defensive call already."))
+	box.action:SetEnabled(#calls > 0)
+	box:SetHeight(150 + #calls * 22)
+end
+
+function AddDefensives:Open(forNote)
+	local W = ns.W
+	if not box then
+		box = W.Window("CritReminderAddDefensives", "Add defensives", 640, 150)
+		W.Over(box)
+		box:SetFrameStrata("DIALOG")
+		box.info = W.Label(box, "", "GameFontNormalSmall")
+		box.info:SetPoint("TOPLEFT", 16, -38)
+		box.info:SetWidth(608)
+		box.info:SetJustifyH("LEFT")
+		box.checks, box.calls = {}, {}
+		for index = 1, MAX_CALLS do
+			local check
+			check = W.Checkbox(box, "", function()
+				return box.calls[index] ~= nil and box.calls[index].add
+			end, function(value)
+				if box.calls[index] then box.calls[index].add = value end
+			end)
+			check:SetPoint("TOPLEFT", 16, -72 - (index - 1) * 22)
+			box.checks[index] = check
+		end
+		W.Footer(box)
+		box.action = W.Button(box, "Add the ticked", 120, 22, function()
+			if ns.Notes.Locked(box.note) then return end
+			local added = 0
+			for _, call in ipairs(box.calls) do
+				if call.add then
+					local entry = ns.Notes.AddDamageCall(box.note, call)
+					entry.id = ns.NewId()
+					added = added + 1
+				end
+			end
+			ns.SortEntries(box.note)
+			box:Hide()
+			if added > 0 then
+				ns.Print("Added " .. added .. (added == 1 and " defensive call" or " defensive calls") .. " to \"" .. box.note.name .. "\". Send the note again to update it for the raid.")
+				ns:Send("TIMELINES_CHANGED")
+			end
+		end, "primary")
+		box.action:SetPoint("BOTTOMRIGHT", -16, 14)
+		local close = W.Button(box, "Close", 80, 22, function() box:Hide() end)
+		close:SetPoint("RIGHT", box.action, "LEFT", -6, 0)
+		AddDefensives.box = box
+	end
+	box.note = forNote
+	box:Show()
+	AddDefensives:Refresh()
+end
