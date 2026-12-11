@@ -2550,6 +2550,7 @@ ShowTab = function(name)
 		Editor:SelectTimeline(tl)
 	end
 	shownTab = name
+	frame.help:SetShown(ns.Help.Has(name))
 	timelinesPanel:SetShown(editor)
 	settingsPanel:SetShown(name == "settings")
 	audioPanel:SetShown(name == "audio")
@@ -2694,7 +2695,7 @@ local function Build()
 	Tip(frame.tabGen, "Generate Note", "For the raid leader: a first draft of a raid note for a boss, planned from how ordinary raids that killed it place their healing and raid cooldowns. You choose the players and, where the raid splits up, who is in which group.")
 	frame.tabPrefs = Tab("Preferences", 100, "prefs")
 	frame.tabPrefs:SetPoint("LEFT", frame.tabGen, "RIGHT", 4, 0)
-	Tip(frame.tabPrefs, "Preferences", "How reminders look and sound, your spell combos, and about the addon.")
+	Tip(frame.tabPrefs, "Preferences", "How reminders look and sound, the spells you track automatically, your order of spells for the raid's calls, and about the addon.")
 	-- The sections of Preferences: a row of small tabs under the title bar while it is open.
 	frame.prefButtons = {}
 	local before
@@ -2719,6 +2720,12 @@ local function Build()
 	end)
 	frame.maximize:SetPoint("RIGHT", frame.close, "LEFT", -6, 0)
 	showControl:SetPoint("RIGHT", frame.maximize, "LEFT", -6, 0)
+	-- A walk through the whole page that is open (Help.lua), for pages that have one.
+	frame.help = W.Button(frame, "?", 26, 22, function()
+		ns.Help:Open(shownTab)
+	end)
+	frame.help:SetPoint("RIGHT", showControl, "LEFT", -6, 0)
+	Tip(frame.help, "How this page works", "Opens a thorough walk through everything on this page: what it is for, what each part does and how the parts hang together.")
 	local function RefreshControlButton()
 		showControl:SetText(ns.Control:IsShown() and "Hide control frame" or "Show control frame")
 	end
