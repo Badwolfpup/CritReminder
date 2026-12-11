@@ -27,6 +27,22 @@ Notes.EVENTS = {
 	{ key = "hold", label = "Don't use 2 min CDs", icon = "Interface\\Icons\\Spell_Holy_Silence" },
 }
 
+--- "Don't use ... CDs": which cooldowns the raid is told to keep, by length (`entry.cds`
+--- in seconds; none = 2 minutes). Text only: nothing is chosen or stopped by it.
+Notes.HOLD_LENGTHS = { 90, 120, 180 }
+local HOLD_WORDS = { [90] = "1.5 min", [120] = "2 min", [180] = "3 min" }
+function Notes.HoldLabel(entry)
+	return "Don't use " .. (HOLD_WORDS[entry and entry.cds or 120] or "2 min") .. " CDs"
+end
+
+--- The name of an event as it is shown: its own text, else what the event is called.
+function Notes.EventLabel(entry)
+	if entry.text and entry.text ~= "" then return entry.text end
+	if entry.event == "hold" then return Notes.HoldLabel(entry) end
+	local event = Notes.GetEvent(entry.event)
+	return event and event.label or "?"
+end
+
 Notes.ROLES = {
 	{ key = "TANK", label = "Tank" },
 	{ key = "HEALER", label = "Healer" },
@@ -156,8 +172,7 @@ function Notes.EntryDisplay(entry)
 		return info and info.iconID or ns.QUESTION_ICON, (Notes.ShortName(entry.who) or "?") .. ": " .. spellName .. on
 	end
 	local event = Notes.GetEvent(entry.event)
-	local label = entry.text and entry.text ~= "" and entry.text or (event and event.label or "?")
-	return event and event.icon or ns.QUESTION_ICON, label .. " (" .. Notes.TargetLabel(entry.who) .. ")"
+	return event and event.icon or ns.QUESTION_ICON, Notes.EventLabel(entry) .. " (" .. Notes.TargetLabel(entry.who) .. ")"
 end
 
 --------------------------------------------------------------------------------
@@ -285,8 +300,9 @@ function Notes.BuildView(note, myName, myRole)
 				CopyWarnings(e, v)
 			elseif e.kind == "event" and e.event == "hold" then
 				-- Text only, no countdown: appears HOLD_LEAD s early and stays HOLD_SHOW s.
-				v.kind, v.text, v.color = "text", (e.text and e.text ~= "") and e.text or Notes.GetEvent("hold").label, HOLD_COLOR
-				if not e.text or e.text == "" then v.word = "ev_hold" end -- the recorded voice has it
+				v.kind, v.text, v.color = "text", Notes.EventLabel(e), HOLD_COLOR
+				-- The recorded voice has the two minute one only.
+				if (not e.text or e.text == "") and (e.cds or 120) == 120 then v.word = "ev_hold" end
 				v.time = math.max(0, e.time - Notes.HOLD_LEAD)
 				v.warn, v.early, v.sound = 0, nil, e.sound or "NONE" -- text only: silent unless chosen
 				v.noNumber, v.showFor = true, Notes.HOLD_SHOW
@@ -297,7 +313,11 @@ function Notes.BuildView(note, myName, myRole)
 				-- own Defensive moment). Use CDs with none ready is the plain "Use CDs".
 				local order = Notes.EventOrder(note, e)
 				v.kind, v.role, v.defList, v.spellID = "spell", "def", order, order[1]
-				if e.event == "offensive" then v.noneText, v.noneWord = Notes.GetEvent(e.event).label, "ev_offensive" end
+				if e.event == "offensive" then
+					v.noneText, v.noneWord = Notes.GetEvent(e.event).label, "ev_offensive"
+					-- The player's tracked spells of this order are saved for it (Tracker).
+					v.useCDs = true
+				end
 				CopyWarnings(e, v)
 			elseif e.kind == "event" then
 				do

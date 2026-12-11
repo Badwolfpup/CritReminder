@@ -195,6 +195,7 @@ function IE.Export(timeline)
 			if #talents > 0 then line = line .. " @talents=" .. table.concat(talents, ",") end
 		end
 		if e.kind == "event" and e.text and e.text ~= "" then line = line .. " @text=" .. e.text end
+		if e.kind == "event" and e.event == "hold" and e.cds and e.cds ~= 120 then line = line .. " @cds=" .. e.cds end
 		if e.early then line = line .. " @early=" .. e.early end
 		if e.warn then line = line .. " @warn=" .. e.warn end
 		if e.sound then line = line .. " @sound=" .. e.sound end
@@ -298,6 +299,8 @@ local function ParseEntry(line)
 		if not ns.Notes.GetEvent(value:lower()) then return nil, "unknown raid event '" .. value .. "'" end
 		entry.event = value:lower()
 		if options.text and options.text ~= "" then entry.text = options.text end
+		local cds = tonumber(options.cds)
+		if entry.event == "hold" and (cds == 90 or cds == 180) then entry.cds = cds end
 	else
 		return nil, "unknown type '" .. kind .. "' (spell, item, text, cd or event)"
 	end

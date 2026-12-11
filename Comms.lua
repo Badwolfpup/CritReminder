@@ -454,8 +454,56 @@ ReviewMissing = function(notes, onDone)
 	NextRestore()
 end
 
+--- A note with a "Use CDs" for this player counts on their automatic tracking, which saves
+--- the tracked spells for it. Why that will not happen, per such note:
+--- { note, reason }: "off" = tracking is switched off for the note's raid difficulty,
+--- "none" = no tracked spell is one of the player's spells for a Use CDs of the note.
+function Comms.CheckMyTracking(notes)
+	local me, role = ns.PlayerName(), ns.Notes.MyRole()
+	local problems = {}
+	for _, note in ipairs(notes or NotesToCheck()) do
+		local called, covered = false, false
+		for _, e in ipairs(note.entries) do
+			if e.kind == "event" and e.event == "offensive" and ns.Notes.AppliesTo(e, me, role) then
+				called = true
+				for _, id in ipairs(ns.Notes.EventOrder(note, e)) do
+					if id > 0 and ns.Tracker.IsTracked(id) then covered = true end
+				end
+			end
+		end
+		if called then
+			if not ns.Tracker.IsOn(ns.Tracker.RaidContext(note.difficultyID)) then
+				table.insert(problems, { note = note, reason = "off" })
+			elseif not covered then
+				table.insert(problems, { note = note, reason = "none" })
+			end
+		end
+	end
+	return problems
+end
+
+--- who = nil means "You".
+local function TrackingText(who, reason, noteName)
+	local subject = who and (who .. " has") or "You have"
+	local what = reason == "off" and "automatic CD tracking switched off for this raid difficulty"
+		or "no automatically tracked spell among the Use CDs spells"
+	return string.format("%s %s. \"%s\" has Use CDs events that count on it.", subject, what, noteName)
+end
+
+local function ReportTracking(notes)
+	local channel = GroupChannel()
+	for _, p in ipairs(Comms.CheckMyTracking(notes)) do
+		ns.Print("|cffff6060Raid note:|r " .. TrackingText(nil, p.reason, p.note.name)
+			.. " Set it under Preferences > Auto tracking and CD priority.")
+		if channel then
+			Queue(channel, string.format("T:%s:%s:%s", p.note.author or "", p.reason, (p.note.name:gsub("[:\r\n]", " "))))
+		end
+	end
+end
+
 --- Print this player's problems with `notes` (default: the active notes) and tell the group.
 function Comms.ReportProblems(notes)
+	ReportTracking(notes)
 	local problems = Comms.CheckMyCooldowns(notes)
 	if #problems == 0 then return end
 	local channel = GroupChannel()
@@ -493,6 +541,16 @@ local function OnProblem(rest, sender)
 		.. ProblemText(DisplayName(sender), tonumber(spellID), tonumber(talentID), tonumber(cd)))
 end
 
+--- A player whose automatic tracking will not save their cooldowns for the note's Use CDs:
+--- told to the raid leader and the note's owner.
+local function OnTracking(rest, sender)
+	if IsMe(sender) then return end
+	local author, reason, noteName = rest:match("^([^:]*):(%a+):(.*)$")
+	if not reason then return end
+	if not UnitIsGroupLeader("player") and ns.Notes.ShortName(author) ~= ns.PlayerName() then return end
+	ns.Print("|cffff6060Ready check:|r " .. TrackingText(DisplayName(sender), reason, noteName))
+end
+
 --------------------------------------------------------------------------------
 -- Events
 --
@@ -504,6 +562,8 @@ function Comms.OnMessage(prefix, text, _, sender)
 		OnNotePart(rest, sender)
 	elseif kind == "R" then
 		OnProblem(rest, sender)
+	elseif kind == "T" then
+		OnTracking(rest, sender)
 	end
 end
 

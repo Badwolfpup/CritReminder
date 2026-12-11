@@ -129,6 +129,7 @@ end
 --- `partner` (the main spell it is used together with): the text while it is saved for that.
 function Tracker.DefaultHoldText(spellID, partner)
 	local name = C_Spell.GetSpellName(spellID) or "it"
+	if partner == "useCDs" then return "Save " .. name .. " for Use CDs" end
 	if partner then return "Save " .. name .. " for " .. (C_Spell.GetSpellName(partner) or "the next use") end
 	return "Don't use " .. name
 end
@@ -223,6 +224,11 @@ function Tracker.IsOn(key)
 	return not (saved and saved[key] == false)
 end
 
+--- The key of Tracker.CONTEXTS for a raid difficulty (of a raid note).
+function Tracker.RaidContext(difficultyID)
+	return DIFFICULTY.raid[difficultyID] or "raidNormal"
+end
+
 function Tracker.SetOn(key, on)
 	ns.db.trackOn = ns.db.trackOn or {}
 	ns.db.trackOn[key] = on and true or false
@@ -257,10 +263,40 @@ local function NextUse(spellID, now)
 	return soonest
 end
 
+--- Seconds until the raid note's next "Use CDs" that this spell is one of the player's
+--- spells for (their order for that event), and that has not come yet; or nil.
+local function NextCall(spellID, now)
+	local function Has(list)
+		for _, id in ipairs(list or {}) do
+			if id == spellID then return true end
+		end
+		return false
+	end
+	local soonest
+	for _, run in ipairs(ns.Engine:GetRuns()) do
+		local fightTime = now - run.start
+		for _, e in ipairs(run.entries) do
+			if e.useCDs and run.state[e.id] ~= "fired" and Has(e.defList) then
+				local remaining = (run.phaseStart[e.phase or 1] or 0) + e.time - fightTime
+				if not soonest or remaining < soonest then soonest = remaining end
+			end
+		end
+	end
+	return soonest
+end
+
+--- Is the spell saved for a "Use CDs" of the raid note: one that comes before the spell
+--- would be back, or within PAIR_WINDOW seconds while its length is not measured?
+local function Called(spellID, now)
+	local remaining = NextCall(spellID, now)
+	return remaining ~= nil and remaining <= (Tracker.Length(spellID) or PAIR_WINDOW)
+end
+
 local function Planned(spellID, now)
 	local length = Tracker.Length(spellID)
 	local remaining = NextUse(spellID, now)
-	return remaining ~= nil and (not length or remaining <= length)
+	if remaining ~= nil and (not length or remaining <= length) then return true end
+	return Called(spellID, now)
 end
 
 --- Seconds since the latest use of the spell planned by hand came due, or nil.
@@ -348,7 +384,10 @@ local function ShowHold(s, now, partner, lead)
 		hold = { id = "hold" .. s.id, kind = "text", time = 0, noNumber = true, showFor = HOLD_SHOW, color = HOLD_COLOR, hold = true }
 		holds[s.id] = hold
 	end
-	hold.text = (entry.holdText and entry.holdText ~= "") and entry.holdText or Tracker.DefaultHoldText(s.id, partner)
+	-- Saved for the raid's Use CDs and for nothing of the player's own: say what for.
+	if not partner and Called(s.id, now) and not NextUse(s.id, now) then partner = "useCDs" end
+	hold.text = (entry.holdText and entry.holdText ~= "" and partner ~= "useCDs") and entry.holdText
+		or Tracker.DefaultHoldText(s.id, partner)
 	hold.showFor = HOLD_SHOW + (lead or 0)
 	ns.Display:RemoveReminder(hold)
 	ns.Display:AddReminder(hold, now, "countdown")

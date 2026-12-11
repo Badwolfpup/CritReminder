@@ -24,7 +24,7 @@ local win, modeButtons, timeBox, slider, errorText, saveButton
 local cdFrame, gridContent, noRoster, extHeader, utilHeader, cdHint, noRosterText, extRow, onButton, tellCheck
 local section = "cd" -- which part of the grid is shown: "cd" or "util"
 local cells = {}
-local eventFrame, eventButtons, targetButton, eventTextBox
+local eventFrame, eventButtons, targetButton, eventTextBox, holdRow
 local textFrame, textBox, colorSwatch, textTargetButton
 local earlyCheck, earlyBox, warnCheck, warnBox, warnRows
 local note, editing, draft, earlyOn, warnOn
@@ -188,6 +188,8 @@ local function RefreshEvents()
 	end
 	local hold = draft.event == "hold"
 	for _, r in ipairs(warnRows) do r:SetShown(not hold) end
+	holdRow:SetShown(hold)
+	for _, b in ipairs(holdRow.buttons) do b:SetSelected(b.seconds == (draft.cds or 120)) end
 end
 
 --------------------------------------------------------------------------------
@@ -266,7 +268,7 @@ local function ReadWarnings()
 	return true
 end
 
-local FIELDS = { "kind", "time", "spellID", "who", "event", "text", "color", "warn", "early", "sound", "target", "tell" }
+local FIELDS = { "kind", "time", "spellID", "who", "event", "text", "color", "warn", "early", "sound", "target", "tell", "cds" }
 
 local function Save()
 	local t = ns.ParseTime(timeBox:GetText())
@@ -288,7 +290,7 @@ local function Save()
 			errorText:SetText("Not available: " .. reason)
 			return
 		end
-		draft.event, draft.text, draft.color = nil, nil, nil
+		draft.event, draft.text, draft.color, draft.cds = nil, nil, nil, nil
 		if not ns.Notes.IsExternal(draft.spellID) then draft.target = nil end
 		if not draft.target then draft.tell = nil end
 	elseif draft.kind == "event" then
@@ -296,6 +298,7 @@ local function Save()
 		draft.text = (text ~= "") and text or nil
 		draft.who = draft.who or "all"
 		draft.spellID, draft.color, draft.target, draft.tell = nil, nil, nil, nil
+		if draft.event ~= "hold" then draft.cds = nil end
 	else
 		draft.text = textBox:GetText()
 		if draft.text == "" then
@@ -303,7 +306,7 @@ local function Save()
 			return
 		end
 		draft.who = draft.who or "all"
-		draft.spellID, draft.event, draft.target, draft.tell = nil, nil, nil, nil
+		draft.spellID, draft.event, draft.target, draft.tell, draft.cds = nil, nil, nil, nil, nil
 	end
 
 	local entry
@@ -457,8 +460,26 @@ local function Build()
 	evTextLabel:SetPoint("TOPLEFT", forLabel, "BOTTOMLEFT", 0, -18)
 	eventTextBox = W.EditBox(eventFrame, 300)
 	eventTextBox:SetPoint("LEFT", evTextLabel, "RIGHT", 10, 0)
-	local evHint = W.Label(eventFrame, "Defensive, Big defensive and Use CDs show each player's own chosen spell.\n\"Don't use 2 min CDs\" shows as text from 5 s before, for about 10 s.", "GameFontDisableSmall")
-	evHint:SetPoint("TOPLEFT", evTextLabel, "BOTTOMLEFT", 0, -16)
+	-- "Don't use": which cooldowns, by length.
+	holdRow = CreateFrame("Frame", nil, eventFrame)
+	holdRow:SetPoint("TOPLEFT", evTextLabel, "BOTTOMLEFT", 0, -12)
+	holdRow:SetSize(500, 22)
+	local holdLabel = W.Label(holdRow, "Cooldowns to keep:")
+	holdLabel:SetPoint("LEFT")
+	holdRow.buttons = {}
+	local last = holdLabel
+	for _, seconds in ipairs(ns.Notes.HOLD_LENGTHS) do
+		local b = W.Button(holdRow, ns.Notes.HoldLabel({ cds = seconds }):match("use (.-) CDs"), 64, 22, function(self)
+			draft.cds = self.seconds ~= 120 and self.seconds or nil
+			RefreshEvents()
+		end)
+		b.seconds = seconds
+		b:SetPoint("LEFT", last, "RIGHT", last == holdLabel and 10 or 4, 0)
+		table.insert(holdRow.buttons, b)
+		last = b
+	end
+	local evHint = W.Label(eventFrame, "Defensive, Big defensive and Use CDs show each player's own spell (Preferences > CD priority). Before a Use CDs a player's automatically tracked spells are saved for it.\n\"Don't use ... CDs\" is text only, from 5 s before, for about 10 s.", "GameFontDisableSmall")
+	evHint:SetPoint("TOPLEFT", evTextLabel, "BOTTOMLEFT", 0, -46)
 	evHint:SetWidth(500)
 
 	-- Text
