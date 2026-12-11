@@ -1016,6 +1016,56 @@ local function BuildDialog()
 	choose.name:SetPoint("LEFT", nameLabel, "RIGHT", 8, 0)
 	dialog.planName = choose.name
 
+	-- The boss's windows of damage that the plan has no defensive call for: ticked ones
+	-- are added to the note when it is saved (Notes.DamageCalls).
+	local MAX_CALLS = 8
+	choose.calls, choose.callChecks = {}, {}
+	choose.callCaption = W.Label(choose, "", "GameFontNormalSmall")
+	choose.callCaption:SetJustifyH("LEFT")
+	for index = 1, MAX_CALLS do
+		local check
+		check = W.Checkbox(choose, "", function()
+			local call = choose.calls[index]
+			return call ~= nil and call.add
+		end, function(value)
+			if choose.calls[index] then choose.calls[index].add = value end
+		end)
+		choose.callChecks[index] = check
+	end
+	local function CallLabel(timeline, call)
+		local from = ns.FormatPhaseTime(timeline, call.phase, call.time)
+		local to = ns.FormatTime(call.stop + ns.PhaseOffset(timeline, call.phase))
+		local what = #call.abilities > 0 and table.concat(call.abilities, ", ") or "no cast at a fixed time"
+		return string.format("%s to %s  %s damage (%s): add \"%s\"", from, to,
+			call.level == "extreme" and "|cffff6060Extreme|r" or "|cfff2b84bLarge|r", what,
+			call.event == "big" and "Big defensive" or "Defensive")
+	end
+	--- Lays the list out from the bottom of the step and returns its height.
+	local function ShowCalls(timeline)
+		choose.calls = ns.Notes.DamageCalls(timeline)
+		while #choose.calls > MAX_CALLS do table.remove(choose.calls) end
+		local count = #choose.calls
+		choose.callCaption:SetShown(count > 0)
+		for index, check in ipairs(choose.callChecks) do
+			local call = choose.calls[index]
+			check:SetShown(call ~= nil)
+			if call then
+				call.add = true -- ticked until the leader unticks it
+				check.label:SetText(CallLabel(timeline, call))
+				check:SetHitRectInsets(0, -(check.label:GetStringWidth() + 8), 0, 0)
+				check:ClearAllPoints()
+				check:SetPoint("BOTTOMLEFT", 0, 34 + (count - index) * 22)
+				check:Refresh()
+			end
+		end
+		if count == 0 then return 0 end
+		choose.callCaption:ClearAllPoints()
+		choose.callCaption:SetPoint("BOTTOMLEFT", 0, 34 + count * 22 + 2)
+		choose.callCaption:SetText("Big damage with no defensive call in this plan. The ticked ones are added for everyone:")
+		return count * 22 + 24
+	end
+	dialog.baseHeight = 440
+
 	local MAX_ROWS = 9
 	local function Pick(target)
 		choose.target = target
@@ -1054,9 +1104,12 @@ local function BuildDialog()
 		-- What is wrong with the plan, and the talents that would explain it: as much as
 		-- fits, the rest goes to chat.
 		local top = (shown + 1) * 24 + 4 + (#targets > MAX_ROWS and 16 or 0)
+		-- The window grows by the list of damage windows, so the rest keeps its room.
+		local callsHeight = ShowCalls(timeline)
+		dialog:SetHeight(dialog.baseHeight + callsHeight)
 		choose.issues:ClearAllPoints()
 		choose.issues:SetPoint("TOPLEFT", 0, -top - 6)
-		choose.issues:SetPoint("BOTTOMRIGHT", 0, 34)
+		choose.issues:SetPoint("BOTTOMRIGHT", 0, 34 + callsHeight)
 		choose.issues:Set(timeline, 340 - top - 40, true)
 		dialog.info:SetText(#targets > 0
 			and "There are already raid notes for this boss and difficulty. Make a new note, or replace one of them."
@@ -1072,6 +1125,7 @@ local function BuildDialog()
 	local function ShowPaste()
 		dialog.generated, dialog.onSaved = nil, nil
 		if dialog.copy then dialog.copy:Hide() end
+		dialog:SetHeight(dialog.baseHeight)
 		choose:Hide()
 		choose.timeline, choose.target = nil, nil
 		scroll:Show()
@@ -1085,6 +1139,14 @@ local function BuildDialog()
 	dialog.action:SetScript("OnClick", function()
 		if choose:IsShown() then
 			local replacing = choose.target ~= nil
+			local added = 0
+			for _, call in ipairs(choose.calls) do
+				if call.add then
+					ns.Notes.AddDamageCall(choose.timeline, call)
+					added = added + 1
+				end
+			end
+			choose.calls = {}
 			local saved = IE.CommitPlanner(choose.timeline, choose.target, choose.name:GetText())
 			local onSaved = dialog.onSaved
 			dialog:Hide()
@@ -1093,6 +1155,9 @@ local function BuildDialog()
 				ns.Print("Replaced \"" .. saved.name .. "\" with the plan (" .. #saved.entries .. " events). Send it to the raid again to update it for them.")
 			else
 				ns.Print((dialog.generated and "Saved \"" or "Imported \"") .. saved.name .. "\" with " .. #saved.entries .. " events. It is not active until you activate it.")
+			end
+			if added > 0 then
+				ns.Print("Added " .. added .. (added == 1 and " defensive call" or " defensive calls") .. " for the boss's big damage.")
 			end
 			local clashes = IE.ClashLines(saved)
 			if #clashes > 0 then

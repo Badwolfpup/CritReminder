@@ -831,6 +831,74 @@ local function DrawBoss(list, top)
 	return height
 end
 
+-- The windows where the raid takes the most damage, as bars under the boss row (red:
+-- extreme, gold: large), as in the generated note's preview. Shown with the boss row.
+local damageBars, damageRow = {}, nil
+local DAMAGE_H = 12
+
+local function DamageBar_OnEnter(bar)
+	local w = bar.window
+	GameTooltip:SetOwner(bar, "ANCHOR_TOP")
+	GameTooltip:AddLine((w.level == "extreme" and "Extreme damage  " or "Large damage  ") .. (w.approx and "about " or "")
+		.. ns.FormatTime(w.time + Offset()) .. " to " .. ns.FormatTime(w.stop + Offset()), 1, 1, 1)
+	if #w.abilities > 0 then
+		GameTooltip:AddLine("The boss casts: " .. table.concat(w.abilities, ", "), 0.949, 0.722, 0.294, true)
+	end
+	GameTooltip:AddLine(string.format("A player takes about %.1f health bars here in the logged kills. Worth a %s.",
+		w.bars or 0, w.level == "extreme" and "Big defensive" or "Defensive"), W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
+	if w.approx then
+		GameTooltip:AddLine("The time moves with the phase changes of this boss.", W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
+	end
+	GameTooltip:Show()
+end
+
+--- Draws the damage row from `top` down and returns its height (0 when there is none).
+local function DrawDamage(top)
+	for _, bar in ipairs(damageBars) do bar:Hide() end
+	if damageRow then
+		damageRow.bg:Hide()
+		damageRow.label:Hide()
+	end
+	local list = (selectedTimeline and BossRowOn())
+		and ns.DamageWindows(selectedTimeline, ns.IsPhased(selectedTimeline) and selectedPhase or 1) or {}
+	if #list == 0 then return 0 end
+	if not damageRow then
+		damageRow = { bg = track:CreateTexture(nil, "BORDER") }
+		damageRow.bg:SetColorTexture(W.C.field[1], W.C.field[2], W.C.field[3], 1)
+		damageRow.label = W.Label(track, "Damage", "GameFontHighlightSmall")
+		damageRow.label:SetTextColor(W.C.muted[1], W.C.muted[2], W.C.muted[3])
+	end
+	for index, w in ipairs(list) do
+		local bar = damageBars[index]
+		if not bar then
+			bar = CreateFrame("Frame", nil, track.clip)
+			bar.fill = bar:CreateTexture(nil, "ARTWORK")
+			bar.fill:SetAllPoints()
+			bar:EnableMouse(true)
+			bar:SetScript("OnEnter", DamageBar_OnEnter)
+			bar:SetScript("OnLeave", GameTooltip_Hide)
+			damageBars[index] = bar
+		end
+		bar.window = w
+		local colour = w.level == "extreme" and W.C.danger or W.C.gold
+		bar.fill:SetColorTexture(colour[1], colour[2], colour[3], 0.85)
+		bar:SetSize(math.max(4, (w.stop - w.time) * pps), DAMAGE_H - GAP - 2)
+		bar:ClearAllPoints()
+		bar:SetPoint("TOPLEFT", track, "TOPLEFT", w.time * pps - scrollX, top - 1)
+		bar:Show()
+	end
+	damageRow.bg:ClearAllPoints()
+	damageRow.bg:SetPoint("TOPLEFT", 0, top)
+	damageRow.bg:SetPoint("TOPRIGHT", 0, top)
+	damageRow.bg:SetHeight(DAMAGE_H - GAP)
+	damageRow.bg:Show()
+	damageRow.label:ClearAllPoints()
+	damageRow.label:SetPoint("LEFT", track, "TOPLEFT", -LANE_LABEL_W + 7, top - (DAMAGE_H - GAP) / 2)
+	damageRow.label:Show()
+	Editor.damageBars = damageBars
+	return DAMAGE_H
+end
+
 local function RefreshViewBar()
 	local zoom = Zoom()
 	viewBar.zoomLabel:SetText(zoom == 0 and "Fit" or (zoom .. " s"))
@@ -870,6 +938,7 @@ local function RefreshTrack()
 	if not selectedTimeline then
 		bossState.has, bossState.shown, bossState.hidden = false, false, 0
 		DrawBoss({}, 0)
+		DrawDamage(0)
 		-- Nothing to draw, but the window still has its own height (after Restore too).
 		track:SetHeight(RULER_H + LANES * ROW_H)
 		Editor.FitWindow()
@@ -921,6 +990,7 @@ local function RefreshTrack()
 	-- come first, where there are any for this boss.
 	local y = -RULER_H
 	y = y - DrawBoss(BossList(), y)
+	y = y - DrawDamage(y)
 	for index, band in ipairs(bands) do
 		local height = band.collapsed and COLLAPSED_H or band.rows * ROW_H
 		band.top = y

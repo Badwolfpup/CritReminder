@@ -520,6 +520,39 @@ function Notes.SwapPlayer(note, oldName, newPlayer)
 	return new
 end
 
+--- The windows of damage of a note's boss that have no call for a defensive yet, in time
+--- order: { phase, time, stop, level, event ("big" for extreme damage, else "defensive"),
+--- abilities }. A window counts as covered when a Defensive or Big defensive for everyone
+--- is planned from 5 s before it to its end.
+function Notes.DamageCalls(note)
+	local list = {}
+	for phase = 1, #ns.GetPhases(note) do
+		for _, w in ipairs(ns.DamageWindows(note, phase)) do
+			local covered = false
+			for _, e in ipairs(note.entries) do
+				if e.kind == "event" and (e.event == "defensive" or e.event == "big") and (e.who or "all") == "all"
+					and (e.phase or 1) == phase and e.time >= w.time - 5 and e.time <= w.stop then
+					covered = true
+				end
+			end
+			if not covered then
+				table.insert(list, { phase = phase, time = w.time, stop = w.stop, level = w.level,
+					event = w.level == "extreme" and "big" or "defensive", abilities = w.abilities })
+			end
+		end
+	end
+	return list
+end
+
+--- Add the raid call of a window from Notes.DamageCalls to the note (for everyone, at the
+--- start of the window). The entry has no id yet when the note is not saved.
+function Notes.AddDamageCall(note, call)
+	local entry = { kind = "event", event = call.event, who = "all", time = call.time }
+	if #ns.GetPhases(note) > 1 then entry.phase = call.phase end
+	table.insert(note.entries, entry) -- (sorted when the note is saved: no ids before that)
+	return entry
+end
+
 --- Cooldowns planned for a player who cannot have them as the note has that player (the
 --- spec, or the role where no spec is set): { entry, player }. Seen after a DPS took a
 --- healer's place and still has rows from before.

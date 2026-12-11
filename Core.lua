@@ -854,6 +854,48 @@ function ns.BossAbilities(timeline, phaseIndex)
 	return list
 end
 
+--- The windows where the raid takes the most damage during one phase of a raid timeline
+--- or note, in time order: { time, stop, level ("extreme" / "large"), bars, abilities =
+--- { names of what the boss casts then }, approx }. From PlanData.lua (measured in
+--- logged kills), so only for the bosses and difficulties that are analysed. Placed like
+--- ns.BossAbilities: per phase where the timeline has the boss's phases, from the pull
+--- where it is one long fight, none where the phases are of the leader's own making.
+function ns.DamageWindows(timeline, phaseIndex)
+	local plan = ns.PlanData and timeline.encounterID and ns.PlanData[timeline.encounterID]
+	plan = plan and plan[timeline.difficultyID]
+	local list = {}
+	if not plan then return list end
+	local boss = ns.BossData and ns.BossData[timeline.encounterID]
+	boss = boss and boss[timeline.difficultyID]
+	local phases = ns.GetPhases(timeline)
+	local perPhase = #phases == #plan.curve
+	if not perPhase and #phases ~= 1 then return list end
+	local starts, total, loose = {}, 0, false
+	for i, curve in ipairs(plan.curve) do
+		local fixed = not boss or not boss.phases[i] or boss.phases[i].fixed
+		loose = loose or not fixed
+		starts[i] = { at = total, approx = loose }
+		total = total + curve.length
+	end
+	for _, w in ipairs(plan.windows) do
+		if not perPhase or w.phase == (phaseIndex or 1) then
+			local names, seen = {}, {}
+			for _, a in ipairs(boss and boss.abilities or {}) do
+				-- What is cast in the window, or up to 3 s before it (the cast that causes it).
+				if a.phase == w.phase and a.time >= w.start - 3 and a.time <= w.stop and not seen[a.name] then
+					seen[a.name] = true
+					table.insert(names, a.name)
+				end
+			end
+			local offset = perPhase and 0 or starts[w.phase].at
+			table.insert(list, { time = offset + w.start, stop = offset + w.stop, level = w.level, bars = w.bars,
+				abilities = names, approx = (not perPhase and starts[w.phase].approx) or nil, phase = w.phase })
+		end
+	end
+	table.sort(list, function(a, b) return a.time < b.time end)
+	return list
+end
+
 --- The phases of a timeline. Timelines without phases have one phase, the whole fight.
 function ns.GetPhases(timeline)
 	if not timeline.phases then
