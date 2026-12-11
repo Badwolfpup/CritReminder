@@ -10,8 +10,10 @@ ns.GeneratePreview = Preview
 local WIDTH = 1200
 local LABEL_W = 140
 local TRACK_W = WIDTH - LABEL_W - 40
-local PX = 4 -- pixels per second
-local PAGE = math.floor(TRACK_W / PX) -- seconds in view
+local ZOOMS = { 1, 2, 4, 8 } -- minutes in view, a button each (saved in db.generate.zoom)
+local PAGE = 240 -- seconds in view
+local PX = TRACK_W / PAGE -- pixels per second
+local RULER = { [60] = 10, [120] = 15, [240] = 30, [480] = 60 } -- seconds between the clock's labels
 local STEP = 60 -- the buttons move this many seconds
 local ROW_H = 24
 local ICON = 20
@@ -102,7 +104,8 @@ local function Draw()
 	local y = 0
 
 	-- The clock, and where each phase begins.
-	for at = math.ceil(state.offset / 30) * 30, state.offset + PAGE, 30 do
+	local every = RULER[PAGE] or 30
+	for at = math.ceil(state.offset / every) * every, state.offset + PAGE, every do
 		local x = X(at)
 		if x then
 			local label = Text()
@@ -192,6 +195,16 @@ local function Move(seconds)
 	Draw()
 end
 
+--- How much of the fight is in view: 1, 2, 4 or 8 minutes.
+local function Zoom(minutes)
+	PAGE = minutes * 60
+	PX = TRACK_W / PAGE
+	ns.db.generate = ns.db.generate or {}
+	ns.db.generate.zoom = minutes
+	for _, button in ipairs(win.zooms) do button:SetSelected(button.minutes == minutes) end
+	if state then Move(0) end
+end
+
 local function Build()
 	local W = ns.W
 	win = W.Window("CritReminderGeneratePreview", "Generated note", WIDTH, 300)
@@ -217,8 +230,19 @@ local function Build()
 	win.forward:SetPoint("LEFT", win.back, "RIGHT", 6, 0)
 	win.position = W.Label(win, "", "GameFontHighlightSmall")
 	win.position:SetPoint("LEFT", win.forward, "RIGHT", 12, 0)
-	win.legend = W.Label(win, "Red: extreme damage (Big defensive). Gold: large damage (Defensive). Point at an icon for what it is.", "GameFontDisableSmall")
-	win.legend:SetPoint("LEFT", win.position, "RIGHT", 20, 0)
+	win.position:SetWidth(150)
+	local show = W.Label(win, "Show:", "GameFontDisableSmall")
+	show:SetPoint("LEFT", win.position, "RIGHT", 10, 0)
+	win.zooms = {}
+	for i, minutes in ipairs(ZOOMS) do
+		local button = W.Button(win, minutes .. " min", 52, 22, function() Zoom(minutes) end)
+		button.minutes = minutes
+		button:SetPoint("LEFT", i == 1 and show or win.zooms[i - 1], "RIGHT", i == 1 and 6 or 4, 0)
+		ns.Editor.Tip(button, "Show " .. minutes .. " min", "How much of the fight is in view at once. Fewer minutes spread the icons out.")
+		win.zooms[i] = button
+	end
+	win.legend = W.Label(win, "Red: extreme damage (Big defensive). Gold: large (Defensive).", "GameFontDisableSmall")
+	win.legend:SetPoint("LEFT", win.zooms[#ZOOMS], "RIGHT", 16, 0)
 
 	win.save = W.Button(win, "Save as raid note...", 150, 22, function()
 		ns.ImportExport.ShowGenerated(state.note, function() win:Hide() end)
@@ -300,7 +324,8 @@ function Preview.Show(note, uses, groupCount)
 	win.info:SetText(string.format("%d cooldowns of %d players and %d raid events.%s Nothing is saved yet.", #uses, #names, events,
 		(groupCount or 1) > 1 and (" Planned for " .. groupCount .. " groups while the raid is split.") or ""))
 	win:Show()
-	Draw()
+	local zoom = ns.db.generate and ns.db.generate.zoom
+	Zoom((zoom == 1 or zoom == 2 or zoom == 8) and zoom or 4)
 end
 
 function Preview.IsShown() return win ~= nil and win:IsShown() end
