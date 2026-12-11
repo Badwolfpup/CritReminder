@@ -119,7 +119,7 @@ function AutoTrack:Build(parent)
 	panel.gap = W.Stepper(panel, "Time between spoken spells", 5, 10, 1, function() return ns.Tracker.Gap() end,
 		function(value) ns.Tracker.SetGap(value) end, function(value) return value .. " s" end)
 	panel.gap:SetPoint("LEFT", panel.add, "RIGHT", 230, 0)
-	Tip(panel.gap, "Time between spoken spells", "A spell that comes ready sooner than this after (or before) a spell higher up in the list is not read out. One that comes a little later is read out with a shorter countdown, so that it fits: 5 s after gives 3, 2, 1; 6 s gives 4, 3, 2, 1; 7 s or more the whole countdown.")
+	Tip(panel.gap, "Time between spoken spells", "How close two tracked spells may come ready before only the one higher up in the list is read out. It counts both ways: a spell that is ready less than this many seconds BEFORE or AFTER a spell above it is not read out (what happens to it instead is chosen per spell, \"With a spell above it\"). A spell that comes at least this long after is read out, with a shorter countdown when it is tight: 5 s after gives 3, 2, 1; 6 s gives 4, 3, 2, 1; 7 s or more the whole countdown.")
 
 	-- Options of the selected spell.
 	local box = CreateFrame("Frame", nil, panel)
@@ -165,14 +165,30 @@ function AutoTrack:Build(parent)
 	end)
 	box.hold:SetPoint("LEFT", holdText, "LEFT", 110, 0)
 	-- For every spell but the first: what happens when it comes with a spell above it.
-	box.show = W.Checkbox(box, "Show it when it comes with a spell above it (never read out then)", function()
+	local MODES = {
+		{ value = nil, text = "Show it (not read out)" },
+		{ value = true, text = "Show it only when it is ready first" },
+		{ value = "never", text = "Never show it" },
+	}
+	box.showLabel = W.Label(box, "With a spell above it:", "GameFontHighlightSmall")
+	box.show = W.MenuButton(box, 260, function()
 		local entry = Entry()
-		return entry ~= nil and not entry.quiet
-	end, function(on)
-		local entry = Entry()
-		if entry then entry.quiet = (not on) and true or nil end
+		for _, mode in ipairs(MODES) do
+			if entry and entry.quiet == mode.value then return mode.text end
+		end
+		return MODES[1].text
+	end, function(_, root)
+		for _, mode in ipairs(MODES) do
+			root:CreateButton(mode.text, function()
+				local entry = Entry()
+				if entry then entry.quiet = mode.value end
+				AutoTrack:Refresh()
+			end)
+		end
 	end)
-	box.show:SetPoint("TOPLEFT", holdText, "BOTTOMLEFT", 0, -12)
+	Tip(box.show, "With a spell above it", "What happens when this spell comes ready close to a spell higher up in the list: within the \"Time between spoken spells\" you have set, before or after it. It is never read out then.\n\nShow it: as a text and icon, both before and after.\n\nOnly when it is ready first: ready before the spell above it, it is a text until that spell is read out; ready after it, nothing is shown.\n\nNever show it: nothing, before or after. Before reaches further here: up to 15 s before the spell above it, whatever time you have set. For a spell you always cast together with that one.\n\nFarther apart than that, the spell is shown and read out as usual.")
+	box.showLabel:SetPoint("TOPLEFT", holdText, "BOTTOMLEFT", 0, -16)
+	box.show:SetPoint("LEFT", box.showLabel, "LEFT", 150, 0)
 	box.up = W.Button(box, "< Earlier", 80, 22, function()
 		if selected then ns.Tracker.Move(selected, -1) end
 		AutoTrack:Refresh()
@@ -188,7 +204,7 @@ function AutoTrack:Build(parent)
 		selected = nil
 		AutoTrack:Refresh()
 	end, "danger")
-	box.remove:SetPoint("TOPLEFT", box.show, "BOTTOMLEFT", 0, -12)
+	box.remove:SetPoint("TOPLEFT", box.showLabel, "BOTTOMLEFT", 0, -18)
 	box.up:SetPoint("LEFT", box.remove, "RIGHT", 16, 0)
 	box.down:SetPoint("LEFT", box.up, "RIGHT", 4, 0)
 	return panel
@@ -225,6 +241,7 @@ function AutoTrack:Refresh()
 		box.label:SetValue(entry.label or "")
 		box.hold:SetValue(entry.holdText or ns.Tracker.DefaultHoldText(entry.spellID))
 		box.show:SetShown(index > 1)
+		box.showLabel:SetShown(index > 1)
 		box.show:Refresh()
 		box.up:SetEnabled(index > 1)
 		box.down:SetEnabled(index < #list)

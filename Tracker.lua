@@ -302,8 +302,10 @@ end
 -- Spells that come ready close to each other (the user's rule, 2026-12-11, in place of
 -- "Spell combos"). The list is in the player's order of rank. A spell that comes ready
 -- less than Tracker.Gap() seconds from a spell above it that is read out is not read out:
--- it is shown without the voice, or not at all when the player chose so for it
--- (`entry.quiet`). A spell that is read out a little after another gets a countdown that
+-- it is shown without the voice, or as the player chose for it (`entry.quiet`): true =
+-- not shown, except when it is ready first: then as a text until the spell above it is
+-- read out; "never" = not shown, also when it is ready up to NEVER_BEFORE seconds before
+-- the spell above it (it is always cast with that one). A spell that is read out a little after another gets a countdown that
 -- is cut to fit: its numbers start two seconds after the one before (5 s apart: 3, 2, 1).
 --
 
@@ -339,20 +341,30 @@ end
 
 --- How the spell `id`, ready at `at`, is told: nil = as usual, "silent" = shown without
 --- the voice, "hidden" = not at all. Second value: the most numbers its spoken countdown
---- has room for after the spoken spell before it (nil: all of them).
+--- has room for after the spoken spell before it (nil: all of them). Third: for a spell
+--- that is shown only because it is ready first, the seconds until the spell above it.
 local SLACK = 0.25 -- (times are measured: "5 s apart" may be 4.9)
+local NEVER_BEFORE = 15
 local function Company(id, at, now)
 	local gap = Tracker.Gap()
 	local said = {} -- ready times of the spells that are read out, in order of rank
-	local mine, quiet
+	local mine, quiet, first, wait
 	for _, entry in ipairs(Tracker.List()) do
 		local other = entry.spellID
 		local s = states[other]
 		local t = other == id and at or (active[other] and s and not Planned(other, now) and ReadyTime(s)) or nil
 		if t then
 			local near = false
-			for _, earlier in ipairs(said) do
-				if math.abs(t - earlier) < gap - SLACK then near = true end
+			local before = other == id and entry.quiet == "never" and NEVER_BEFORE or gap
+			for _, above in ipairs(said) do
+				if (above <= t and t - above < gap - SLACK) or (above > t and above - t < before - SLACK) then
+					near = true
+					if other == id then
+						-- Ready first: before every spell above it that it comes with.
+						if first == nil then first = true end
+						if above <= t then first = false elseif not wait or above - t < wait then wait = above - t end
+					end
+				end
 			end
 			if other == id then
 				mine, quiet = not near, entry.quiet
@@ -361,7 +373,14 @@ local function Company(id, at, now)
 			if not near then table.insert(said, t) end
 		end
 	end
-	if mine == false then return quiet and "hidden" or "silent" end
+	if mine == false then
+		if quiet == "never" then return "hidden" end
+		if quiet then
+			if first then return "silent", nil, wait end
+			return "hidden"
+		end
+		return "silent"
+	end
 	-- Read out: how long after the spoken spell before it?
 	local room
 	for _, entry in ipairs(Tracker.List()) do
@@ -408,7 +427,7 @@ local function Announce(s, now)
 		return
 	end
 	s.warned = nil
-	local company = Company(s.id, now, now)
+	local company, _, wait = Company(s.id, now, now)
 	s.readyAt = now
 	if company == "hidden" then
 		Log(s.id, "ready with a spell above it, and set not to be shown then: nothing shown")
@@ -418,7 +437,10 @@ local function Announce(s, now)
 	Log(s.id, company and "ready with a spell above it: shown, not read out" or "ready: reminder shown")
 	s.entry = entry
 	if not s.shown then ns.Display:AddReminder(entry, now, "countdown") end
+	-- Shown only because it is ready first: the text stays until the spell above it is due.
+	entry.showFor = wait
 	ns.Display:FireReminder(entry)
+	entry.showFor = nil
 	ns.PlaySoundKey(EntrySound(entry))
 	if not s.said and not company then ns.Voice.OnFire(entry) end
 	spoken[entry] = nil
