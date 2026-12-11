@@ -74,6 +74,24 @@ local function EntryIcon(entry)
 	return icon or TEXT_ICON
 end
 
+--- Put an entry's picture on a texture. A raid note's Defensive / Big defensive / Use CDs
+--- is the player's own first spell for it, or a plain coloured tile when they have none
+--- (never a spell icon of its own: it was taken for a spell). Returns the short word for
+--- such a call ("Def", "Big", "CDs") and whether it is the plain tile; else nil.
+local function SetEntryIcon(texture, entry)
+	local look = selectedTimeline and selectedTimeline.kind == "note" and ns.Notes.CallLook(selectedTimeline, entry)
+	if not look then
+		texture:SetTexture(EntryIcon(entry))
+		return nil
+	end
+	if look.icon then
+		texture:SetTexture(look.icon)
+	else
+		texture:SetColorTexture(look.colour[1], look.colour[2], look.colour[3], 1)
+	end
+	return look.tag, look.icon == nil
+end
+
 local function EntryKindLabel(entry)
 	if entry.kind == "spell" then
 		return (entry.role == "def" and "Defensive") or (entry.role == "util" and "Utility") or "Offensive"
@@ -1086,8 +1104,23 @@ local function RefreshTrack()
 		marker.row = rowOf[index] or 1
 		marker.mini = band.collapsed
 		marker.top = band.top - (marker.row - 1) * ROW_H
-		marker.icon:SetTexture(EntryIcon(entry))
+		local tag, plain = SetEntryIcon(marker.icon, entry)
 		marker.icon:SetShown(not marker.mini)
+		-- "Def" / "Big" / "CDs" on a call: in the middle of the plain tile, at the foot of
+		-- a spell icon.
+		if tag and not marker.tag then
+			marker.tag = marker:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+			local font = marker.tag:GetFont()
+			if font then marker.tag:SetFont(font, 9, "OUTLINE") end
+		end
+		if marker.tag then
+			marker.tag:SetShown(tag ~= nil and not marker.mini)
+			if tag then
+				marker.tag:SetText(tag)
+				marker.tag:ClearAllPoints()
+				marker.tag:SetPoint(plain and "CENTER" or "BOTTOM", marker, plain and "CENTER" or "BOTTOM", 0, plain and 0 or 1)
+			end
+		end
 		if marker.mini then
 			-- Collapsed lane: just a dash at the entry's time.
 			marker:SetSize(MINI_W, COLLAPSED_H - GAP - 2 * BORDER)
@@ -1200,7 +1233,7 @@ local function RefreshList()
 		row.info:SetText(EntryInfo(entry))
 		row:SetPoint("TOPLEFT", listContent, "TOPLEFT", 0, -(index - 1) * LIST_ROW_H)
 		row.time:SetText(ns.FormatTime(entry.time + Offset()))
-		row.icon:SetTexture(EntryIcon(entry))
+		SetEntryIcon(row.icon, entry)
 		local _, name = ns.GetEntryDisplay(entry)
 		row.name:SetText(name)
 		if entry.kind == "text" and entry.color then
@@ -1266,8 +1299,8 @@ local function RefreshDetail()
 	local auto = entry.auto == true
 	local isDef = not isNote and ns.IsDefensive(entry)
 
-	local icon, name = ns.GetEntryDisplay(entry)
-	detail.icon:SetTexture(icon or TEXT_ICON)
+	local _, name = ns.GetEntryDisplay(entry)
+	SetEntryIcon(detail.icon, entry)
 	detail.name:SetText(name)
 	local kindText = EntryKindLabel(entry)
 	if isNote then

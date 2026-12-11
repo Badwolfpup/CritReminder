@@ -593,6 +593,25 @@ function Notes.SwapPlayer(note, oldName, newPlayer)
 	return new
 end
 
+--- How a Defensive / Big defensive / Use CDs event is drawn in the editor, so that it is
+--- not taken for a spell of its own (the user, 2026-12-11): the icon of the spell this
+--- player would be shown first for it (their own order for the event, then their CD
+--- priority), or none: then a plain tile in `colour`. `tag` is the short word on it.
+--- Returns nil for any other entry.
+local CALL_LOOK = {
+	defensive = { tag = "Def", colour = "callDefensive" },
+	big = { tag = "Big", colour = "callBig" },
+	offensive = { tag = "CDs", colour = "offensive" },
+}
+function Notes.CallLook(note, entry)
+	local event = entry.kind == "event" and Notes.GetEvent(entry.event)
+	local look = event and event.category and CALL_LOOK[event.category]
+	if not look then return nil end
+	local first = Notes.EventOrder(note, entry)[1]
+	local icon = first and ns.DefDisplay(first) or nil
+	return { icon = icon, tag = look.tag, colour = ns.W.C[look.colour] }
+end
+
 --- The windows of damage of a note's boss that have no call for a defensive yet, in time
 --- order: { phase, time, stop, level, event ("big" for extreme damage, else "defensive"),
 --- abilities }. A window counts as covered when a Defensive or Big defensive for everyone
