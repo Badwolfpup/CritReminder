@@ -348,8 +348,10 @@ function ns.IsDefensive(entry)
 	return entry.kind == "spell" and entry.role == "def" and not entry.auto
 end
 
---- The spells of a defensive entry, most preferred first.
+--- The spells of a defensive entry, most preferred first. (`defList`: the whole order,
+--- for a raid note's Defensive / Big defensive as this player sees it.)
 function ns.Defensives(entry)
+	if entry.defList then return entry.defList end
 	local list = {}
 	if entry.spellID then list[1] = entry.spellID end
 	for _, id in ipairs(entry.alts or {}) do
@@ -365,18 +367,118 @@ end
 
 --- The first spell of the list that is not on cooldown; false when all are, nil when
 --- the list is empty. A spell the game says nothing about counts as ready.
+--- A moment without spells of its own uses the player's order for Defensive
+--- (Preferences > Defensive priority). A spell the player does not have is passed over.
 function ns.PickDefensive(entry)
 	local list = ns.Defensives(entry)
+	if #list == 0 then list = ns.DefOrder("defensive") end
 	if #list == 0 then return nil end
 	for _, id in ipairs(list) do
 		local itemID = ns.DefItem(id)
 		if itemID then
 			if ns.ItemReady(itemID) then return id end
-		elseif ns.Tracker.IsOnCooldown(id) ~= true then
+		elseif IsPlayerSpell(id) and ns.Tracker.IsOnCooldown(id) ~= true then
 			return id
 		end
 	end
 	return false
+end
+
+--------------------------------------------------------------------------------
+-- CD priority (Preferences > CD priority, DefPriority.lua): the player's own order of
+-- big defensives, of defensives and of the offensive cooldowns for "Use CDs", per spec,
+-- set once. A raid note's Big defensive / Defensive / Use CDs and an own Defensive moment
+-- without spells show the first one of the order that is ready. A defensive is in one of
+-- the two defensive lists only. Those start with the spells sorted as big / small on the
+-- spell roles page; the player may put any defensive in either (they need not agree with
+-- the sorting). The offensive list starts empty: "Use CDs" is then a text.
+
+ns.DEF_CATEGORIES = { "big", "defensive" }
+
+local function SortedDefensives()
+	local lists = { big = {}, defensive = {}, offensive = {} }
+	for _, group in ipairs(ns.Pickers.SpellGroups({ role = "d" })) do
+		for _, id in ipairs(group.ids) do
+			if ns.Pickers.HasRole(id, "b") then
+				table.insert(lists.big, id)
+			elseif ns.Pickers.HasRole(id, "s") then
+				table.insert(lists.defensive, id)
+			end
+		end
+	end
+	return lists
+end
+
+--- The player's lists for the current spec: { big = { ids }, defensive = { ids },
+--- offensive = { ids } }.
+--- Until the player has any, they are what the spell roles page says (not saved while
+--- the spellbook gives nothing, as at login).
+function ns.DefLists()
+	ns.db.defPriority = ns.db.defPriority or {}
+	local specID = ns.GetSpecID() or 0
+	local saved = ns.db.defPriority[specID]
+	if saved then
+		saved.big, saved.defensive, saved.offensive = saved.big or {}, saved.defensive or {}, saved.offensive or {}
+		return saved
+	end
+	local fresh = SortedDefensives()
+	if #fresh.big + #fresh.defensive > 0 then ns.db.defPriority[specID] = fresh end
+	return fresh
+end
+
+function ns.DefPriority(category)
+	return ns.DefLists()[(category == "big" or category == "offensive") and category or "defensive"]
+end
+
+--- Which list a spell or item is in ("big" / "defensive"), or nil.
+function ns.DefListOf(id)
+	local lists = ns.DefLists()
+	for _, category in ipairs(ns.DEF_CATEGORIES) do
+		for index, other in ipairs(lists[category]) do
+			if other == id then return category, index end
+		end
+	end
+end
+
+--- Put a spell or item in a list (at `index`, default last). A defensive leaves the
+--- other defensive list; the offensive list is apart from them.
+function ns.DefAdd(category, id, index)
+	local lists = ns.DefLists()
+	ns.db.defPriority[ns.GetSpecID() or 0] = lists -- the player's own from now on
+	ns.DefRemove(id, category)
+	local list = ns.DefPriority(category)
+	table.insert(list, ns.Clamp(index or #list + 1, 1, #list + 1), id)
+end
+
+function ns.DefRemove(id, category)
+	local lists = ns.DefLists()
+	ns.db.defPriority[ns.GetSpecID() or 0] = lists
+	if category == "offensive" then
+		for index, other in ipairs(lists.offensive) do
+			if other == id then table.remove(lists.offensive, index) return end
+		end
+		return
+	end
+	local was, at = ns.DefListOf(id)
+	if was then table.remove(lists[was], at) end
+end
+
+--- The whole order for a call: Big defensive = the big ones in order, then the others
+--- in order; Defensive = the defensives in order, then the big ones from the last (the
+--- weakest of them) to the first; Use CDs ("offensive") = the offensive list.
+function ns.DefOrder(category)
+	local big, small = ns.DefPriority("big"), ns.DefPriority("defensive")
+	local order = {}
+	if category == "offensive" then
+		for _, id in ipairs(ns.DefPriority("offensive")) do table.insert(order, id) end
+	elseif category == "big" then
+		for _, id in ipairs(big) do table.insert(order, id) end
+		for _, id in ipairs(small) do table.insert(order, id) end
+	else
+		for _, id in ipairs(small) do table.insert(order, id) end
+		for i = #big, 1, -1 do table.insert(order, big[i]) end
+	end
+	return order
 end
 
 --------------------------------------------------------------------------------
@@ -489,7 +591,7 @@ function ns.GetEntryDisplay(entry)
 	local defensive = ns.IsDefensive(entry)
 	if defensive then
 		local pick = ns.picked[entry]
-		if pick == false then return ns.DEFENSIVE_ICON, ns.NO_DEFENSIVE_TEXT end
+		if pick == false then return ns.DEFENSIVE_ICON, entry.noneText or ns.NO_DEFENSIVE_TEXT end
 		spellID = pick or spellID
 		if ns.DefItem(spellID) then return ns.DefDisplay(spellID) end
 	end

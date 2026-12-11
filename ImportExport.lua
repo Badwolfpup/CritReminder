@@ -946,6 +946,7 @@ local dialog
 local function BuildDialog()
 	local W = ns.W
 	dialog = W.Window("CritReminderImportExport", "", 624, 440)
+	W.Over(dialog)
 	dialog:SetFrameStrata("DIALOG")
 
 	dialog.info = W.Label(dialog, "", "GameFontNormalSmall")

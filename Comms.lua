@@ -189,7 +189,7 @@ local function ReceiveNote(text, sender)
 	end
 	if timeline.kind ~= "note" then return end
 	local saved, updated = ns.ImportExport.Commit(timeline, true)
-	ns.Print(string.format("%s raid note \"%s\" from %s. Pick your spells under \"My spells...\" in /cr.",
+	ns.Print(string.format("%s raid note \"%s\" from %s. Your spells for its calls follow Preferences, CD priority in /cr.",
 		updated and "Updated" or "Received", saved.name, DisplayName(sender)))
 	-- Tell the leader right away if this player cannot do what the note plans (e.g.
 	-- after being swapped in), without waiting for the next ready check.

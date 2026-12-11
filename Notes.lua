@@ -154,14 +154,32 @@ function Notes.SetDefault(category, spellID)
 	ns.db.choiceDefaults[token][category] = spellID
 end
 
---- The spell this player will use for an event entry, or nil for the generic text.
-function Notes.ResolveSpell(note, entry)
-	local event = Notes.GetEvent(entry.event)
-	if not event or not event.category then return nil end
-	local spellID = Notes.GetChoice(note, entry) or Notes.GetDefault(event.category)
-	if ns.DefItem(spellID) then return spellID end -- a healthstone or potion
-	if spellID and spellID > 0 and IsPlayerSpell(spellID) then return spellID end -- -1 = text only
+--- The player's own order for one Defensive / Big defensive / Use CDs event of one note (a list of
+--- spells and items, set in the editor's panel), or nil: then the order under Preferences
+--- > Defensive priority is used. (A single number is a choice saved by an older version.)
+function Notes.OwnOrder(note, entry)
+	local choice = Notes.GetChoice(note, entry)
+	if type(choice) == "table" then return #choice > 0 and choice or nil end
+	if type(choice) == "number" and choice ~= -1 then return { choice } end
 	return nil
+end
+
+--- What this player is shown for a Defensive / Big defensive event, most preferred first:
+--- their own order for the event, then their usual order for that kind of call.
+function Notes.EventOrder(note, entry)
+	local order, seen = {}, {}
+	local function Add(list)
+		for _, id in ipairs(list or {}) do
+			if not seen[id] then
+				seen[id] = true
+				table.insert(order, id)
+			end
+		end
+	end
+	Add(Notes.OwnOrder(note, entry))
+	local event = Notes.GetEvent(entry.event)
+	Add(ns.DefOrder(event and event.category or "defensive"))
+	return order
 end
 
 --------------------------------------------------------------------------------
@@ -192,13 +210,17 @@ function Notes.BuildView(note, myName, myRole)
 				v.time = math.max(0, e.time - Notes.HOLD_LEAD)
 				v.warn, v.early, v.sound = 0, nil, e.sound or "NONE" -- text only: silent unless chosen
 				v.noNumber, v.showFor = true, Notes.HOLD_SHOW
+			elseif e.kind == "event" and Notes.GetEvent(e.event) and Notes.GetEvent(e.event).category
+				and #Notes.EventOrder(note, e) > 0 then
+				-- Big defensive, Defensive or Use CDs: the first spell of the player's order
+				-- that is ready is shown, and the choice follows the cooldowns (as for an
+				-- own Defensive moment). Use CDs with none ready is the plain "Use CDs".
+				local order = Notes.EventOrder(note, e)
+				v.kind, v.role, v.defList, v.spellID = "spell", "def", order, order[1]
+				if e.event == "offensive" then v.noneText, v.noneWord = Notes.GetEvent(e.event).label, "ev_offensive" end
+				CopyWarnings(e, v)
 			elseif e.kind == "event" then
-				local spellID = Notes.ResolveSpell(note, e)
-				if ns.DefItem(spellID) then
-					v.kind, v.itemID = "item", ns.DefItem(spellID)
-				elseif spellID then
-					v.kind, v.spellID = "spell", spellID
-				else
+				do
 					local event = Notes.GetEvent(e.event)
 					v.kind, v.text = "text", (e.text and e.text ~= "") and e.text or (event and event.label or "?")
 					v.color = { 1, 1, 1 }

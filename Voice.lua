@@ -193,7 +193,7 @@ function Voice.WordFor(entry)
 	if entry.kind == "spell" then
 		if ns.IsDefensive(entry) then
 			local pick = ns.picked[entry]
-			if pick == false then return "nodef" end
+			if pick == false then return entry.noneWord or "nodef" end
 			local id = pick or entry.spellID
 			local itemID = ns.DefItem(id)
 			if itemID then return HEALTHSTONES[itemID] and "healthstone" or "potion" end

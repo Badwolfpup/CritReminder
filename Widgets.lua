@@ -410,6 +410,55 @@ function W.Window(name, title, width, height)
 	return frame
 end
 
+-- Windows that open over another (pickers, the import window, the generated note's
+-- preview and what opens from it): while one is shown, the window under it cannot be
+-- clicked, moved or closed, and Escape closes only the one on top. So they are closed in
+-- the order they were opened, and the addon's window is not closed by mistake under them.
+local stack = {}
+
+local function Covered(under, change)
+	under.covers = (under.covers or 0) + change
+	if not under.cover then
+		under.cover = CreateFrame("Frame", nil, under)
+		under.cover:SetAllPoints(under)
+		under.cover:EnableMouse(true)
+	end
+	under.cover:SetFrameLevel(under:GetFrameLevel() + 200)
+	under.cover:SetShown(under.covers > 0)
+	local name = under:GetName()
+	if not name then return end
+	for i = #UISpecialFrames, 1, -1 do
+		if UISpecialFrames[i] == name then table.remove(UISpecialFrames, i) end
+	end
+	if under.covers <= 0 then table.insert(UISpecialFrames, name) end -- Escape closes it again
+end
+
+--- Call once for a window that opens over the addon's other windows.
+function W.Over(top)
+	top:HookScript("OnShow", function(self)
+		if self.stacked then return end
+		self.stacked = true
+		local under = stack[#stack] or _G["CritReminderEditor"]
+		if under == self or not (under and under:IsShown()) then under = nil end
+		self.under = under
+		table.insert(stack, self)
+		if under then
+			Covered(under, 1)
+			self:Raise()
+		end
+	end)
+	top:HookScript("OnHide", function(self)
+		if not self.stacked then return end
+		self.stacked = nil
+		for i = #stack, 1, -1 do
+			if stack[i] == self then table.remove(stack, i) end
+		end
+		local under = self.under
+		self.under = nil
+		if under then Covered(under, -1) end
+	end)
+end
+
 --- Dark strip along the bottom of a dialog, behind its Cancel / Add buttons.
 function W.Footer(frame, height)
 	local bar = frame:CreateTexture(nil, "BORDER")

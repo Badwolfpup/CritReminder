@@ -325,6 +325,7 @@ end
 local function Build()
 	local W = ns.W
 	win = W.Window("CritReminderNoteDialog", "", 560, 614)
+	W.Over(win)
 	win:SetFrameStrata("DIALOG")
 
 	modeButtons = {}

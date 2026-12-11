@@ -233,6 +233,7 @@ end
 local function Build()
 	local W = ns.W
 	win = W.Window("CritReminderGeneratePreview", "Generated note", WIDTH, 300)
+	W.Over(win)
 	win:SetFrameStrata("DIALOG")
 	win.info = W.Label(win, "", "GameFontDisableSmall")
 	win.info:SetPoint("TOPLEFT", 14, -TOP + 8)

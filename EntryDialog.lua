@@ -201,6 +201,7 @@ end
 local function Build()
 	local W = ns.W
 	win = W.Window("CritReminderEntryDialog", "", 450, 452)
+	W.Over(win)
 	win:SetFrameStrata("DIALOG")
 
 	-- Type buttons

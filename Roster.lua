@@ -420,6 +420,7 @@ end
 local function Build()
 	local W = ns.W
 	win = W.Window("CritReminderRoster", "Raid roster", 600, 560)
+	W.Over(win)
 	win:SetFrameStrata("DIALOG") -- also opened from the note dialog
 
 	-- Raid roster library: choose, create, copy, delete, rename.

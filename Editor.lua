@@ -32,7 +32,7 @@ local RULER_H = 16
 local LIST_ROW_H = 22
 local TEXT_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 
-local frame, timelinesPanel, settingsPanel, audioPanel, spellsPanel, aboutPanel, generatePanel, trackingPanel, emptyHint
+local frame, timelinesPanel, settingsPanel, audioPanel, spellsPanel, aboutPanel, generatePanel, trackingPanel, priorityPanel, emptyHint
 ---@type Frame
 local rightPanel
 -- The track's view: its width follows the window; zooming in makes the content
@@ -471,7 +471,7 @@ end
 -- A locked raid note (ns.Notes.Locked): everything can be looked at, nothing changed.
 --
 
-local LOCKED_TEXT = "Locked while you are in a raid group: only the raid leader and the assists can change a raid note. Your own spells (\"My spells...\") stay yours to choose."
+local LOCKED_TEXT = "Locked while you are in a raid group: only the raid leader and the assists can change a raid note. Which of your own spells you are shown for a Defensive, Big defensive or Use CDs stays yours to choose: click the event."
 local blockers = {}
 
 --- Cover `widget` with a frame that takes the mouse while `locked`, so that nothing in
@@ -1211,6 +1211,31 @@ local function RefreshDetail()
 		end
 	end
 
+	-- A raid note's Defensive / Big defensive / Use CDs that applies to this player: their
+	-- own order for this one event (never sent). It stays open in a locked note.
+	local event = isNote and entry.kind == "event" and ns.Notes.GetEvent(entry.event)
+	local mine = event and event.category
+		and ns.Notes.AppliesTo(entry, ns.PlayerName(), ns.Notes.MyRole()) and event.category or nil
+	Row(detail.mineRow, mine ~= nil, 104, 12)
+	if mine then
+		detail.mineRow:SetFrameLevel(detail.frame:GetFrameLevel() + 70) -- above the lock's cover
+		local own = ns.Notes.OwnOrder(selectedTimeline, entry) or {}
+		for i, slot in ipairs(detail.mineSlots) do
+			local id = own[i]
+			slot.spellID = id
+			slot.icon:SetShown(id ~= nil)
+			slot.plus:SetShown(id == nil)
+			if id then slot.icon:SetTexture((ns.DefDisplay(id))) end
+			slot:SetAlpha(i <= #own + 1 and 1 or 0.4)
+		end
+		local usual = ns.DefOrder(mine)
+		detail.mineLabel:SetText(mine == "offensive" and "Your cooldown for this Use CDs:" or "Your defensive for this event:")
+		detail.mineHint:SetText(#own > 0 and "These first, then your usual order (Preferences, CD priority). Right-click takes one away."
+			or (#usual > 0 and ("Nothing chosen here: your usual order, first " .. (select(2, ns.DefDisplay(usual[1])) or "?")
+				.. " (Preferences, CD priority).")
+			or "Nothing chosen and nothing under Preferences, CD priority: you are shown the text."))
+	end
+
 	Row(detail.timeRow, not auto, 22, 12)
 	if not auto then detail.time:SetValue(ns.FormatTime(entry.time + Offset())) end
 	Row(detail.autoInfo, auto, 54, 12)
@@ -1392,6 +1417,71 @@ local function BuildDetail(parent)
 		slot:SetScript("OnLeave", GameTooltip_Hide)
 		detail.slots[i] = slot
 	end
+	-- A raid note's Defensive / Big defensive / Use CDs: this player's own order for the
+	-- one event (ns.Notes.OwnOrder), in place of their usual order (CD priority).
+	detail.mineRow = RowFrame(104)
+	detail.mineLabel = W.Label(detail.mineRow, "")
+	detail.mineLabel:SetPoint("TOPLEFT")
+	detail.mineSlots = {}
+	for i = 1, ns.MAX_DEFENSIVES do
+		local number = W.Label(detail.mineRow, tostring(i), "GameFontNormal")
+		number:SetPoint("TOPLEFT", (i - 1) * 62, -30)
+		local slot = W.IconButton(detail.mineRow, 32)
+		slot:SetPoint("TOPLEFT", (i - 1) * 62 + 14, -22)
+		W.Fill(slot, W.C.field)
+		W.Border(slot)
+		slot.plus = W.Label(slot, "+", "GameFontDisableLarge")
+		slot.plus:SetPoint("CENTER")
+		slot:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		slot:SetScript("OnClick", function(self, button)
+			local entry, note = selectedEntry, selectedTimeline
+			local event = entry and ns.Notes.GetEvent(entry.event)
+			if not event or not event.category then return end
+			GameTooltip:Hide()
+			local own = {}
+			for _, id in ipairs(ns.Notes.OwnOrder(note, entry) or {}) do table.insert(own, id) end
+			local function Save()
+				ns.Notes.SetChoice(note, entry, #own > 0 and own or nil)
+				Editor:Refresh()
+			end
+			if button == "RightButton" then
+				if own[i] then
+					table.remove(own, i)
+					Save()
+				end
+				return
+			end
+			MenuUtil.CreateContextMenu(self, function(_, root)
+				ns.Choices.Menu(root, event.category, event.category ~= "offensive", function(id)
+					for _, other in ipairs(own) do
+						if other == id then return true end
+					end
+					return false
+				end, function(id)
+					own[math.min(i, #own + 1)] = id
+					Save()
+				end)
+			end)
+		end)
+		slot:SetScript("OnEnter", function(self)
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			if self.spellID then
+				GameTooltip:AddLine(select(2, ns.DefDisplay(self.spellID)), 1, 1, 1)
+				GameTooltip:AddLine("Click to choose another, right-click to take it away", 0.7, 0.7, 0.7)
+			else
+				GameTooltip:AddLine("Choose a spell for this event only", 1, 1, 1)
+				GameTooltip:AddLine("Yours alone: it is never sent, and it is kept when an updated note arrives.", 0.7, 0.7, 0.7, true)
+			end
+			GameTooltip:Show()
+		end)
+		slot:SetScript("OnLeave", GameTooltip_Hide)
+		detail.mineSlots[i] = slot
+	end
+	detail.mineHint = W.Label(detail.mineRow, "", "GameFontDisableSmall")
+	detail.mineHint:SetPoint("TOPLEFT", 0, -62)
+	detail.mineHint:SetWidth(DETAIL_W)
+	detail.mineHint:SetJustifyH("LEFT")
+
 	local defHint = W.Label(detail.defRow, "If none is ready you are told \"" .. ns.NO_DEFENSIVE_TEXT .. "\".", "GameFontDisableSmall")
 	defHint:SetPoint("TOPLEFT", 0, -64)
 	defHint:SetWidth(DETAIL_W)
@@ -1732,7 +1822,7 @@ local function RefreshHeader()
 	header.enabled:SetPoint("LEFT", tl.kind == "note" and header.difficulty or header.spec, "RIGHT", 10, 0)
 	for _, b in ipairs(header.timelineButtons) do b:SetShown(tl.kind ~= "note") end
 	local locked = ns.Notes.Locked(tl)
-	for _, b in ipairs(header.noteButtons) do b:SetShown(tl.kind == "note" and (not locked or b == header.mySpells)) end
+	for _, b in ipairs(header.noteButtons) do b:SetShown(tl.kind == "note" and not locked) end
 	header.lockText:SetShown(locked)
 	header.send:SetShown(tl.kind == "note" and not locked)
 	local issues = tl.kind == "note" and ns.ImportExport.IssueCount(tl) or 0
@@ -2230,18 +2320,13 @@ local function BuildTimelinesPanel(parent)
 		ns.NoteDialog:Open(selectedTimeline, "text", nil, NextFreeTime())
 	end)
 	addNoteText:SetPoint("LEFT", addEvent, "RIGHT", 6, 0)
-	local mySpells = W.Button(center, "My spells...", 100, 22, function()
-		ns.Choices:Open(selectedTimeline)
-	end)
-	mySpells:SetPoint("LEFT", addNoteText, "RIGHT", 14, 0)
 	-- The note's own players (sent with the note); added from a raid roster.
 	local players = W.Button(center, "Players...", 90, 22, function()
 		ns.Roster:Open(selectedTimeline)
 	end)
-	players:SetPoint("LEFT", mySpells, "RIGHT", 6, 0)
-	header.noteButtons = { addCd, addSupport, addEvent, addNoteText, mySpells, players }
+	players:SetPoint("LEFT", addNoteText, "RIGHT", 14, 0)
+	header.noteButtons = { addCd, addSupport, addEvent, addNoteText, players }
 	header.addSupport = addSupport
-	header.mySpells = mySpells
 	header.lockText = W.Label(center, "Locked: only the raid leader and the assists can change a raid note during a raid.", "GameFontDisableSmall")
 	header.lockText:SetPoint("LEFT", addCd, "LEFT", 0, 0)
 	header.lockText:SetPoint("RIGHT", addNoteText, "RIGHT", 0, 0)
@@ -2306,7 +2391,7 @@ local function BuildAboutPanel(parent)
 end
 
 local PREFS_TOP = 72 -- the sections' pages start under their row of small tabs
-local PREFS = { settings = true, audio = true, tracking = true, spells = true, about = true }
+local PREFS = { settings = true, audio = true, tracking = true, priority = true, spells = true, about = true }
 local shownTab
 
 --- Pages: "my" and "note" (the editor, with the list on the left filtered), "generate"
@@ -2332,6 +2417,7 @@ ShowTab = function(name)
 	audioPanel:SetShown(name == "audio")
 	spellsPanel:SetShown(name == "spells")
 	trackingPanel:SetShown(name == "tracking")
+	priorityPanel:SetShown(name == "priority")
 	aboutPanel:SetShown(name == "about")
 	generatePanel:SetShown(name == "generate")
 	frame.tabMy.line:SetShown(name == "my")
@@ -2345,6 +2431,7 @@ ShowTab = function(name)
 	if editor then Editor:Refresh() end
 	if name == "spells" then ns.Spells:Refresh() end
 	if name == "tracking" then ns.AutoTrack:Refresh() end
+	if name == "priority" then ns.DefPriority_UI:Refresh() end
 	if name == "audio" then ns.Audio:Refresh() end
 	if name == "settings" then ns.Settings:Refresh() end
 	if name == "generate" then ns.GenerateTab:Refresh() end
@@ -2475,7 +2562,7 @@ local function Build()
 	-- The sections of Preferences: a row of small tabs under the title bar while it is open.
 	frame.prefButtons = {}
 	local before
-	for _, def in ipairs({ { "settings", "Appearance", 100 }, { "audio", "Audio", 70 }, { "tracking", "Auto tracking", 110 }, { "spells", "Spell combos", 110 }, { "about", "About", 70 } }) do
+	for _, def in ipairs({ { "settings", "Appearance", 100 }, { "audio", "Audio", 70 }, { "tracking", "Auto tracking", 110 }, { "priority", "CD priority", 100 }, { "spells", "Spell combos", 110 }, { "about", "About", 70 } }) do
 		local button = W.Button(frame, def[2], def[3], 22, function() ShowTab(def[1]) end)
 		if before then
 			button:SetPoint("LEFT", before, "RIGHT", 4, 0)
@@ -2486,6 +2573,7 @@ local function Build()
 		before = button
 	end
 	Tip(frame.prefButtons.tracking, "Auto tracking", "The spells you want to use every time they are ready, and where you want to be reminded of them: open world, and each dungeon and raid difficulty.")
+	Tip(frame.prefButtons.priority, "CD priority", "Which of your spells you are shown when a raid note calls Big defensive, Defensive or Use CDs, in your own order of preference. Set once for your spec.")
 	Tip(frame.prefButtons.spells, "Spell combos", "Spells you always cast together, set once for your spec: one is planned at a fixed time, the others are tracked automatically and saved for it.")
 
 	local showControl = W.Button(frame, "", 140, 22, function()
@@ -2572,6 +2660,9 @@ local function Build()
 	spellsPanel = ns.Spells:Build(frame)
 	spellsPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
 	spellsPanel:SetPoint("BOTTOMRIGHT", -10, 10)
+	priorityPanel = ns.DefPriority_UI:Build(frame)
+	priorityPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
+	priorityPanel:SetPoint("BOTTOMRIGHT", -10, 10)
 	trackingPanel = ns.AutoTrack:Build(frame)
 	trackingPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
 	trackingPanel:SetPoint("BOTTOMRIGHT", -10, 10)
@@ -2600,10 +2691,9 @@ local function Build()
 	Tip(header.export, "Export", "Shows the timeline as text to copy, for somebody to paste into Import from text.")
 	Tip(header.delete, "Delete", "Deletes this timeline or note for good, after a question.")
 	Tip(header.spec, "Spec", "The spec this timeline is for. It runs only while you are in that spec; \"All specs\" runs always.")
-	Tip(header.noteButtons[3], "Raid event", "A call for the whole raid, a role or one player: Defensive, Big defensive, Use CDs or \"Don't use 2 min CDs\". Each player chooses their own spell for it under My spells.")
+	Tip(header.noteButtons[3], "Raid event", "A call for the whole raid, a role or one player: Defensive, Big defensive, Use CDs or \"Don't use 2 min CDs\". Each player is shown their own spell for it, by their order under Preferences, CD priority.")
 	Tip(header.noteButtons[4], "Note text", "A free text shown at a time, to everyone, a role or one player.")
-	Tip(header.noteButtons[5], "My spells", "Which of your own spells you use when this note calls Defensive, Big defensive or Use CDs. Yours alone: it is never sent, and it is kept when an updated note arrives.")
-	Tip(header.noteButtons[6], "Players", "The players of this note (sent with it): add them from a raid roster, set spec and talents that change a cooldown, or swap one player for another.")
+	Tip(header.noteButtons[5], "Players", "The players of this note (sent with it): add them from a raid roster, set spec and talents that change a cooldown, or swap one player for another.")
 	Tip(phaseBar.add, "Add a phase", "Splits the fight after the phase on screen. Each phase has its own clock from 0:00 and starts when the boss mod reports the next stage.")
 	Tip(phaseBar.remove, "Remove the phase", "Removes the phase on screen and what is planned in it, after a question.")
 
