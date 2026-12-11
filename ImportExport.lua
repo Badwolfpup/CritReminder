@@ -964,7 +964,7 @@ local function BuildDialog()
 		choose.target = target
 		for _, row in ipairs(choose.rows) do row:SetSelected(row:IsShown() and row.target == target) end
 		choose.name:SetText(target and target.name or choose.timeline.name)
-		dialog.action:SetText(target and "Replace" or "Import")
+		dialog.action:SetText(target and "Replace" or (dialog.generated and "Save" or "Import"))
 	end
 	local function ShowChoose(timeline)
 		choose.timeline = timeline
@@ -1009,9 +1009,11 @@ local function BuildDialog()
 		bg:Hide()
 		choose:Show()
 		Pick(nil)
-		dialog.back:Show()
+		dialog.back:SetShown(not dialog.generated)
 	end
+	dialog.ShowChoose = ShowChoose
 	local function ShowPaste()
+		dialog.generated = nil
 		choose:Hide()
 		choose.timeline, choose.target = nil, nil
 		scroll:Show()
@@ -1030,7 +1032,7 @@ local function BuildDialog()
 			if replacing then
 				ns.Print("Replaced \"" .. saved.name .. "\" with the plan (" .. #saved.entries .. " events). Send it to the raid again to update it for them.")
 			else
-				ns.Print("Imported \"" .. saved.name .. "\" with " .. #saved.entries .. " events. It is not active until you activate it.")
+				ns.Print((dialog.generated and "Saved \"" or "Imported \"") .. saved.name .. "\" with " .. #saved.entries .. " events. It is not active until you activate it.")
 			end
 			local clashes = IE.ClashLines(saved)
 			if #clashes > 0 then
@@ -1083,6 +1085,19 @@ function IE.ShowExport(timeline)
 	dialog.box:SetText(dialog.exportText)
 	dialog.box:SetFocus()
 	dialog.box:HighlightText()
+end
+
+--- A note from the Generate tab: the same question as for a plan from a raid planner
+--- (a new note or replace a saved one, and its name), without the paste step.
+function IE.ShowGenerated(timeline)
+	if not dialog then BuildDialog() end
+	dialog.mode = "import"
+	dialog.ShowPaste()
+	dialog.generated = true
+	dialog.title:SetText("Save the generated note")
+	dialog.action:Show()
+	dialog:Show()
+	dialog.ShowChoose(timeline)
 end
 
 function IE.ShowImport()

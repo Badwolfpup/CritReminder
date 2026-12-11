@@ -13,6 +13,8 @@ Data.lua
 GameData.lua
 BossData.lua
 Notes.lua
+PlanData.lua
+Generate.lua
 VoiceData.lua
 Voice.lua
 Engine.lua
@@ -25,6 +27,7 @@ EntryDialog.lua
 Roster.lua
 NoteDialog.lua
 ImportExport.lua
+GenerateTab.lua
 Comms.lua
 Choices.lua
 Editor.lua

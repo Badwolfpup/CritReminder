@@ -247,6 +247,8 @@ local function CooldownMenu(player, root)
 	if listed == 0 then root:CreateTitle("No planned cooldowns for this class/spec") end
 end
 
+Roster.CooldownMenu = CooldownMenu
+
 --- Players who could take over `player`'s place in the note being edited: from the note
 --- itself (benched players), the active raid roster and the current group.
 local function SwapPool()

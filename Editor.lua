@@ -32,7 +32,7 @@ local RULER_H = 16
 local LIST_ROW_H = 22
 local TEXT_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 
-local frame, timelinesPanel, settingsPanel, audioPanel, spellsPanel, aboutPanel, emptyHint
+local frame, timelinesPanel, settingsPanel, audioPanel, spellsPanel, aboutPanel, generatePanel, emptyHint
 ---@type Frame
 local rightPanel
 -- The track's view: its width follows the window; zooming in makes the content
@@ -2017,6 +2017,7 @@ local function Tip(button, title, body)
 	end)
 	button:HookScript("OnLeave", GameTooltip_Hide)
 end
+Editor.Tip = Tip
 
 --- Under the track: scroll strip, cooldown row mode (raid notes) and zoom.
 local function BuildViewBar(parent)
@@ -2380,8 +2381,8 @@ local PREFS_TOP = 72 -- the sections' pages start under their row of small tabs
 local PREFS = { settings = true, audio = true, spells = true, about = true }
 local shownTab
 
---- Pages: "my" and "note" (the editor, with the list on the left filtered) and the
---- sections of Preferences: "settings", "audio", "spells" (Spell combos), "about"
+--- Pages: "my" and "note" (the editor, with the list on the left filtered), "generate"
+--- (GenerateTab.lua) and the sections of Preferences: "settings", "audio", "spells" (Spell combos), "about"
 --- ("prefs" = the section last looked at).
 ShowTab = function(name)
 	if name == "prefs" then name = ns.db.editor.prefs or "settings" end
@@ -2403,8 +2404,10 @@ ShowTab = function(name)
 	audioPanel:SetShown(name == "audio")
 	spellsPanel:SetShown(name == "spells")
 	aboutPanel:SetShown(name == "about")
+	generatePanel:SetShown(name == "generate")
 	frame.tabMy.line:SetShown(name == "my")
 	frame.tabNote.line:SetShown(name == "note")
+	frame.tabGen.line:SetShown(name == "generate")
 	frame.tabPrefs.line:SetShown(PREFS[name] == true)
 	for key, button in pairs(frame.prefButtons) do
 		button:SetShown(PREFS[name] == true)
@@ -2414,6 +2417,7 @@ ShowTab = function(name)
 	if name == "spells" then ns.Spells:Refresh() end
 	if name == "audio" then ns.Audio:Refresh() end
 	if name == "settings" then ns.Settings:Refresh() end
+	if name == "generate" then ns.GenerateTab:Refresh() end
 end
 
 --- The window is as tall as the track needs; the top edge stays where it is.
@@ -2532,8 +2536,11 @@ local function Build()
 	frame.tabNote = Tab("Raid Note", 90, "note")
 	frame.tabNote:SetPoint("LEFT", frame.tabMy, "RIGHT", 4, 0)
 	Tip(frame.tabNote, "Raid Note", "The raid leader's plan per boss: who uses which cooldown and when. It is sent to the group, and each player sees only their own part. Raid rosters and the import from a raid planner are here too.")
+	frame.tabGen = Tab("Generate Note", 110, "generate")
+	frame.tabGen:SetPoint("LEFT", frame.tabNote, "RIGHT", 4, 0)
+	Tip(frame.tabGen, "Generate Note", "For the raid leader: a first draft of a raid note for a boss, planned from how ordinary raids that killed it place their healing and raid cooldowns. You choose the players and, where the raid splits up, who is in which group.")
 	frame.tabPrefs = Tab("Preferences", 100, "prefs")
-	frame.tabPrefs:SetPoint("LEFT", frame.tabNote, "RIGHT", 4, 0)
+	frame.tabPrefs:SetPoint("LEFT", frame.tabGen, "RIGHT", 4, 0)
 	Tip(frame.tabPrefs, "Preferences", "How reminders look and sound, your spell combos, and about the addon.")
 	-- The sections of Preferences: a row of small tabs under the title bar while it is open.
 	frame.prefButtons = {}
@@ -2637,6 +2644,9 @@ local function Build()
 	audioPanel = ns.Audio:Build(frame)
 	audioPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
 	audioPanel:SetPoint("BOTTOMRIGHT", -10, 10)
+	generatePanel = ns.GenerateTab:Build(frame)
+	generatePanel:SetPoint("TOPLEFT", 10, -40)
+	generatePanel:SetPoint("BOTTOMRIGHT", -10, 10)
 	aboutPanel = BuildAboutPanel(frame)
 	aboutPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
 	aboutPanel:SetPoint("BOTTOMRIGHT", -10, 10)
@@ -2689,7 +2699,10 @@ function Editor:SelectTimeline(timeline)
 		ns.db.editor.tab = sidebarMode
 		-- Its boss opens in the list, so that what was selected (or just imported) is in view.
 		if timeline.encounterID then expandedBoss = timeline.encounterID end
-		if frame and (shownTab == "my" or shownTab == "note") and shownTab ~= sidebarMode then ShowTab(sidebarMode) end
+		-- (A note saved from the Generate tab opens under Raid Note.)
+		if frame and (shownTab == "my" or shownTab == "note" or shownTab == "generate") and shownTab ~= sidebarMode then
+			ShowTab(sidebarMode)
+		end
 	end
 	ns.db.editor.tabSelected = ns.db.editor.tabSelected or {}
 	ns.db.editor.tabSelected[sidebarMode] = timeline and timeline.id or nil
