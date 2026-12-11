@@ -1,10 +1,13 @@
 -- Tracker: reminds you of chosen cooldowns from when you actually use them.
 --
--- A personal timeline can hold automatic entries ("timeline.autos"): spell entries with
--- no time, added in the entry dialog with "Track automatically" ticked. While that timeline
--- runs, each of them is announced when its spell is ready: at the start if it is up, and
--- after every use when it comes back. They carry the same options as timed entries
--- (early warning, countdown, sound, display text).
+-- The player keeps one list of tracked spells per spec (Preferences > Auto tracking,
+-- AutoTrack.lua; `ns.db.tracked[specID]`): automatic entries, spell entries without a
+-- time. In combat, where the player has it switched on (open world, each dungeon and raid
+-- difficulty; `ns.db.trackOn`), each of them is announced when its spell comes back after
+-- a use. They carry the options of timed entries (early warning, countdown, sound,
+-- display text). Timelines and raid notes run whatever is switched on here; a use they
+-- plan at a fixed time holds the tracked spell back ("Don't use").
+-- (Until 2026-12-11 the list was kept per timeline, `timeline.autos`: moved over at login.)
 --
 -- What the game allows in combat (tested in game with /cr cdtest):
 --   * our own casts are visible (UNIT_SPELLCAST_SUCCEEDED),
@@ -29,7 +32,7 @@ local VARIABLE_SPREAD = 3 -- seconds between shortest and longest sample: no cou
 local frame = CreateFrame("Frame")
 local lastCast = {} -- [spellID] = GetTime() of the latest own cast
 local wanted = {} -- [spellID] = true: tracked in some timeline, so measured whenever cast
-local active = {} -- [spellID] = the automatic entry of a timeline that is running now
+local active = {} -- [spellID] = the automatic entry that is reminded of now (in combat, switched on)
 local states = {} -- [spellID] = state while it is cooling down or active
 local holds = {} -- [spellID] = the "Don't use" text line shown for it
 local spoken = {} -- [entry] = last countdown number said (see Voice.Tick)
@@ -53,7 +56,7 @@ function Tracker.ToggleLog()
 	if not logging then return end
 	local names = {}
 	for id in pairs(active) do table.insert(names, C_Spell.GetSpellName(id) or tostring(id)) end
-	ns.Print("Tracked by a running timeline right now: " .. (#names > 0 and table.concat(names, ", ") or "nothing (no timeline with tracked cooldowns is running)"))
+	ns.Print("Reminded of right now: " .. (#names > 0 and table.concat(names, ", ") or "nothing (out of combat, tracking switched off here, or no tracked spells: Preferences > Auto tracking)"))
 end
 
 --------------------------------------------------------------------------------
@@ -148,40 +151,82 @@ function Tracker.Describe(spellID)
 end
 
 --------------------------------------------------------------------------------
--- Tracked spells of a timeline
+-- Tracked spells (one list per spec) and where tracking is on
 --
 
---- The automatic entry of a timeline for a spell, or nil.
-function Tracker.FindAuto(timeline, spellID)
-	for i, entry in ipairs(timeline.autos or {}) do
+--- The tracked spells of a spec (default: the current one): automatic entries.
+function Tracker.List(specID)
+	specID = specID or ns.GetSpecID() or 0
+	ns.db.tracked = ns.db.tracked or {}
+	ns.db.tracked[specID] = ns.db.tracked[specID] or {}
+	return ns.db.tracked[specID]
+end
+
+--- The automatic entry for a spell, or nil.
+function Tracker.Find(spellID, specID)
+	for i, entry in ipairs(Tracker.List(specID)) do
 		if entry.spellID == spellID then return entry, i end
 	end
 end
 
-function Tracker.IsTracked(timeline, spellID)
-	return Tracker.FindAuto(timeline, spellID) ~= nil
+function Tracker.IsTracked(spellID)
+	return Tracker.Find(spellID) ~= nil
 end
 
---- Add an automatic entry (a spell entry without a time). One per spell.
-function Tracker.AddAuto(timeline, entry)
-	if timeline.kind == "note" or not entry.spellID or Tracker.FindAuto(timeline, entry.spellID) then return nil end
-	entry.id = ns.NewId()
-	entry.kind, entry.auto, entry.time, entry.phase = "spell", true, 0, nil
-	timeline.autos = timeline.autos or {}
-	table.insert(timeline.autos, entry)
-	ns:Send("TIMELINES_CHANGED")
+--- Track a spell (one entry per spell). `entry` may carry options.
+function Tracker.Add(spellID, entry, specID)
+	if not spellID or Tracker.Find(spellID, specID) then return nil end
+	entry = entry or {}
+	entry.id = entry.id or ns.NewId()
+	entry.spellID, entry.kind, entry.auto, entry.time, entry.phase = spellID, "spell", true, 0, nil
+	table.insert(Tracker.List(specID), entry)
+	ns:Send("TRACKED_CHANGED")
 	return entry
 end
 
-function Tracker.Add(timeline, spellID)
-	return Tracker.AddAuto(timeline, { spellID = spellID })
+function Tracker.Remove(spellID)
+	local _, index = Tracker.Find(spellID)
+	if not index then return end
+	table.remove(Tracker.List(), index)
+	ns:Send("TRACKED_CHANGED")
 end
 
-function Tracker.Remove(timeline, spellID)
-	local _, index = Tracker.FindAuto(timeline, spellID)
-	if not index then return end
-	table.remove(timeline.autos, index)
-	ns:Send("TIMELINES_CHANGED")
+--- Where tracking can be switched on and off, in the order shown.
+Tracker.CONTEXTS = {
+	{ key = "world", label = "Open world and target dummies" },
+	{ key = "dungeonNormal", label = "Normal", group = "Dungeons" },
+	{ key = "dungeonHeroic", label = "Heroic", group = "Dungeons" },
+	{ key = "dungeonMythic", label = "Mythic", group = "Dungeons" },
+	{ key = "dungeonKeystone", label = "Mythic+", group = "Dungeons" },
+	{ key = "raidLFR", label = "LFR", group = "Raids" },
+	{ key = "raidNormal", label = "Normal", group = "Raids" },
+	{ key = "raidHeroic", label = "Heroic", group = "Raids" },
+	{ key = "raidMythic", label = "Mythic", group = "Raids" },
+}
+local DIFFICULTY = {
+	party = { [1] = "dungeonNormal", [2] = "dungeonHeroic", [23] = "dungeonMythic", [8] = "dungeonKeystone" },
+	raid = { [17] = "raidLFR", [14] = "raidNormal", [15] = "raidHeroic", [16] = "raidMythic" },
+}
+
+--- Where the player is now, as a key of Tracker.CONTEXTS. A dungeon or raid difficulty
+--- that is not listed (timewalking) counts as Normal; everything else is "world".
+function Tracker.Context()
+	local _, instanceType, difficultyID = GetInstanceInfo()
+	local map = DIFFICULTY[instanceType]
+	if not map then return "world" end
+	return map[difficultyID] or (instanceType == "party" and "dungeonNormal" or "raidNormal")
+end
+
+--- Is tracking switched on there? On everywhere until the player unticks it.
+function Tracker.IsOn(key)
+	local saved = ns.db.trackOn
+	return not (saved and saved[key] == false)
+end
+
+function Tracker.SetOn(key, on)
+	ns.db.trackOn = ns.db.trackOn or {}
+	ns.db.trackOn[key] = on and true or false
+	ns:Send("TRACKED_CHANGED")
 end
 
 --------------------------------------------------------------------------------
@@ -392,7 +437,7 @@ local function Poll()
 				if active[id] and wasOut then
 					Announce(s, now)
 				else
-					Log(id, not active[id] and "ready, but no timeline that tracks it is running: nothing shown"
+					Log(id, not active[id] and "ready, but not reminded now (out of combat, or switched off here): nothing shown"
 						or "still had a charge: nothing shown")
 					Hide(s)
 				end
@@ -500,22 +545,23 @@ local function OnCast(spellID)
 	s.cooling, s.sawRunning, s.castAt = true, false, now
 	s.expected = Expected(s, now)
 	Log(spellID, "cast seen" .. (s.expected and string.format(", expected back in %.1f s", s.expected - now) or ", no measured length yet")
-		.. (active[spellID] and "" or " (no timeline that tracks it is running)"))
+		.. (active[spellID] and "" or " (not reminded now: out of combat, or switched off here)"))
 end
 
---- Which spells are tracked by the timelines running now; called when runs change.
-local function RefreshActive()
+local inCombat = false
+
+--- Which spells are reminded of now: the spec's tracked spells while in combat where
+--- tracking is switched on. Called when combat, the list or the runs change.
+local function RefreshActive(runStarted)
 	local now = GetTime()
 	local was = active
 	active = {}
-	for _, run in ipairs(ns.Engine:GetRuns()) do
-		if not run.isNote then
-			for _, entry in ipairs(run.timeline.autos or {}) do active[entry.spellID] = entry end
-		end
+	if inCombat and Tracker.IsOn(Tracker.Context()) then
+		for _, entry in ipairs(Tracker.List()) do active[entry.spellID] = entry end
 	end
 	for id in pairs(was) do
 		if not active[id] then
-			Log(id, "timeline stopped: no longer reminded")
+			Log(id, "combat ended or tracking switched off: no longer reminded")
 			if states[id] then
 				Hide(states[id])
 				states[id].heldUntil = nil
@@ -523,47 +569,79 @@ local function RefreshActive()
 		end
 	end
 	for id in pairs(active) do
-		if not was[id] then
+		-- (When a timeline starts in the middle of combat, a tracked spell that is ready
+		-- is looked at again: the timeline may plan a use of it.)
+		if not was[id] or runStarted == true then
 			local s = State(id)
 			if not s.cooling then
 				s.charges = Tracker.HasCharges(id)
 				if Tracker.IsOnCooldown(id) then
-					-- Used before the timeline started; counted from the cast if we saw it.
+					-- Used before the fight began; counted from the cast if we saw it.
 					s.cooling, s.sawRunning, s.castAt, s.measureFrom = true, true, lastCast[id] or now, nil
 					s.expected = lastCast[id] and Expected(s, lastCast[id]) or nil
-					Log(id, "timeline started: on cooldown")
+					Log(id, "combat began: on cooldown")
 				elseif Planned(id, now) or HeldFor(active[id], now) then
 					Announce(s, now) -- saved for a planned use: say so
 				else
 					-- Ready at the start: no reminder, you cast it when the fight begins.
-					Log(id, "timeline started: ready, nothing shown")
+					Log(id, "combat began: ready, nothing shown")
 				end
 			end
+		end
+	end
+end
+
+--- The lists that were kept per timeline until 2026-12-11 (and "auto" lines of an
+--- imported timeline) move to the list of the timeline's spec.
+local function MoveFromTimelines()
+	for _, timeline in ipairs(ns.db.timelines) do
+		local specID = timeline.autos and (timeline.specID or ns.GetSpecID())
+		if specID then
+			for _, entry in ipairs(timeline.autos) do
+				if entry.spellID and not Tracker.Find(entry.spellID, specID) then
+					entry.auto, entry.kind, entry.time, entry.phase = true, "spell", 0, nil
+					entry.id = entry.id or ns.NewId()
+					table.insert(Tracker.List(specID), entry)
+				end
+			end
+			timeline.autos = nil
 		end
 	end
 end
 
 local function RefreshWanted()
+	MoveFromTimelines()
 	wanted = {}
-	for _, timeline in ipairs(ns.db.timelines) do
-		for _, entry in ipairs(timeline.autos or {}) do
-			wanted[entry.spellID] = true
-			-- The pairing was first set on the entry: moved to the pairs of the spec.
-			if entry.with and ns.GetSpecID() then
-				if not ns.PairOf(entry.spellID) then
-					table.insert(ns.Pairs(), { main = entry.with, with = entry.spellID, say = entry.say == "self" and "with" or nil })
-				end
-				entry.with, entry.say = nil, nil
+	for _, entry in ipairs(Tracker.List()) do
+		wanted[entry.spellID] = true
+		-- The pairing was first set on the entry: moved to the pairs of the spec.
+		if entry.with and ns.GetSpecID() then
+			if not ns.PairOf(entry.spellID) then
+				table.insert(ns.Pairs(), { main = entry.with, with = entry.spellID, say = entry.say == "self" and "with" or nil })
 			end
+			entry.with, entry.say = nil, nil
 		end
 	end
+	RefreshActive()
 end
 
 ns:OnInit(function()
 	RefreshWanted()
-	ns:Listen("TIMELINES_CHANGED", RefreshWanted)
-	ns:Listen("RUN_STARTED", RefreshActive)
-	ns:Listen("RUN_STOPPED", RefreshActive)
+	inCombat = InCombatLockdown() and true or false
+	ns:Listen("TIMELINES_CHANGED", function() RefreshWanted() end)
+	ns:Listen("TRACKED_CHANGED", function() RefreshWanted() end)
+	ns:Listen("RUN_STARTED", function() RefreshActive(true) end)
+	ns:Listen("RUN_STOPPED", function() RefreshActive() end)
+	ns:On("PLAYER_REGEN_DISABLED", function()
+		inCombat = true
+		RefreshActive()
+	end)
+	ns:On("PLAYER_REGEN_ENABLED", function()
+		inCombat = false
+		RefreshActive()
+	end)
+	ns:On("PLAYER_SPECIALIZATION_CHANGED", function() RefreshWanted() end)
+	ns:On("PLAYER_ENTERING_WORLD", function() RefreshWanted() end)
 	frame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
 	-- OnEvent args: frame, event, unit, castGUID, spellID
 	frame:SetScript("OnEvent", function(_, _, _, _, spellID) OnCast(spellID) end)

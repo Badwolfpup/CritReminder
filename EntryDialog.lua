@@ -94,7 +94,7 @@ local function RefreshKind()
 	textRow:SetShown(isText)
 	addButton:SetShown(isText)
 	-- Only a new offensive spell can be tracked automatically.
-	autoCheck:SetShown(draft.tab == "off" and not editing)
+	autoCheck:SetShown(false) -- tracked spells are set under Preferences > Auto tracking
 	autoCheck:Refresh()
 	if isText then
 		draft.color = draft.color or { 1, 1, 1 }
@@ -135,9 +135,9 @@ local function Commit(kind)
 				errorText:SetText("Only spells can be tracked automatically.")
 				return
 			end
-			local other = ns.Tracker.FindAuto(timeline, draft.spellID)
+			local other = ns.Tracker.Find(draft.spellID)
 			if other and other ~= entry then
-				errorText:SetText("This spell is already tracked automatically in this timeline.")
+				errorText:SetText("This spell is already tracked automatically.")
 				return
 			end
 		end
@@ -153,11 +153,11 @@ local function Commit(kind)
 		end
 	elseif trackAuto and draft.tab == "off" and kind == "spell" then
 		-- No fixed time: reminded each time the cooldown is ready. One per spell.
-		if ns.Tracker.FindAuto(timeline, draft.spellID) then
-			errorText:SetText("This spell is already tracked automatically in this timeline.")
+		if ns.Tracker.Find(draft.spellID) then
+			errorText:SetText("This spell is already tracked automatically.")
 			return
 		end
-		entry = ns.Tracker.AddAuto(timeline, { spellID = draft.spellID })
+		entry = ns.Tracker.Add(draft.spellID)
 	else
 		entry = { kind = kind, time = draft.time, phase = draft.phase, role = role }
 		if kind == "spell" then

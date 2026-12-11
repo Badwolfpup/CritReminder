@@ -2,7 +2,7 @@
 ## Title: Crit Reminder
 ## Notes: Timeline reminders for every class, and raid notes the raid leader sends to the group.
 ## Author: Adam
-## Version: 0.1.0
+## Version: 0.8.0
 ## SavedVariables: CritReminderDB, MageReminderDB
 ## IconTexture: Interface\AddOns\CritReminder\Media\icon
 ## AddonCompartmentFunc: CritReminder_OnAddonCompartmentClick
@@ -34,6 +34,7 @@ Choices.lua
 Editor.lua
 Settings.lua
 Audio.lua
+AutoTrack.lua
 Spells.lua
 Diagnostics.lua
 Minimap.lua

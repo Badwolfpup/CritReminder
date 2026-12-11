@@ -32,7 +32,7 @@ local RULER_H = 16
 local LIST_ROW_H = 22
 local TEXT_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 
-local frame, timelinesPanel, settingsPanel, audioPanel, spellsPanel, aboutPanel, generatePanel, emptyHint
+local frame, timelinesPanel, settingsPanel, audioPanel, spellsPanel, aboutPanel, generatePanel, trackingPanel, emptyHint
 ---@type Frame
 local rightPanel
 -- The track's view: its width follows the window; zooming in makes the content
@@ -663,12 +663,12 @@ local bossRow -- background and name of the row, made when first needed
 local bossState = { count = 0, rows = 0, collapsed = false, hidden = 0, shown = false, has = false }
 local showHiddenBoss = false -- "Show hidden": hidden abilities are drawn dimmed, this session
 
---- Is the boss row on for this kind of timeline? A raid note shows it unless switched
---- off; an own timeline only when switched on.
+--- Is the boss row on for this kind of timeline? Shown unless switched off, remembered
+--- apart for raid notes and own timelines.
 local function BossRowOn()
 	local saved = ns.db.editor.bossRow
 	if selectedTimeline.kind == "note" then return not (saved and saved.note == false) end
-	return saved ~= nil and saved.my == true
+	return not (saved and saved.my == false)
 end
 
 --- The boss abilities to draw: none when the row is off, without the hidden ones unless
@@ -1589,7 +1589,7 @@ local function BuildDetail(parent)
 		if not entry then return end
 		selectedEntry = nil
 		if entry.auto then
-			ns.Tracker.Remove(selectedTimeline, entry.spellID)
+			ns.Tracker.Remove(entry.spellID)
 		else
 			ns.RemoveEntry(selectedTimeline, entry)
 		end
@@ -1757,68 +1757,6 @@ local function RefreshHeader()
 	local running = ns.Engine:IsTimelineRunning(tl)
 	header.play:SetText(running and "Stop" or "Play")
 	header.play:SetEnabled(ns.Engine.HasContent(tl) or running)
-end
-
---- Row under the add buttons: the automatic entries of an own timeline (spells reminded
---- each time they are ready, no fixed time). Click to edit, right-click to remove.
-local function TrackedIcon(index)
-	local row = header.tracked
-	local icon = row.icons[index]
-	if not icon then
-		icon = W.IconButton(row, 22)
-		icon.border = icon:CreateTexture(nil, "BACKGROUND")
-		icon.border:SetPoint("TOPLEFT", -BORDER, BORDER)
-		icon.border:SetPoint("BOTTOMRIGHT", BORDER, -BORDER)
-		icon:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-		icon:SetScript("OnEnter", function(self)
-			local _, name = ns.GetEntryDisplay(self.entry)
-			GameTooltip:SetOwner(self, "ANCHOR_TOP")
-			GameTooltip:AddLine(name, 1, 1, 1)
-			GameTooltip:AddLine("Tracked automatically: you are reminded each time it is ready, counted from when you use it.",
-				W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
-			GameTooltip:AddLine(ns.Tracker.Describe(self.entry.spellID), W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
-			GameTooltip:AddLine("Click to edit, right-click to stop tracking", 0.7, 0.7, 0.7)
-			GameTooltip:Show()
-		end)
-		icon:SetScript("OnLeave", GameTooltip_Hide)
-		icon:SetScript("OnClick", function(self, button)
-			GameTooltip:Hide()
-			if button == "RightButton" then
-				ns.Tracker.Remove(selectedTimeline, self.entry.spellID)
-			else
-				Editor:SelectEntry(self.entry)
-			end
-		end)
-		row.icons[index] = icon
-	end
-	return icon
-end
-
-local function RefreshTracked()
-	local row = header.tracked
-	local tl = selectedTimeline
-	row:SetShown(tl ~= nil and tl.kind ~= "note")
-	if not tl or tl.kind == "note" then return end
-	local autos = tl.autos or {}
-	local last = row.label
-	for i, entry in ipairs(autos) do
-		local icon = TrackedIcon(i)
-		icon.entry = entry
-		icon.icon:SetTexture(EntryIcon(entry))
-		if entry == selectedEntry then
-			icon.border:SetColorTexture(0.949, 0.722, 0.294, 1)
-		else
-			icon.border:SetColorTexture(W.C.bar[1], W.C.bar[2], W.C.bar[3], 1)
-		end
-		icon:ClearAllPoints()
-		icon:SetPoint("LEFT", last, "RIGHT", i == 1 and 8 or 4, 0)
-		icon:Show()
-		last = icon
-	end
-	for i = #autos + 1, #row.icons do row.icons[i]:Hide() end
-	row.hint:ClearAllPoints()
-	row.hint:SetPoint("LEFT", last, "RIGHT", 8, 0)
-	row.hint:SetShown(#autos == 0)
 end
 
 local function BuildHeader(parent)
@@ -2050,7 +1988,7 @@ local function BuildViewBar(parent)
 		if selectedTimeline.kind == "note" then
 			if e.bossRow.note == false then e.bossRow.note = nil else e.bossRow.note = false end
 		else
-			e.bossRow.my = (not e.bossRow.my) or nil
+			if e.bossRow.my == false then e.bossRow.my = true else e.bossRow.my = false end
 		end
 		Editor:Refresh()
 	end)
@@ -2310,20 +2248,10 @@ local function BuildTimelinesPanel(parent)
 	header.lockText:SetJustifyH("LEFT")
 	header.lockText:Hide()
 
-	-- Automatic entries (own timelines), filled by RefreshTracked.
-	local tracked = CreateFrame("Frame", nil, center)
-	tracked:SetPoint("TOPLEFT", addSpell, "BOTTOMLEFT", 2, -6)
-	tracked:SetSize(500, 24)
-	tracked.label = W.Label(tracked, "Tracked automatically:", "GameFontHighlightSmall")
-	tracked.label:SetTextColor(W.C.accent[1], W.C.accent[2], W.C.accent[3])
-	tracked.label:SetPoint("LEFT")
-	tracked.icons = {}
-	tracked.hint = W.Label(tracked, "none - tick \"Track automatically\" when you add an offensive spell", "GameFontDisableSmall")
-	header.tracked = tracked
 
 	-- Entry list: full width under the add buttons.
 	list = CreateFrame("ScrollFrame", nil, center, "UIPanelScrollFrameTemplate")
-	list:SetPoint("TOPLEFT", addSpell, "BOTTOMLEFT", 0, -40)
+	list:SetPoint("TOPLEFT", addSpell, "BOTTOMLEFT", 0, -12)
 	list:SetSize(listW, LIST_H)
 	local listBg = center:CreateTexture(nil, "BACKGROUND")
 	listBg:SetPoint("TOPLEFT", list, "TOPLEFT", -2, 2)
@@ -2378,7 +2306,7 @@ local function BuildAboutPanel(parent)
 end
 
 local PREFS_TOP = 72 -- the sections' pages start under their row of small tabs
-local PREFS = { settings = true, audio = true, spells = true, about = true }
+local PREFS = { settings = true, audio = true, tracking = true, spells = true, about = true }
 local shownTab
 
 --- Pages: "my" and "note" (the editor, with the list on the left filtered), "generate"
@@ -2403,6 +2331,7 @@ ShowTab = function(name)
 	settingsPanel:SetShown(name == "settings")
 	audioPanel:SetShown(name == "audio")
 	spellsPanel:SetShown(name == "spells")
+	trackingPanel:SetShown(name == "tracking")
 	aboutPanel:SetShown(name == "about")
 	generatePanel:SetShown(name == "generate")
 	frame.tabMy.line:SetShown(name == "my")
@@ -2415,6 +2344,7 @@ ShowTab = function(name)
 	end
 	if editor then Editor:Refresh() end
 	if name == "spells" then ns.Spells:Refresh() end
+	if name == "tracking" then ns.AutoTrack:Refresh() end
 	if name == "audio" then ns.Audio:Refresh() end
 	if name == "settings" then ns.Settings:Refresh() end
 	if name == "generate" then ns.GenerateTab:Refresh() end
@@ -2545,7 +2475,7 @@ local function Build()
 	-- The sections of Preferences: a row of small tabs under the title bar while it is open.
 	frame.prefButtons = {}
 	local before
-	for _, def in ipairs({ { "settings", "Appearance", 100 }, { "audio", "Audio", 70 }, { "spells", "Spell combos", 110 }, { "about", "About", 70 } }) do
+	for _, def in ipairs({ { "settings", "Appearance", 100 }, { "audio", "Audio", 70 }, { "tracking", "Auto tracking", 110 }, { "spells", "Spell combos", 110 }, { "about", "About", 70 } }) do
 		local button = W.Button(frame, def[2], def[3], 22, function() ShowTab(def[1]) end)
 		if before then
 			button:SetPoint("LEFT", before, "RIGHT", 4, 0)
@@ -2555,6 +2485,7 @@ local function Build()
 		frame.prefButtons[def[1]] = button
 		before = button
 	end
+	Tip(frame.prefButtons.tracking, "Auto tracking", "The spells you want to use every time they are ready, and where you want to be reminded of them: open world, and each dungeon and raid difficulty.")
 	Tip(frame.prefButtons.spells, "Spell combos", "Spells you always cast together, set once for your spec: one is planned at a fixed time, the others are tracked automatically and saved for it.")
 
 	local showControl = W.Button(frame, "", 140, 22, function()
@@ -2641,6 +2572,9 @@ local function Build()
 	spellsPanel = ns.Spells:Build(frame)
 	spellsPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
 	spellsPanel:SetPoint("BOTTOMRIGHT", -10, 10)
+	trackingPanel = ns.AutoTrack:Build(frame)
+	trackingPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
+	trackingPanel:SetPoint("BOTTOMRIGHT", -10, 10)
 	audioPanel = ns.Audio:Build(frame)
 	audioPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
 	audioPanel:SetPoint("BOTTOMRIGHT", -10, 10)
@@ -2755,7 +2689,6 @@ function Editor:Refresh()
 	ApplyLayout()
 	RefreshSidebar()
 	RefreshHeader()
-	RefreshTracked()
 	UpdateHint()
 	RefreshTrack()
 	RefreshList()
