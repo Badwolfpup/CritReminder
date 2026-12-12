@@ -496,6 +496,16 @@ local function Build()
 	undo:SetPoint("LEFT", addFrom, "RIGHT", 10, 0)
 	ns.Editor.Tip(undo, "Go back", "The note was kept as it was before this player changed role and took another's place. This goes back to it: everyone has their own entries and role again. What was changed in the note since then is lost.")
 	noteBar.undo, noteBar.hint = undo, noteHint
+	-- Every planned cooldown of the note that a talent shortens, in one window.
+	local talents = W.Button(noteBar, "Setup talents...", 130, 22, function()
+		ns.TalentSetup:Open(editNote, function()
+			ns:Send("TIMELINES_CHANGED")
+			Roster:Refresh()
+		end)
+	end)
+	talents:SetPoint("TOPRIGHT", win, "TOPRIGHT", -16, -62)
+	ns.Editor.Tip(talents, "Setup talents", "Lists every cooldown planned in this note that a talent makes shorter, per player, with a tick box for each talent: the same boxes as under \"Cooldowns...\" on each player, all in one place. \"Save for future imports\" there keeps your choices per player for the next plan you import.")
+	noteBar.talents = talents
 
 	local import = W.Button(win, "Import from group", 150, 22, function()
 		Roster.ImportGroup(List())

@@ -490,6 +490,8 @@ local function ImportPlanner(text)
 	if #errors > 0 then return nil, table.concat(errors, "\n") end
 	if #timeline.entries == 0 then return nil, "The plan has no assignments." end
 	ns.SyncLength(timeline)
+	-- What the leader has said of these players' talents in an earlier import.
+	ns.Notes.ApplyTalentDefaults(timeline)
 	return timeline
 end
 
@@ -1028,6 +1030,14 @@ local function BuildDialog()
 	choose.name = W.EditBox(choose, 380)
 	choose.name:SetPoint("LEFT", nameLabel, "RIGHT", 8, 0)
 	dialog.planName = choose.name
+	-- Every planned cooldown that a talent shortens, to tick before the note is saved.
+	choose.talents = W.Button(choose, "Setup talents...", 130, 22, function()
+		ns.TalentSetup:Open(choose.timeline, function()
+			choose.issues:Set(choose.timeline, choose.issues.height, true)
+		end)
+	end)
+	choose.talents:SetPoint("BOTTOMRIGHT", 0, 4)
+	ns.Editor.Tip(choose.talents, "Setup talents", "Lists every cooldown in this plan that a talent makes shorter, per player, with a tick box for each talent. The plan is checked again as you tick. \"Save for future imports\" there keeps your choices per player, so the next plan with the same players starts from them.")
 
 	-- The boss's windows of damage that the plan has no defensive call for: ticked ones
 	-- are added to the note when it is saved (Notes.DamageCalls).

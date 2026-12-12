@@ -238,3 +238,101 @@ function AddDefensives:Open(forNote)
 	box:Show()
 	AddDefensives:Refresh()
 end
+
+-- Setup talents: every planned cooldown of a note that a talent shortens, per player, in
+-- one window. Opened from the import's second step and from "Players...".
+local TalentSetup = {}
+ns.TalentSetup = TalentSetup
+local setup, setupContent
+local setupHeads, setupChecks = {}, {}
+TalentSetup.checks = setupChecks
+
+function TalentSetup:Refresh()
+	local W = ns.W
+	local note = setup.note
+	local rows = ns.Notes.TalentRows(note)
+	setup.rows = rows
+	for _, head in ipairs(setupHeads) do head:Hide() end
+	for _, check in ipairs(setupChecks) do check:Hide() end
+	local y, used = 0, 0
+	for index, row in ipairs(rows) do
+		local head = setupHeads[index]
+		if not head then
+			head = W.Label(setupContent, "", "GameFontNormal")
+			head:SetTextColor(W.C.gold[1], W.C.gold[2], W.C.gold[3])
+			setupHeads[index] = head
+		end
+		head:SetText(string.format("%s - %s  %s", ns.Notes.ShortName(row.player.name), row.data.name,
+			ns.FormatTime(ns.Notes.CooldownLength(row.player, row.spellID))))
+		head:ClearAllPoints()
+		head:SetPoint("TOPLEFT", 0, -y)
+		head:Show()
+		y = y + 20
+		for _, talent in ipairs(row.talents) do
+			used = used + 1
+			local check = setupChecks[used]
+			if not check then
+				check = W.Checkbox(setupContent, "", function()
+					return check ~= nil and check.row ~= nil and ns.Notes.TalentTaken(check.row.player, check.row.spellID, check.talent)
+				end, function(value)
+					ns.Notes.SetTalentTaken(check.row.player, check.row.spellID, check.talent.spellID, value)
+					setup.saved:SetText("")
+					TalentSetup:Refresh()
+					if setup.onChange then setup.onChange() end
+				end)
+				setupChecks[used] = check
+			end
+			check.row, check.talent = row, talent
+			check.label:SetText(string.format("%s (%s shorter)%s", talent.name, ns.FormatTime(talent.reduce),
+				talent.choice and ", a choice talent" or ""))
+			check:SetHitRectInsets(0, -(check.label:GetStringWidth() + 8), 0, 0)
+			check:ClearAllPoints()
+			check:SetPoint("TOPLEFT", 10, -y)
+			check:Refresh()
+			check:Show()
+			y = y + 22
+		end
+		y = y + 8
+	end
+	setupContent:SetHeight(math.max(10, y))
+	setup.empty:SetShown(#rows == 0)
+	setup.save:SetEnabled(#rows > 0)
+end
+
+function TalentSetup:Open(note, onChange)
+	local W = ns.W
+	if not note then return end
+	if not setup then
+		setup = W.Window("CritReminderTalentSetup", "Setup talents", 520, 520)
+		W.Over(setup)
+		setup:SetFrameStrata("DIALOG")
+		local hint = W.Label(setup, "Tick the talents each player has. A cooldown's length in the plan follows them.", "GameFontDisableSmall")
+		hint:SetPoint("TOPLEFT", 16, -36)
+		local scroll = CreateFrame("ScrollFrame", nil, setup, "UIPanelScrollFrameTemplate")
+		scroll:SetPoint("TOPLEFT", 16, -58)
+		scroll:SetPoint("BOTTOMRIGHT", -32, 48)
+		setupContent = CreateFrame("Frame", nil, scroll)
+		setupContent:SetSize(460, 10)
+		scroll:SetScrollChild(setupContent)
+		setup.scroll = scroll
+		setup.empty = W.Label(setup, "No cooldown in this plan has a talent that makes it shorter.", "GameFontDisableSmall")
+		setup.empty:SetPoint("TOPLEFT", 16, -62)
+		W.Footer(setup)
+		setup.save = W.Button(setup, "Save for future imports", 170, 22, function()
+			local count = ns.Notes.SaveTalentDefaults(setup.note)
+			setup.saved:SetText("Saved for " .. count .. (count == 1 and " player." or " players."))
+		end)
+		setup.save:SetPoint("BOTTOMLEFT", 16, 14)
+		ns.Editor.Tip(setup.save, "Save for future imports", "Keeps what is ticked here, per player name. The next plan you import with the same player (same class) starts from it, instead of from the usual guess: talents that are not a choice count as taken, choice talents do not. Saved on your account only, never sent. Save again to change it.")
+		setup.saved = W.Label(setup, "", "GameFontDisableSmall")
+		setup.saved:SetPoint("LEFT", setup.save, "RIGHT", 10, 0)
+		local close = W.Button(setup, "Close", 80, 22, function() setup:Hide() end)
+		close:SetPoint("BOTTOMRIGHT", -16, 14)
+		TalentSetup.win = setup
+	end
+	setup.note, setup.onChange = note, onChange
+	setup.saved:SetText("")
+	setup.scroll:SetVerticalScroll(0)
+	setup:Show()
+	TalentSetup:Refresh()
+end

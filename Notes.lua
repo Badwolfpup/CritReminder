@@ -429,6 +429,78 @@ function Notes.SetTalentTaken(player, spellID, talentSpellID, taken)
 	player.cds[spellID].talents[talentSpellID] = taken
 end
 
+--- The planned cooldowns of `note` that a talent shortens, one row per player and spell
+--- ({ player, spellID, data, talents }), in the order of the note's players.
+function Notes.TalentRows(note)
+	local rows, seen, place = {}, {}, {}
+	for index, player in ipairs(note.players or {}) do place[player] = index end
+	for _, entry in ipairs(note.entries or {}) do
+		local data = entry.kind == "cd" and ns.GameData.cooldowns[entry.spellID] or nil
+		local player = data and entry.who and Notes.FindIn(note.players, entry.who) or nil
+		local key = player and (player.name .. ":" .. entry.spellID)
+		if data and player and key and not seen[key] then
+			seen[key] = true
+			local talents = {}
+			for _, talent in ipairs(data.talents) do
+				if not (talent.specs and player.specID and not Contains(talent.specs, player.specID)) then
+					table.insert(talents, talent)
+				end
+			end
+			if #talents > 0 then
+				table.insert(rows, { player = player, spellID = entry.spellID, data = data, talents = talents })
+			end
+		end
+	end
+	table.sort(rows, function(a, b)
+		if a.player ~= b.player then return place[a.player] < place[b.player] end
+		return a.data.name < b.data.name
+	end)
+	return rows
+end
+
+local function DefaultKey(player) return Notes.ShortName(player.name):lower() end
+
+--- Keeps what the note says of its players' talents for later imports, per player name
+--- (ns.db.talentDefaults[name] = { class, cds = { [spellID] = { [talentID] = taken } } };
+--- the leader's own, never sent). Returns the number of players kept.
+function Notes.SaveTalentDefaults(note)
+	ns.db.talentDefaults = ns.db.talentDefaults or {}
+	local players, count = {}, 0
+	for _, row in ipairs(Notes.TalentRows(note)) do
+		local key = DefaultKey(row.player)
+		local kept = ns.db.talentDefaults[key]
+		if not kept or kept.class ~= row.player.class then
+			kept = { class = row.player.class, cds = {} }
+			ns.db.talentDefaults[key] = kept
+		end
+		kept.cds[row.spellID] = kept.cds[row.spellID] or {}
+		for _, talent in ipairs(row.talents) do
+			kept.cds[row.spellID][talent.spellID] = Notes.TalentTaken(row.player, row.spellID, talent) and true or false
+		end
+		if not players[key] then players[key], count = true, count + 1 end
+	end
+	return count
+end
+
+--- Sets the kept talents on the players of a note that was just imported. Returns the
+--- number of players something was kept for.
+function Notes.ApplyTalentDefaults(note)
+	local all, count = ns.db and ns.db.talentDefaults, 0
+	if not all then return 0 end
+	for _, player in ipairs(note.players or {}) do
+		local kept = all[DefaultKey(player)]
+		if kept and kept.class == player.class then
+			count = count + 1
+			for spellID, talents in pairs(kept.cds) do
+				for talentID, taken in pairs(talents) do
+					Notes.SetTalentTaken(player, spellID, talentID, taken)
+				end
+			end
+		end
+	end
+	return count
+end
+
 --- Cooldown length in seconds for a roster player: override, else base minus taken talents.
 function Notes.CooldownLength(player, spellID)
 	local data = ns.GameData.cooldowns[spellID]
