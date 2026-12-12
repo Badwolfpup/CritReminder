@@ -336,3 +336,65 @@ function TalentSetup:Open(note, onChange)
 	setup:Show()
 	TalentSetup:Refresh()
 end
+
+-- Talent warning: what a raid note plans for this player and the player does not have,
+-- shown to the player in a box that stays until it is closed (Comms.ReportProblems).
+local TalentWarning = {}
+ns.TalentWarning = TalentWarning
+local warning
+local warnRows = {}
+TalentWarning.rows = warnRows
+
+--- One line for the player about a problem of Comms.CheckMyCooldowns.
+function TalentWarning.Text(problem)
+	local W = ns.W
+	local gold = string.format("|cff%02x%02x%02x", W.C.gold[1] * 255, W.C.gold[2] * 255, W.C.gold[3] * 255)
+	local function Name(id) return C_Spell.GetSpellName(id) or ("Spell " .. id) end
+	if problem.talentID == 0 then
+		return string.format("You don't have %s%s|r, which the raid note plans for you.", gold, Name(problem.spellID))
+	end
+	return string.format("Take %s%s|r to match the raid note (%s is planned every %s).",
+		gold, Name(problem.talentID), Name(problem.spellID), ns.FormatTime(problem.cd))
+end
+
+function TalentWarning:Show(problems)
+	local W = ns.W
+	if #problems == 0 then
+		if warning then warning:Hide() end
+		return
+	end
+	if not warning then
+		warning = W.Window("CritReminderTalentWarning", "Raid note: check your talents", 520, 140)
+		warning:SetFrameStrata("DIALOG")
+		warning.hint = W.Label(warning, "The raid leader's plan counts on these. Change them before the pull, or tell the raid leader.", "GameFontDisableSmall")
+		warning.hint:SetPoint("TOPLEFT", 16, -36)
+		W.Footer(warning)
+		local ok = W.Button(warning, "OK", 80, 22, function() warning:Hide() end, "primary")
+		ok:SetPoint("BOTTOMRIGHT", -16, 14)
+		TalentWarning.win = warning
+	end
+	for _, row in ipairs(warnRows) do row:Hide() end
+	for index, problem in ipairs(problems) do
+		local row = warnRows[index]
+		if not row then
+			row = CreateFrame("Frame", nil, warning)
+			row:SetSize(488, 28)
+			row.icon = row:CreateTexture(nil, "ARTWORK")
+			row.icon:SetSize(24, 24)
+			row.icon:SetPoint("LEFT")
+			row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			row.text = W.Label(row, "", "GameFontHighlight")
+			row.text:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
+			row.text:SetPoint("RIGHT")
+			row.text:SetJustifyH("LEFT")
+			warnRows[index] = row
+		end
+		row:SetPoint("TOPLEFT", 16, -58 - (index - 1) * 32)
+		row.icon:SetTexture(C_Spell.GetSpellTexture(problem.talentID ~= 0 and problem.talentID or problem.spellID))
+		row.text:SetText(TalentWarning.Text(problem))
+		row:Show()
+	end
+	warning.problems = problems
+	warning:SetHeight(58 + #problems * 32 + 50)
+	warning:Show()
+end

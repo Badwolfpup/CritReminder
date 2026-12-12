@@ -500,6 +500,9 @@ end
 function Comms.ReportProblems(notes)
 	ReportTracking(notes)
 	local problems = Comms.CheckMyCooldowns(notes)
+	-- The player is told in a box that stays up (a line in chat is easy to miss); a
+	-- check that finds nothing takes an older box away.
+	if ns.TalentWarning then ns.TalentWarning:Show(problems) end
 	if #problems == 0 then return end
 	local channel = GroupChannel()
 	for _, p in ipairs(problems) do
