@@ -14,7 +14,6 @@ local SIDEBAR_GAP = 14
 local INSPECTOR_W = 290 -- panel on the right that edits the selected entry
 local INSPECTOR_GAP = 14
 local DETAIL_W = INSPECTOR_W - 24
-local LIST_H = 250 -- entry list; taller when the window is maximized
 local TICK_PX = 52 -- width of one grid step when zoomed in
 local ZOOMS = { 0, 15, 10, 5 } -- seconds per grid step; 0 = the whole phase fits
 local VIEW_BAR_H = 22 -- scroll bar and zoom buttons under the track
@@ -1931,6 +1930,8 @@ local function RefreshHeader()
 	header.enabled:SetPoint("LEFT", tl.kind == "note" and header.difficulty or header.spec, "RIGHT", 10, 0)
 	for _, b in ipairs(header.timelineButtons) do b:SetShown(tl.kind ~= "note") end
 	local locked = ns.Notes.Locked(tl)
+	-- A raid note has two rows of buttons above the list, an own timeline one.
+	list:SetPoint("TOPLEFT", header.addSpell, "BOTTOMLEFT", 0, tl.kind == "note" and -40 or -12)
 	-- A note that is not the player's: the buttons are there, but cannot be clicked.
 	for _, b in ipairs(header.noteButtons) do
 		b:SetShown(tl.kind == "note")
@@ -2444,7 +2445,8 @@ local function BuildTimelinesPanel(parent)
 	local players = W.Button(center, "Players...", 90, 22, function()
 		ns.Roster:Open(selectedTimeline)
 	end)
-	players:SetPoint("LEFT", addNoteText, "RIGHT", 14, 0)
+	-- A second row: the buttons about the note as a whole.
+	players:SetPoint("TOPLEFT", addCd, "BOTTOMLEFT", 0, -6)
 	-- Who may change and send the note.
 	local authors = W.Button(center, "Authors...", 90, 22, function()
 		ns.Authors:Open(selectedTimeline)
@@ -2474,7 +2476,9 @@ local function BuildTimelinesPanel(parent)
 	-- Entry list: full width under the add buttons.
 	list = CreateFrame("ScrollFrame", nil, center, "UIPanelScrollFrameTemplate")
 	list:SetPoint("TOPLEFT", addSpell, "BOTTOMLEFT", 0, -12)
-	list:SetSize(listW, LIST_H)
+	list:SetPoint("BOTTOM", frame, "BOTTOM", 0, 14) -- down to the window's bottom
+	list:SetWidth(listW)
+	header.addSpell = addSpell
 	local listBg = center:CreateTexture(nil, "BACKGROUND")
 	listBg:SetPoint("TOPLEFT", list, "TOPLEFT", -2, 2)
 	listBg:SetPoint("BOTTOMRIGHT", list, "BOTTOMRIGHT", 2, -2)
@@ -2551,6 +2555,12 @@ ShowTab = function(name)
 	end
 	shownTab = name
 	frame.help:SetShown(ns.Help.Has(name))
+	frame.maximize:ClearAllPoints()
+	if ns.Help.Has(name) then
+		frame.maximize:SetPoint("RIGHT", frame.help, "LEFT", -12, 0)
+	else
+		frame.maximize:SetPoint("RIGHT", frame.close, "LEFT", -6, 0)
+	end
 	timelinesPanel:SetShown(editor)
 	settingsPanel:SetShown(name == "settings")
 	audioPanel:SetShown(name == "audio")
@@ -2578,11 +2588,7 @@ end
 --- Maximized, the window keeps its size and the entry list takes what is left.
 function Editor.FitWindow()
 	local trackH = track:GetHeight()
-	if ns.db.editor.maximized then
-		list:SetHeight(math.max(100, frame:GetHeight() - WINDOW_BASE_H - trackH + LIST_H))
-		return
-	end
-	list:SetHeight(LIST_H)
+	if ns.db.editor.maximized then return end
 	local height = WINDOW_BASE_H + trackH
 	if math.abs(frame:GetHeight() - height) < 0.5 then return end
 	local left, top = frame:GetLeft(), frame:GetTop()
@@ -2718,13 +2724,13 @@ local function Build()
 	frame.maximize = W.Button(frame, "Maximize", 80, 22, function()
 		Editor.SetMaximized(not ns.db.editor.maximized)
 	end)
-	frame.maximize:SetPoint("RIGHT", frame.close, "LEFT", -6, 0)
 	showControl:SetPoint("RIGHT", frame.maximize, "LEFT", -6, 0)
 	-- A walk through the whole page that is open (Help.lua), for pages that have one.
 	frame.help = W.Button(frame, "?", 26, 22, function()
 		ns.Help:Open(shownTab)
 	end)
-	frame.help:SetPoint("RIGHT", showControl, "LEFT", -6, 0)
+	-- It stands a little apart, between Maximize and the "x" (twice the usual gap).
+	frame.help:SetPoint("RIGHT", frame.close, "LEFT", -12, 0)
 	Tip(frame.help, "How this page works", "Opens a thorough walk through everything on this page: what it is for, what each part does and how the parts hang together.")
 	local function RefreshControlButton()
 		showControl:SetText(ns.Control:IsShown() and "Hide control frame" or "Show control frame")
