@@ -17,7 +17,10 @@ local DEFAULT_NAME = "My roster"
 local win, content, addName, addClass, addRole, emptyText
 local libraryBar, noteBar, rosterMenu, nameBox, deleteButton, importHint
 local rows = {}
-local newClass, newRole = "PRIEST", "HEALER"
+-- Class and role of the player to add: nothing is chosen when the window opens (the
+-- menus say "Class" and "Role"), and once chosen they stay for the next player.
+local newClass, newRole
+local addButton
 local editNote -- the note whose players the window shows; nil = the active raid roster
 
 --------------------------------------------------------------------------------
@@ -519,35 +522,40 @@ local function Build()
 	addName = W.EditBox(win, 120)
 	addName:SetPoint("TOPLEFT", import, "BOTTOMLEFT", 0, -10)
 	addClass = W.MenuButton(win, 110, function()
-		local class = ns.GetClassByToken(newClass)
-		return class and class.name or newClass
+		local class = newClass and ns.GetClassByToken(newClass)
+		return class and class.name or newClass or "Class"
 	end, function(_, root)
 		for _, class in ipairs(ns.GetClasses()) do
 			root:CreateRadio(class.name, function(token) return newClass == token end, function(token)
 				newClass = token
 				addClass:Refresh()
+				addButton:SetEnabled(newClass ~= nil and newRole ~= nil)
 			end, class.token)
 		end
 	end)
 	addClass:SetPoint("LEFT", addName, "RIGHT", 8, 0)
-	addRole = W.MenuButton(win, 80, function() return RoleLabel(newRole) end, function(_, root)
+	addRole = W.MenuButton(win, 80, function() return newRole and RoleLabel(newRole) or "Role" end, function(_, root)
 		for _, r in ipairs(ns.Notes.ROLES) do
 			root:CreateRadio(r.label, function(key) return newRole == key end, function(key)
 				newRole = key
 				addRole:Refresh()
+				addButton:SetEnabled(newClass ~= nil and newRole ~= nil)
 			end, r.key)
 		end
 	end)
 	addRole:SetPoint("LEFT", addClass, "RIGHT", 4, 0)
 	local add = W.Button(win, "+ Add player", 100, 22, function()
 		local name = addName:GetText()
-		if name and name ~= "" then
+		if name and name ~= "" and newClass and newRole then
 			Roster.Upsert(name, newClass, newRole, List())
 			addName:SetValue("")
 			Roster:Refresh()
 		end
 	end)
 	add:SetPoint("LEFT", addRole, "RIGHT", 4, 0)
+	addButton = add
+	ns.Editor.Tip(add, "Add player", "Type a name, choose the class and the role, then click here. The class and role you chose stay for the next player you add.")
+	Roster.add, Roster.addClass, Roster.addRole, Roster.addName = add, addClass, addRole, addName
 
 	local scroll = CreateFrame("ScrollFrame", nil, win, "UIPanelScrollFrameTemplate")
 	scroll:SetPoint("TOPLEFT", addName, "BOTTOMLEFT", 0, -14)
@@ -564,6 +572,10 @@ end
 local function Show(note)
 	if not win then Build() end
 	editNote = note
+	newClass, newRole = nil, nil
+	addClass:Refresh()
+	addRole:Refresh()
+	addButton:SetEnabled(false)
 	win:Show()
 	win:Raise()
 	Roster:Refresh()
