@@ -234,7 +234,18 @@ function Groups:Refresh()
 	win.apart:SetEnabled(author)
 	win.even:SetEnabled(author)
 	win.remove:SetEnabled(author)
-	local players = note.players or {}
+	-- Group by group, and in a group tanks, healers, melee, ranged (the user, 2026-12-15).
+	local players = {}
+	for _, player in ipairs(note.players or {}) do table.insert(players, player) end
+	local KIND = { TANK = 1, HEALER = 2, melee = 3, ranged = 4 }
+	local function Key(player)
+		return Groups.Of(split, player.name) * 10 + (KIND[ns.Generate.Kind(player)] or 4)
+	end
+	table.sort(players, function(a, b)
+		local ka, kb = Key(a), Key(b)
+		if ka ~= kb then return ka < kb end
+		return ns.Notes.ShortName(a.name) < ns.Notes.ShortName(b.name)
+	end)
 	for index = 1, math.max(#players, #rows) do
 		local row = Row(index)
 		local player = players[index]

@@ -269,28 +269,24 @@ function BattleRes:Open(forNote)
 		win.empty = W.Label(win, "Nobody yet: nobody is told to resurrect.", "GameFontDisableSmall")
 		win.empty:SetPoint("TOPLEFT", 16, -100)
 		win.add = W.MenuButton(win, 140, function() return "+ Add a player" end, function(_, root)
-			local can, others = {}, {}
+			-- Only the classes that can resurrect in combat (the user, 2026-12-15).
+			local can = {}
 			for _, player in ipairs(note.players or {}) do
 				local listed = false
 				for _, name in ipairs(BattleRes.List(note)) do
 					if ns.Notes.ShortName(name) == ns.Notes.ShortName(player.name) then listed = true end
 				end
-				if not listed then table.insert(BattleRes.CLASSES[player.class] and can or others, player) end
+				if not listed and BattleRes.CLASSES[player.class] then table.insert(can, player) end
 			end
-			local function Section(title, players)
-				if #players > 0 then root:CreateTitle(title) end
-				for _, player in ipairs(players) do
-					root:CreateButton(ns.ClassColored(player.class, ns.Notes.ShortName(player.name)), function()
-						BattleRes.Add(note, player.name)
-						Changed()
-					end)
-				end
+			for _, player in ipairs(can) do
+				root:CreateButton(ns.ClassColored(player.class, ns.Notes.ShortName(player.name)), function()
+					BattleRes.Add(note, player.name)
+					Changed()
+				end)
 			end
-			Section("Can resurrect in combat", can)
-			Section("Others", others)
-			if #can + #others == 0 then root:CreateTitle("No more players in this note (see Players...)") end
+			if #can == 0 then root:CreateTitle("No more druids, death knights, warlocks or paladins in this note (see Players...)") end
 		end)
-		ns.Editor.Tip(win.add, "Add a player", "The note's players: druids, death knights, warlocks and paladins first, since they can resurrect in combat. Anyone can be added (an engineer, say).")
+		ns.Editor.Tip(win.add, "Add a player", "The note's druids, death knights, warlocks and paladins: the classes that can resurrect in combat.")
 		win.groups = W.Label(win, "", "GameFontDisableSmall")
 		win.groups:SetWidth(388)
 		W.Footer(win)
