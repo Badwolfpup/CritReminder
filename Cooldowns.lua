@@ -160,6 +160,15 @@ local function BuildList(def, anchor, gap)
 		icon:SetScript("OnLeave", GameTooltip_Hide)
 		block.icons[i] = icon
 	end
+	if def.key == "offensive" then
+		block.usual = W.Button(block, "Back to the usual spells", 170, 18, function()
+			ns.Tracker.Seed(nil, true)
+			selected = { list = "default" }
+			Cooldowns:Refresh()
+		end, "ghost")
+		block.usual:SetPoint("TOPRIGHT", 0, 2)
+		Tip(block.usual, "Back to the usual spells", "Empties this list and fills it again with your spec's usual offensive cooldowns, those you have talented, the long ones first. A new list starts this way by itself. Use it after changing talents, or to start over. The settings of each spell are kept.")
+	end
 	block.add = W.MenuButton(block, 100, function() return def.add end, function(_, root)
 		if def.key == "offensive" then
 			local list = Candidates()
@@ -555,6 +564,7 @@ function Cooldowns:Refresh()
 				icon.border:SetColorTexture(c[1], c[2], c[3], 1)
 			end
 		end
+		if block.usual then block.usual:SetShown(ns.Tracker.HasUsual()) end
 		block.add:ClearAllPoints()
 		block.add:SetPoint("TOPLEFT", shown * (ICON + 4) + (shown > 0 and 6 or 0), -24)
 		block.none:SetText(#ids == 0 and (def.key == "offensive" and "Nothing yet: \"Use CDs\" is then a plain text." or "Nothing here yet.") or "")

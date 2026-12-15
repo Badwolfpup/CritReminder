@@ -113,6 +113,45 @@ end
 
 --- What is short after a change: { { event, had, has } } for every event with fewer
 --- healing cooldowns than the note had.
+--- Is this healing cooldown a major one? (RankData.lua: longer than a minute, or as the
+--- user ranked it.)
+function Cover.IsMajor(spellID)
+	return ns.RankData.majorHealing[spellID] == true
+end
+
+--- The kit with the wanted rank first (the order inside a rank is kept).
+local function Ranked(kit, major)
+	local list = {}
+	for _, id in ipairs(kit) do
+		if Cover.IsMajor(id) == major then table.insert(list, id) end
+	end
+	for _, id in ipairs(kit) do
+		if Cover.IsMajor(id) ~= major then table.insert(list, id) end
+	end
+	return list
+end
+
+local function Majors(list)
+	local n = 0
+	for _, entry in ipairs(list) do
+		if Cover.IsMajor(entry.spellID) then n = n + 1 end
+	end
+	return n
+end
+
+--- The events that have as many healing cooldowns as the note had, but fewer major ones:
+--- { { event, had, has } } (major cooldowns before and now).
+function Cover.Lesser(note, entries)
+	local events = Cover.Events(note)
+	local before, after = Cover.Count(events, note.entries), Cover.Count(events, entries)
+	local lesser = {}
+	for i, event in ipairs(events) do
+		local had, has = Majors(before[i]), Majors(after[i])
+		if #after[i] >= #before[i] and has < had then table.insert(lesser, { event = event, had = had, has = has }) end
+	end
+	return lesser
+end
+
 function Cover.Short(note, entries)
 	local events = Cover.Events(note)
 	local before, after = Cover.Count(events, note.entries), Cover.Count(events, entries)
@@ -145,6 +184,8 @@ function Cover.Straight(note, oldName, newPlayer)
 	for _, e in ipairs(old) do onEvent[e] = CoversAny(e, events) end
 	table.sort(old, function(a, b)
 		if onEvent[a] ~= onEvent[b] then return onEvent[a] end
+		-- (the major ones first, so that a major cooldown is there for them)
+		if Cover.IsMajor(a.spellID) ~= Cover.IsMajor(b.spellID) then return Cover.IsMajor(a.spellID) end
 		local ta, tb = ns.AbsoluteTime(note, a), ns.AbsoluteTime(note, b)
 		if ta ~= tb then return ta < tb end
 		return a.spellID < b.spellID
@@ -152,10 +193,13 @@ function Cover.Straight(note, oldName, newPlayer)
 	local kit, unmatched = HealingKit(note, newPlayer), {}
 	for _, e in ipairs(old) do
 		local placed = false
-		for _, spellID in ipairs(kit) do
+		-- A major cooldown for a major one, a minor for a minor; the other rank only when
+		-- there is none (`lesser`: a minor one stands where a major one was).
+		local major = Cover.IsMajor(e.spellID)
+		for _, spellID in ipairs(Ranked(kit, major)) do
 			if not placed and Ready(note, entries, newPlayer, spellID, e.phase or 1, e.time) then
 				table.insert(entries, { kind = "cd", spellID = spellID, who = newPlayer.name, phase = e.phase, time = e.time,
-					new = true, instead = e })
+					new = true, instead = e, lesser = (major and not Cover.IsMajor(spellID)) or nil })
 				placed = true
 			end
 		end
@@ -203,8 +247,10 @@ function Cover.Fill(note, entries, opts)
 			if #after[i] >= #before[i] then break end
 			local done = false
 			local kit = opts.kit
+			-- A major cooldown is wanted where the event has fewer of them than it had.
+			local major = Majors(after[i]) < Majors(before[i])
 			if kit and Fits(kit.name, event) then
-				for _, spellID in ipairs(HealingKit(note, kit)) do
+				for _, spellID in ipairs(Ranked(HealingKit(note, kit), major)) do
 					if not done and Ready(note, entries, kit, spellID, event.phase, time) then
 						table.insert(entries, { kind = "cd", spellID = spellID, who = kit.name, phase = event.phase, time = time, new = true })
 						done = true
@@ -212,14 +258,17 @@ function Cover.Fill(note, entries, opts)
 				end
 			end
 			if not done and opts.move ~= false then
-				local spare, best, bestGap = Spare(after), nil, nil
+				local spare, best, bestGap, bestRank = Spare(after), nil, nil, nil
 				for _, entry in ipairs(entries) do
 					local usable = spare[entry] and Fits(entry.who, event) and not (opts.out and opts.out[Short(entry.who or "")])
 						and (not after0 or At(entry.phase, entry.time) > after0)
 					local player = usable and opts.find(entry.who)
 					if player and Ready(note, entries, player, entry.spellID, event.phase, time, entry) then
 						local gap = math.abs(At(entry.phase, entry.time) - at)
-						if not bestGap or gap < bestGap then best, bestGap = entry, gap end
+						local rank = Cover.IsMajor(entry.spellID) == major
+						if not bestGap or (rank and not bestRank) or (rank == bestRank and gap < bestGap) then
+							best, bestGap, bestRank = entry, gap, rank
+						end
 					end
 				end
 				if best then

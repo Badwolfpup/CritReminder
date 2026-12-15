@@ -208,9 +208,6 @@ local function SidebarHeader(kind)
 				if not ns.db.control.selected then
 					ns.db.control.selected = tl.id
 				end
-				if ns.db.control.shown then
-					ns.Control:SetShown(true)
-				end
 			end
 			ns:Send("TIMELINES_CHANGED")
 			Editor:SelectTimeline(tl)
@@ -2061,11 +2058,9 @@ local function RefreshHeader()
 	header.enabled:Refresh()
 	Block(header.enabled, locked) -- a raider cannot switch the raid's note off,
 	Block(header.delete, locked) -- nor delete it
-	header.useControl:SetShown(tl.kind == "custom")
-	header.useControl:SetEnabled(ns.db.control.selected ~= tl.id)
-	header.useControl:SetText(ns.db.control.selected == tl.id and "Selected in control frame" or "Use in control frame")
 	local running = ns.Engine:IsTimelineRunning(tl)
-	header.play:SetText(running and "Stop" or "Play")
+	-- A custom timeline is started for real: the window steps aside (Control.lua).
+	header.play:SetText(running and "Stop" or (tl.kind == "custom" and "Start" or "Play"))
 	header.play:SetEnabled(ns.Engine.HasContent(tl) or running)
 end
 
@@ -2141,13 +2136,6 @@ local function BuildHeader(parent)
 	end)
 	header.enabled:SetPoint("LEFT", header.spec, "RIGHT", 10, 0)
 
-	header.useControl = W.Button(parent, "Use in control frame", 160, 22, function()
-		ns.Control:Select(selectedTimeline)
-		ns.Control:SetShown(true)
-		Editor:Refresh()
-	end)
-	header.useControl:SetPoint("LEFT", header.spec, "RIGHT", 10, 0)
-
 	local lengthLabel = W.Label(parent, "Length (m:ss):")
 	header.lengthLabel = lengthLabel
 	lengthLabel:SetPoint("TOPLEFT", header.name, "BOTTOMLEFT", -4, -10)
@@ -2174,6 +2162,8 @@ local function BuildHeader(parent)
 	header.play:SetScript("OnClick", function()
 		if ns.Engine:IsTimelineRunning(selectedTimeline) then
 			ns.Engine:Stop("manual")
+		elseif selectedTimeline.kind == "custom" then
+			ns.Control:Start(selectedTimeline)
 		else
 			ns.Engine:Start(selectedTimeline, "custom")
 		end
@@ -2261,7 +2251,7 @@ local function UpdateHint()
 	if tl.kind == "dummy" then
 		header.hint:SetText("Starts when you enter combat outside instances, if the timeline is active.")
 	elseif tl.kind == "custom" then
-		header.hint:SetText("Started with the Start button in the control frame.")
+		header.hint:SetText("Started by hand with Start: this window steps aside and a small box has pause, stop and start over.")
 	elseif tl.kind == "raid" then
 		header.hint:SetText("Starts at the pull of this boss on this difficulty, if active.")
 	else
@@ -2854,8 +2844,9 @@ local function Build()
 		before = button
 	end
 
-	local showControl = W.Button(frame, "", 140, 22, function()
-		ns.Control:SetShown(not ns.Control:IsShown())
+	-- The window steps aside and leaves a small box with "Open" (Control.lua).
+	local showControl = W.Button(frame, "Minimize", 80, 22, function()
+		ns.Control:Minimize()
 	end)
 	frame.maximize = W.Button(frame, "Maximize", 80, 22, function()
 		Editor.SetMaximized(not ns.db.editor.maximized)
@@ -2868,12 +2859,13 @@ local function Build()
 	-- It stands a little apart, between Maximize and the "x" (twice the usual gap).
 	frame.help:SetPoint("RIGHT", frame.close, "LEFT", -12, 0)
 	Tip(frame.help, "How this page works", "Opens a thorough walk through everything on this page: what it is for, what each part does and how the parts hang together.")
-	local function RefreshControlButton()
-		showControl:SetText(ns.Control:IsShown() and "Hide control frame" or "Show control frame")
-	end
-	RefreshControlButton()
-	ns:Listen("CONTROL_SHOWN", RefreshControlButton)
-	frame:HookScript("OnShow", RefreshControlButton)
+	-- The window is back: the small box has done its job, unless it runs a timeline.
+	frame:HookScript("OnShow", function()
+		local tl = ns.GetTimelineById(ns.db.control.selected)
+		if ns.Control:IsShown() and ns.db.display.locked and not (tl and ns.Engine:IsTimelineRunning(tl)) then
+			ns.Control:SetShown(false)
+		end
+	end)
 
 	local lock = W.Button(frame, "", 130, 22, function()
 		ns.Display:SetLocked(not ns.db.display.locked)
@@ -2881,7 +2873,6 @@ local function Build()
 	lock:SetPoint("RIGHT", showControl, "LEFT", -6, 0)
 	local function RefreshLock()
 		lock:SetText(ns.db.display.locked and "Unlock & move" or "Lock position")
-		RefreshControlButton() -- unlocking shows the control frame for positioning
 	end
 	RefreshLock()
 	ns:Listen("DISPLAY_LOCK_CHANGED", RefreshLock)
@@ -2955,15 +2946,14 @@ local function Build()
 	aboutPanel:SetPoint("BOTTOMRIGHT", -10, 10)
 
 	-- What the buttons are for.
-	Tip(showControl, "Control frame", "A small frame on screen with Start and Stop, to start a custom or target dummy timeline by hand and to stop one that is running. Unlock & move lets you drag it. Right-click on the minimap button does the same as this button.")
+	Tip(showControl, "Minimize", "Hides this window and leaves a small box on screen with \"Open\", which brings the window back: to look at your screen without closing the addon. \"Unlock & move\" lets you drag the box where you want it.")
 	Tip(frame.maximize, "Maximize", "Makes the window as large as the screen, so more of the fight fits on the track. Restore brings back its own size and place.")
 	Tip(lock, "Unlock & move", "Shows where the reminder text, the icon queue and the control frame are on screen, so you can drag them. This window steps aside meanwhile; \"Lock position\" in the small box that takes its place locks them and brings the window back.")
 	Tip(frame.hideList, "Boss list", "Hides the list on the left, so the track gets the whole width. Click again to show it.")
 	Tip(sidebar.import, "Import from text", "Paste a timeline or raid note that somebody exported from this addon, or a plan exported as text from a raid planner such as Viserio (it becomes a raid note).")
 	Tip(sidebar.roster, "Raid roster", "Your own lists of raiders (name, class, role). A new raid note starts with the players of the active roster. Rosters stay on this account; only a note's own player list is sent.")
 	Tip(header.enabled, "Active", "An active timeline or note runs by itself when its fight starts. Switch it off to keep it without using it. It also has to be for your current spec. For a boss and difficulty one of your own timelines can be active, and one raid note: making another one active switches the earlier one off.")
-	Tip(header.useControl, "Use in control frame", "Makes this the timeline that Start in the control frame runs.")
-	Tip(header.play, "Play", "Runs the timeline now, as a test or for real. Click again to stop it.")
+	Tip(header.play, "Play / Start", "Play runs the timeline now, as a test; click again to stop it. On a custom timeline the button is Start: it starts the timeline for real, this window steps aside, and a small box on screen has pause, stop, start over and \"Open\" to bring the window back.")
 	Tip(header.send, "Send to raid", "Sends this note to everyone in your group who has the addon. It replaces their copy; their own spell choices are kept. Must be done before the pull: the game blocks addon messages during a boss fight.")
 	Tip(header.errors, "Errors", "Something in this note does not add up: a cooldown planned again before it is ready, a cooldown planned for a player who cannot cast it in their role, or (in a group) a player who is not there. Click to see what, and to tick a talent that explains it. Worth a look before you send the note.")
 	Tip(header.export, "Export", "Shows the timeline as text to copy, for somebody to paste into Import from text. A raid note comes in the format raid planners and raid note addons read, with the addon's own format one click away.")
@@ -3063,6 +3053,10 @@ function Editor:Refresh()
 	RefreshTrack()
 	RefreshList()
 	RefreshDetail()
+end
+
+function Editor:IsShown()
+	return frame ~= nil and frame:IsShown()
 end
 
 function Editor:Toggle()

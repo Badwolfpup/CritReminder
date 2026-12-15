@@ -26,7 +26,7 @@ end
 local function FillTooltip(tooltip)
 	tooltip:AddLine("Crit Reminder", 1, 1, 1)
 	tooltip:AddLine("Left-click: open the editor", 0.7, 0.7, 0.7)
-	tooltip:AddLine("Right-click: show or hide the control frame", 0.7, 0.7, 0.7)
+	tooltip:AddLine("Right-click: show or hide the small box (Open, and a custom timeline's controls)", 0.7, 0.7, 0.7)
 end
 
 --- Blizzard's addon menu at the minimap (AddonCompartmentFunc in the TOC).

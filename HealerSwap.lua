@@ -235,6 +235,22 @@ function HealerSwap.Summary(forNote, p, kind)
 				ns.FormatTime(e.time + ns.PhaseOffset(forNote, e.phase or 1)), new, old, C_Spell.GetSpellName(e.spellID) or "a cooldown"))
 		end
 	end
+	if kind == "straight" then
+		-- A major cooldown that could only be matched with a minor one.
+		for _, e in ipairs(p.entries) do
+			if e.lesser and e.instead then
+				table.insert(lines, ("%s: %s (major) could only be matched with %s (minor)."):format(
+					ns.FormatTime(e.time + ns.PhaseOffset(forNote, e.phase or 1)),
+					C_Spell.GetSpellName(e.instead.spellID) or "a cooldown", C_Spell.GetSpellName(e.spellID) or "a cooldown"))
+			end
+		end
+	else
+		for _, s in ipairs(ns.Cover.Lesser(forNote, p.entries)) do
+			table.insert(lines, ("%s%s: %d major healing %s before, %d now (a minor one in its place)."):format(
+				ns.FormatTime(s.event.time + ns.PhaseOffset(forNote, s.event.phase)), s.event.group and (", group " .. s.event.group) or "",
+				s.had, s.had == 1 and "cooldown" or "cooldowns", s.has))
+		end
+	end
 	for _, s in ipairs(p.short) do
 		table.insert(lines, ("%s%s: %d healing %s short (%d before, %d now)."):format(
 			ns.FormatTime(s.event.time + ns.PhaseOffset(forNote, s.event.phase)), s.event.group and (", group " .. s.event.group) or "",

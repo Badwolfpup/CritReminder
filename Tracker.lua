@@ -162,6 +162,45 @@ function Tracker.List(specID)
 	return ns.db.tracked[specID]
 end
 
+--- A DPS spec's list starts with the spec's usual offensive cooldowns (RankData.lua, the
+--- major ones first), so that nobody has to add them before anything is tracked (the
+--- user, 2026-12-15). Only spells the character has, only once per spec, and only into a
+--- list that is empty; `again` (the page's "Back to the usual spells") empties it first.
+--- Returns how many were added.
+function Tracker.Seed(specID, again)
+	specID = specID or ns.GetSpecID()
+	local usual = specID and ns.RankData.offensive[specID]
+	if not usual then return 0 end
+	ns.db.trackSeeded = ns.db.trackSeeded or {}
+	local list = Tracker.List(specID)
+	if again then
+		for i = #list, 1, -1 do table.remove(list, i) end
+	elseif ns.db.trackSeeded[specID] or #list > 0 then
+		ns.db.trackSeeded[specID] = true
+		return 0
+	end
+	local added = 0
+	for _, ids in ipairs(usual) do
+		for _, id in ipairs(ids) do
+			if IsPlayerSpell(id) then
+				table.insert(list, { id = ns.NewId(), spellID = id, kind = "spell", auto = true, time = 0 })
+				added = added + 1
+				break
+			end
+		end
+	end
+	-- (Nothing known yet, as at the very start of a login: tried again later.)
+	if added > 0 then ns.db.trackSeeded[specID] = true end
+	if again then ns:Send("TRACKED_CHANGED") end
+	return added
+end
+
+--- Has this spec usual spells to start from?
+function Tracker.HasUsual(specID)
+	specID = specID or ns.GetSpecID()
+	return specID ~= nil and ns.RankData.offensive[specID] ~= nil
+end
+
 --- The automatic entry for a spell, or nil.
 function Tracker.Find(spellID, specID)
 	for i, entry in ipairs(Tracker.List(specID)) do
@@ -691,6 +730,7 @@ end
 
 local function RefreshWanted()
 	MoveFromTimelines()
+	Tracker.Seed()
 	wanted = {}
 	for _, entry in ipairs(Tracker.List()) do
 		wanted[entry.spellID] = true

@@ -321,7 +321,42 @@ function Engine:Start(timeline, source)
 	return self:Add(timeline, source)
 end
 
+--- Pause and go on (the control frame, for a timeline started by hand): the clock stands
+--- still, what is on screen is taken away and comes again by the clock when it goes on.
+local pausedAt
+function Engine:IsPaused()
+	return pausedAt ~= nil
+end
+
+function Engine:Pause()
+	if #runs == 0 or pausedAt then return end
+	pausedAt = GetTime()
+	Engine.counting = false
+	ticker:SetScript("OnUpdate", nil)
+	ns.Display:ClearReminders()
+	ns.Speech.Reset()
+	for _, run in ipairs(runs) do
+		for _, entry in ipairs(run.entries) do
+			if run.state[entry.id] ~= "fired" then
+				run.state[entry.id] = nil
+				if run.said then run.said.name[entry.id], run.said.early[entry.id] = nil, nil end
+			end
+		end
+	end
+	ns:Send("RUN_PAUSED", true)
+end
+
+function Engine:Resume()
+	if not pausedAt then return end
+	local waited = GetTime() - pausedAt
+	pausedAt = nil
+	for _, run in ipairs(runs) do run.start = run.start + waited end
+	if #runs > 0 then ticker:SetScript("OnUpdate", OnUpdate) end
+	ns:Send("RUN_PAUSED", false)
+end
+
 function Engine:Stop(reason)
+	pausedAt = nil
 	if #runs == 0 then return end
 	local stopped = runs
 	runs = {}
@@ -426,7 +461,7 @@ end
 
 function Engine:GetElapsed()
 	if not runs[1] then return 0 end
-	return GetTime() - runs[1].start
+	return (pausedAt or GetTime()) - runs[1].start
 end
 
 --------------------------------------------------------------------------------

@@ -363,6 +363,20 @@ end
 
 local reviewing = false
 
+--- A missing healer whom a healer of another class or spec in the group could stand in
+--- for: where that swap is made (it has a window of its own, with proposals to look at).
+function Comms.HealerHint(note, missing)
+	local record = ns.Notes.FindPlayer(note, missing.name)
+	if not record or record.role ~= "HEALER" then return nil end
+	local names = {}
+	for _, p in ipairs(ns.HealerSwap.Candidates(note, record, ns.Roster.GroupPlayers())) do
+		table.insert(names, ns.Notes.ShortName(p.name))
+	end
+	if #names == 0 then return nil end
+	return string.format("%s can take %s's place as a healer of another class or spec: Raid Note > \"Players...\" > \"Swap...\" on %s shows what the plan would look like before you choose.",
+		table.concat(names, ", "), ns.Notes.ShortName(missing.name), ns.Notes.ShortName(missing.name))
+end
+
 --- Report missing players of `notes`. Where a replacement is in the group, ask whether
 --- to swap (one question at a time). onDone(changed) runs after the last answer with
 --- the notes that were changed.
@@ -425,6 +439,8 @@ ReviewMissing = function(notes, onDone)
 		if #candidates == 0 then
 			ns.Print(string.format("|cffff6060Raid note:|r %s is not in the group (%s).",
 				DisplayName(q.missing.name), detail))
+			local hint = offer and Comms.HealerHint(q.note, q.missing)
+			if hint then ns.Print(hint) end
 			return Next()
 		end
 		ns.Roster.AskSwap(q.note, q.missing.name, detail, candidates, function(player)
@@ -448,6 +464,8 @@ ReviewMissing = function(notes, onDone)
 			else
 				ns.Print(string.format("|cffff6060Raid note:|r %s is not in the group (%s).",
 					DisplayName(q.missing.name), detail))
+				local hint = Comms.HealerHint(q.note, q.missing)
+				if hint then ns.Print(hint) end
 			end
 			Next()
 		end)

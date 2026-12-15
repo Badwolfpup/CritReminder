@@ -11,6 +11,7 @@
 Core.lua
 Data.lua
 GameData.lua
+RankData.lua
 BossData.lua
 Notes.lua
 PlanData.lua
