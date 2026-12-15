@@ -594,25 +594,42 @@ end
 local moveQueue = {}
 local NextMove
 
-local function AnswerMove(item, choice)
-	local note, entry, player = item.note, item.entry, item.player
+--- Carry out the author's choices for one player's moved cooldowns (`choices[i]` for
+--- `items[i]`: "accept", "keep", anything else = skip). The note is sent once.
+local function AnswerMoves(items, choices)
+	local note = items[1].note
 	local ignored = ns.db.movesIgnored
 	ignored[note.key] = ignored[note.key] or {}
-	local slot = tostring(entry.id) .. ":" .. player
-	if choice == "accept" then
-		entry.time = item.time
+	local changed = false
+	for i, item in ipairs(items) do
+		local entry, player = item.entry, item.player
+		local slot = tostring(entry.id) .. ":" .. player
+		local choice = choices and choices[i]
+		if choice == "accept" then
+			entry.time = item.time
+			ignored[note.key][slot] = nil
+			changed = true
+		elseif choice == "keep" then
+			ignored[note.key][slot] = nil
+			local channel = GroupChannel()
+			if channel then Queue(channel, string.format("U:%s:%s:%s", note.key, tostring(entry.id), player)) end
+		else
+			ignored[note.key][slot] = item.time
+		end
+	end
+	if changed then
 		ns.SortEntries(note)
 		ns:Send("TIMELINES_CHANGED")
-		ignored[note.key][slot] = nil
 		Comms:SendNote(note, true)
-	elseif choice == "keep" then
-		ignored[note.key][slot] = nil
-		local channel = GroupChannel()
-		if channel then Queue(channel, string.format("U:%s:%s:%s", note.key, tostring(entry.id), player)) end
-	else
-		ignored[note.key][slot] = item.time
 	end
 	NextMove()
+end
+
+local function MoveText(item, short)
+	local from = ns.FormatPhaseTime(item.note, item.entry.phase, item.entry.time)
+	local to = ns.FormatPhaseTime(item.note, item.entry.phase, item.time)
+	if short then return string.format("%s: from %s to %s", SpellName(item.entry.spellID), from, to) end
+	return string.format("%s moved %s in \"%s\" from %s to %s.", item.player, SpellName(item.entry.spellID), item.note.name, from, to)
 end
 
 NextMove = function()
@@ -620,12 +637,23 @@ NextMove = function()
 		C_Timer.After(1, NextMove) -- another question is open: after it
 		return
 	end
-	local item = table.remove(moveQueue, 1)
-	if not item then return end
-	local name = SpellName(item.entry.spellID)
-	ns.Roster.AskMove(item.note, string.format("%s moved %s in \"%s\" from %s to %s.", item.player, name, item.note.name,
-		ns.FormatPhaseTime(item.note, item.entry.phase, item.entry.time), ns.FormatPhaseTime(item.note, item.entry.phase, item.time)),
-		function(choice) AnswerMove(item, choice) end)
+	local first = table.remove(moveQueue, 1)
+	if not first then return end
+	-- Everything this player moved in this note is asked about together.
+	local items = { first }
+	for i = #moveQueue, 1, -1 do
+		local other = moveQueue[i]
+		if other.note == first.note and other.player == first.player then
+			table.insert(items, 2, table.remove(moveQueue, i))
+		end
+	end
+	if #items == 1 then
+		ns.Roster.AskMove(first.note, MoveText(first), function(choice) AnswerMoves(items, { choice }) end)
+	else
+		local lines = {}
+		for i, item in ipairs(items) do lines[i] = MoveText(item, true) end
+		ns.Roster.AskMoves(first.note, first.player, lines, function(choices) AnswerMoves(items, choices) end)
+	end
 end
 
 local function OnMove(rest, sender)

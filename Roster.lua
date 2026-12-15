@@ -657,9 +657,100 @@ function Roster.AskRestore(note, onChoice)
 	ask:Show()
 end
 
+-- A player moved several cooldowns: one window for that player, a choice per cooldown,
+-- and OK when every one has a choice (the user, 2026-12-15: answered one at a time it is
+-- unclear which is which, and the author may want one and not the other).
+local moves, movesPending
+local MOVE_CHOICES = { { "accept", "Use theirs", 90 }, { "keep", "Keep the note's", 120 }, { "skip", "Skip", 60 } }
+
+local function AnswerMoves(choices)
+	local callback = movesPending
+	movesPending = nil
+	if moves then moves:Hide() end
+	if callback then callback(choices) end
+end
+
+local function MoveRow(index)
+	local W = ns.W
+	local row = moves.rows[index]
+	if row then return row end
+	row = CreateFrame("Frame", nil, moves)
+	row:SetSize(528, 48)
+	row:SetPoint("TOPLEFT", 16, -84 - (index - 1) * 52)
+	row.text = W.Label(row, "")
+	row.text:SetPoint("TOPLEFT", 0, 0)
+	row.text:SetWidth(528)
+	row.text:SetJustifyH("LEFT")
+	row.text:SetWordWrap(false)
+	row.buttons = {}
+	local x = 0
+	for _, choice in ipairs(MOVE_CHOICES) do
+		local b = W.Button(row, choice[2], choice[3], 22, function()
+			row.choice = choice[1]
+			moves.Refresh()
+		end)
+		b:SetPoint("TOPLEFT", x, -20)
+		b.choice = choice[1]
+		x = x + choice[3] + 6
+		table.insert(row.buttons, b)
+	end
+	moves.rows[index] = row
+	return row
+end
+
+--- `lines`: one text per moved cooldown of `player`. onDone(choices) with a list of
+--- "accept" / "keep" / "skip", one per line; nil when the window was closed (all skipped).
+function Roster.AskMoves(note, player, lines, onDone)
+	local W = ns.W
+	if not moves then
+		moves = W.Window("CritReminderMoves", "A player moved cooldowns", 560, 300)
+		moves:SetFrameStrata("DIALOG")
+		moves.info = W.Label(moves, "", "GameFontDisableSmall")
+		moves.info:SetPoint("TOPLEFT", 16, -36)
+		moves.info:SetWidth(528)
+		moves.info:SetJustifyH("LEFT")
+		moves.rows = {}
+		W.Footer(moves)
+		moves.ok = W.Button(moves, "OK", 90, 24, function()
+			local choices = {}
+			for i = 1, moves.count do choices[i] = moves.rows[i].choice end
+			AnswerMoves(choices)
+		end, "primary")
+		moves.ok:SetPoint("BOTTOMRIGHT", -16, 14)
+		moves.left = W.Label(moves, "", "GameFontDisableSmall")
+		moves.left:SetPoint("RIGHT", moves.ok, "LEFT", -10, 0)
+		function moves.Refresh()
+			local chosen = 0
+			for i = 1, moves.count do
+				local row = moves.rows[i]
+				for _, b in ipairs(row.buttons) do b:SetSelected(row.choice == b.choice) end
+				if row.choice then chosen = chosen + 1 end
+			end
+			moves.ok:SetEnabled(chosen == moves.count)
+			moves.left:SetText(chosen == moves.count and "" or ("Choose for every cooldown (" .. (moves.count - chosen) .. " left)"))
+		end
+		ns.Editor.Tip(moves.ok, "OK", "Carries out what you chose for each cooldown. Every cooldown needs a choice first.")
+		moves:SetScript("OnHide", function() AnswerMoves(nil) end) -- closed with x or Escape: all skipped
+	end
+	AnswerMoves(nil)
+	moves.title:SetText(player .. " moved " .. #lines .. " cooldowns")
+	moves.info:SetText("In \"" .. note.name .. "\". Choose for each: \"Use theirs\" changes the note (it is sent to everyone once, after OK), \"Keep the note's\" takes the player's own time away, Skip leaves both and is not asked again until the player changes it once more.")
+	moves.count = #lines
+	for i = 1, math.max(#lines, #moves.rows) do
+		local row = MoveRow(i)
+		row:SetShown(lines[i] ~= nil)
+		row.choice = nil
+		if lines[i] then row.text:SetText(lines[i]) end
+	end
+	moves:SetHeight(84 + #lines * 52 + 56)
+	moves.Refresh()
+	movesPending = onDone
+	moves:Show()
+end
+
 --- Is a question open (so that another one waits)?
 function Roster.Asking()
-	return ask ~= nil and ask:IsShown() and askPending ~= nil
+	return (ask ~= nil and ask:IsShown() and askPending ~= nil) or (moves ~= nil and moves:IsShown() and movesPending ~= nil)
 end
 
 --- A player moved a cooldown the note plans for them: ask the author what to do.
