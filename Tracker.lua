@@ -136,7 +136,7 @@ end
 --- One line for the editor: what is known about the spell's cooldown.
 function Tracker.Describe(spellID)
 	if Tracker.HasCharges(spellID) then
-		return "Has charges: you are told when a charge is back after you ran out."
+		return "Has charges: you are told when a charge is back after you ran out, and a warning line says when every charge is back."
 	end
 	local record = Store()[spellID]
 	if not record or not record.length then
@@ -411,6 +411,39 @@ local function ShowHold(s, now, lead)
 	ns.PlaySoundKey(ns.db.sound.atHold)
 end
 
+--- Every charge of a tracked spell is back (the user, 2026-12-15: a spell with charges is
+--- not cast like a cooldown; the first charge is used and the next kept, so what matters
+--- is that it now stands full and recharges nothing). The game hides the number of
+--- charges in combat but not whether a charge is recharging, nor how many there can be.
+--- A warning line with the "Don't use" sound, not read out.
+function Tracker.ChargesFull(spellID)
+	local ok, full, max = pcall(function()
+		local info = C_Spell.GetSpellCharges(spellID)
+		if info == nil or issecretvalue(info) then return nil end
+		local recharging, most = info.isActive, info.maxCharges
+		if recharging == nil or issecretvalue(recharging) then return nil end
+		return not recharging, (not issecretvalue(most) and type(most) == "number") and most or nil
+	end)
+	if not ok then return nil end
+	return full, max
+end
+
+local chargeLines = {}
+local function ShowCharges(s, now, max)
+	local line = chargeLines[s.id]
+	if not line then
+		line = { id = "charges" .. s.id, kind = "text", time = 0, noNumber = true, showFor = HOLD_SHOW, color = HOLD_COLOR, charges = true }
+		chargeLines[s.id] = line
+	end
+	local name = C_Spell.GetSpellName(s.id) or "Spell"
+	line.text = max and ("%s: %d charges back"):format(name, max) or (name .. ": all charges back")
+	Log(s.id, "every charge is back: warning shown")
+	ns.Display:RemoveReminder(line)
+	ns.Display:AddReminder(line, now, "countdown")
+	ns.Display:FireReminder(line)
+	ns.PlaySoundKey(ns.db.sound.atHold)
+end
+
 --- The spell is ready: say so now.
 local function Announce(s, now)
 	local entry = active[s.id]
@@ -460,6 +493,13 @@ local function Poll()
 	for index, entry in ipairs(Tracker.List()) do places[entry.spellID] = index end
 	for id, s in pairs(states) do
 		local running = Tracker.IsOnCooldown(id)
+		if s.charges then
+			local full, max = Tracker.ChargesFull(id)
+			if full ~= nil then
+				if full and s.recharging and active[id] and not holdOnly then ShowCharges(s, now, max) end
+				s.recharging = not full
+			end
+		end
 		if s.cooling and running ~= nil then
 			if running then
 				s.sawRunning = true

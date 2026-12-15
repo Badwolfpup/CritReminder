@@ -230,21 +230,24 @@ end
 
 -- A warning before every change of phase (the user, 2026-12-15: so that nobody uses their
 -- cooldowns just before it; the choice is the player's). A text line of its own in the
--- phase that is ending, PHASE_WARN seconds before the next one is expected. Where a
--- phase follows the boss's health the time is the plan's guess.
+-- phase that is ending, PHASE_WARN seconds before the next one. Only before a phase that
+-- starts on a timer (`fixed`, Ula'tek): where a phase follows the boss's health nobody
+-- knows when it comes, so there is no warning (the user's rule for every boss to come).
 Engine.PHASE_WARN = 15
 Engine.PHASE_WARN_TEXT = "Phase change soon: hold your CDs"
 local PHASE_WARN_COLOR = { 1, 0.25, 0.2 }
 
-local function PhaseWarnings(phaseStart)
+local function PhaseWarnings(phaseStart, fixed)
 	local list = {}
 	for p = 2, #phaseStart do
-		local length = phaseStart[p] - phaseStart[p - 1]
-		table.insert(list, {
-			id = "phasewarn" .. p, kind = "text", text = Engine.PHASE_WARN_TEXT, color = PHASE_WARN_COLOR,
-			phase = p - 1, time = math.max(0, length - Engine.PHASE_WARN), phaseWarn = true,
-			warn = 0, noNumber = true, showFor = 8, sound = ns.db.sound.atHold, rank = 1,
-		})
+		if fixed[p] then
+			local length = phaseStart[p] - phaseStart[p - 1]
+			table.insert(list, {
+				id = "phasewarn" .. p, kind = "text", text = Engine.PHASE_WARN_TEXT, color = PHASE_WARN_COLOR,
+				phase = p - 1, time = math.max(0, length - Engine.PHASE_WARN), phaseWarn = true,
+				warn = 0, noNumber = true, showFor = 8, sound = ns.db.sound.atHold, rank = 1,
+			})
+		end
 	end
 	return list
 end
@@ -273,7 +276,7 @@ function Engine:Add(timeline, source)
 	if #phases > 1 and not warned and (timeline.kind == "note" or timeline.kind == "raid") then
 		local all = {}
 		for _, entry in ipairs(entries) do table.insert(all, entry) end
-		for _, entry in ipairs(PhaseWarnings(phaseStart)) do table.insert(all, entry) end
+		for _, entry in ipairs(PhaseWarnings(phaseStart, fixed)) do table.insert(all, entry) end
 		entries = all
 	end
 	local lastTime = 0
