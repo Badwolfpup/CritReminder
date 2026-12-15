@@ -8,7 +8,10 @@
 --                      others' cooldowns where needed (Cover.Rearranged); so much can
 --                      change that it is shown as the whole plan twice: new over old.
 --   Generate new plan  the generator's rules with the new healer (Cover.Generated).
--- "By hand" (drag the rows in this window) is step 3 and not built.
+--   By hand            the old healer's healing cooldowns are taken out and the author
+--                      builds the rest in the window: the new healer's cooldowns are
+--                      dragged from a row of icons onto the plan, any healer's row can be
+--                      dragged to another time, right-click takes a row away (Cover.ByHand).
 local _, ns = ...
 
 local HealerSwap = {}
@@ -22,9 +25,12 @@ local MODES = {
 	{ key = "straight", label = "Straight swap", tip = "The new healer's healing cooldowns where the old healer's were, the ones on a damage event first. Nobody else's rows are touched." },
 	{ key = "rearranged", label = "Re-arrange", tip = "Every damage event keeps as many healing cooldowns as it had. Where the new healer cannot cover one, a healing cooldown of another healer that is on no event is moved there, or one from an event that has more than before. Much can change: the new plan is shown over the old." },
 	{ key = "generated", label = "Generate new plan", tip = "A new plan of healing and raid cooldowns by the rules of Generate Note, with the new healer. The note's calls, texts and externals are kept." },
+	{ key = "hand", label = "By hand", tip = "The old healer's healing cooldowns are taken out and you build the rest here. Drag one of the new healer's cooldowns from the row of icons onto the plan. Drag any healer's cooldown to another time. Right-click takes a cooldown away. A red frame: the cooldown is used again before it is back." },
 }
 
 local win, note, oldName, newPlayer, mode, proposal
+local hand -- the by-hand proposal, kept while the window is open
+local dragging -- { entry } or { spellID }: what the mouse holds
 local pools = {}
 
 local function Take(kind, make)
@@ -63,6 +69,57 @@ local function Shown(phase, time)
 	return ns.FormatTime(time + ns.PhaseOffset(note, phase or 1))
 end
 
+--- Seconds into the fight -> phase and seconds into it.
+local function PhaseAt(seconds)
+	local phases = ns.GetPhases(note)
+	local phase = 1
+	for i = 1, #phases do
+		if ns.PhaseStart(note, i) <= seconds then phase = i end
+	end
+	return phase, math.max(0, math.floor(seconds - ns.PhaseStart(note, phase) + 0.5))
+end
+
+--- By hand: a row to another time, a new row for the new healer, a row away.
+function HealerSwap.Place(entry, seconds)
+	entry.movedFrom, entry.movedPhase = entry.movedFrom or entry.time, entry.movedPhase or entry.phase
+	entry.phase, entry.time = PhaseAt(math.max(0, math.min(Length() - 1, seconds)))
+	HealerSwap:Refresh()
+end
+
+function HealerSwap.Add(spellID, seconds)
+	if not hand then return end
+	local phase, time = PhaseAt(math.max(0, math.min(Length() - 1, seconds)))
+	local entry = { kind = "cd", spellID = spellID, who = newPlayer.name, phase = phase, time = time, new = true }
+	table.insert(hand.entries, entry)
+	HealerSwap:Refresh()
+	return entry
+end
+
+function HealerSwap.Remove(entry)
+	if not hand then return end
+	for i, e in ipairs(hand.entries) do
+		if e == entry then table.remove(hand.entries, i) end
+	end
+	HealerSwap:Refresh()
+end
+
+--- Where the mouse is on the track, in seconds into the fight; nil outside it.
+local function CursorSeconds()
+	local x = GetCursorPosition() / win.track:GetEffectiveScale()
+	local left = win.track:GetLeft()
+	if not left or x < left - 4 or x > left + TRACK_W + 4 then return nil end
+	return (x - left) / TRACK_W * Length()
+end
+
+local function Drop()
+	local held = dragging
+	dragging = nil
+	if not held or mode ~= "hand" then return end
+	local seconds = CursorSeconds()
+	if not seconds then return end
+	if held.entry then HealerSwap.Place(held.entry, seconds) else HealerSwap.Add(held.spellID, seconds) end
+end
+
 --- The proposal for the chosen kind, or nil and why not.
 function HealerSwap.Proposal(forNote, old, new, kind)
 	if kind == "rearranged" then return ns.Cover.Rearranged(forNote, old, new) end
@@ -91,7 +148,7 @@ local function Rows(entries, only)
 	return rows
 end
 
-local function DrawRow(y, label, entries, dim)
+local function DrawRow(y, label, entries, dim, live)
 	local W = ns.W
 	local text = Take("label", function()
 		local fs = W.Label(win.track, "")
@@ -113,16 +170,27 @@ local function DrawRow(y, label, entries, dim)
 				GameTooltip:Show()
 			end)
 			button:SetScript("OnLeave", GameTooltip_Hide)
+			button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+			button:SetScript("OnMouseDown", function(self, mouse)
+				if mouse == "LeftButton" and (self.live or self.kit) then dragging = self.live and { entry = self.entry } or { spellID = self.kit } end
+			end)
+			button:SetScript("OnMouseUp", function(self, mouse)
+				if mouse == "RightButton" and self.live then HealerSwap.Remove(self.entry) else Drop() end
+			end)
 			return button
 		end)
 		icon:ClearAllPoints()
-		icon:SetPoint("TOPLEFT", win.track, "TOPLEFT", X(e.phase, e.time), -y - 2)
+		icon:SetPoint("TOPLEFT", win.track, "TOPLEFT", e.paletteX or X(e.phase, e.time), -y - 2)
 		icon.icon:SetTexture(C_Spell.GetSpellTexture(e.spellID))
 		icon:SetAlpha(dim and 0.45 or 1)
+		icon.entry, icon.live, icon.kit = e, live and not e.paletteX or nil, e.paletteX and e.spellID or nil
 		local changed = not dim and (e.new or e.movedFrom ~= nil)
-		icon.mark:SetColor(changed and W.C.accent or W.C.border)
-		icon.tipTitle = (C_Spell.GetSpellName(e.spellID) or "Spell") .. "  " .. Shown(e.phase, e.time)
-		icon.tipBody = ns.Notes.ShortName(e.who or "?")
+		local clash = live and not e.paletteX and ns.Cover.Clash(note, proposal, e)
+		icon.mark:SetColor(clash and W.C.danger or (changed and W.C.accent or W.C.border))
+		icon.tipTitle = (C_Spell.GetSpellName(e.spellID) or "Spell") .. (e.paletteX and "" or ("  " .. Shown(e.phase, e.time)))
+		icon.tipBody = (e.paletteX and "Drag it onto the plan." or ns.Notes.ShortName(e.who or "?"))
+			.. (clash and "\nUsed again before it is back." or "")
+			.. (live and not e.paletteX and "\nDrag to move. Right-click takes it away." or "")
 			.. (e.new and not dim and "\nNew in this proposal." or "")
 			.. (e.movedFrom and not dim and ("\nMoved from " .. Shown(e.movedPhase, e.movedFrom) .. ".") or "")
 	end
@@ -172,6 +240,14 @@ function HealerSwap.Summary(forNote, p, kind)
 			ns.FormatTime(s.event.time + ns.PhaseOffset(forNote, s.event.phase)), s.event.group and (", group " .. s.event.group) or "",
 			s.had - s.has, (s.had - s.has) == 1 and "cooldown" or "cooldowns", s.had, s.has))
 	end
+	if kind == "hand" then
+		for _, e in ipairs(p.entries) do
+			if e.kind == "cd" and ns.Cover.IsHealing(e.spellID) and ns.Cover.Clash(forNote, p, e) then
+				table.insert(lines, ("%s: %s uses %s before it is back."):format(
+					ns.FormatTime(e.time + ns.PhaseOffset(forNote, e.phase or 1)), ns.Notes.ShortName(e.who or "?"), C_Spell.GetSpellName(e.spellID) or "a cooldown"))
+			end
+		end
+	end
 	if #lines == 0 then table.insert(lines, "Every damage event has as many healing cooldowns as before.") end
 	return lines
 end
@@ -184,7 +260,13 @@ function HealerSwap:Refresh()
 	win.title:SetText(("Replace %s with %s - %s"):format(old, new, note.name))
 	for _, button in ipairs(win.modes) do button:SetSelected(button.mode == mode) end
 	local err
-	proposal, err = HealerSwap.Proposal(note, oldName, newPlayer, mode)
+	if mode == "hand" then
+		hand = hand or ns.Cover.ByHand(note, oldName, newPlayer)
+		hand.short = ns.Cover.Short(note, hand.entries)
+		proposal = hand
+	else
+		proposal, err = HealerSwap.Proposal(note, oldName, newPlayer, mode)
+	end
 	win.use:SetEnabled(proposal ~= nil)
 	if not proposal then
 		win.summary:SetText(err or "No proposal.")
@@ -192,7 +274,7 @@ function HealerSwap:Refresh()
 		return
 	end
 	local lines = HealerSwap.Summary(note, proposal, mode)
-	local fine = #proposal.short == 0 and (mode ~= "straight" or #proposal.unmatched == 0)
+	local fine = #proposal.short == 0 and (mode ~= "straight" or #proposal.unmatched == 0) and (mode ~= "hand" or #lines == 1)
 	if #lines > 6 then
 		local more = #lines - 5
 		for i = #lines, 6, -1 do table.remove(lines, i) end
@@ -215,8 +297,22 @@ function HealerSwap:Refresh()
 		end
 	else
 		-- The whole plan twice: the new one over the one in the note.
-		y = DrawHeading(y, "New plan (changed rows have a bright frame):")
-		for _, row in ipairs(Rows(proposal.entries)) do y = DrawRow(y, row.name, row.entries, false) end
+		local live = mode == "hand"
+		y = DrawHeading(y, live and "New plan: drag a cooldown to move it, right-click takes it away." or "New plan (changed rows have a bright frame):")
+		local rows, hasNew = Rows(proposal.entries), false
+		for _, row in ipairs(rows) do
+			if row.name == new then hasNew = true end
+		end
+		if live and not hasNew then table.insert(rows, 1, { name = new, entries = {} }) end
+		for _, row in ipairs(rows) do y = DrawRow(y, row.name, row.entries, false, live) end
+		if live then
+			-- The new healer's cooldowns, to drag onto the plan.
+			local kit = {}
+			for i, spellID in ipairs(ns.Cover.Kit(note, newPlayer)) do
+				table.insert(kit, { spellID = spellID, who = newPlayer.name, paletteX = (i - 1) * (ICON + 6), phase = 1, time = 0 })
+			end
+			y = DrawRow(y + 6, new .. "'s cooldowns:", kit, false, true)
+		end
 		y = DrawHeading(y + 6, "The note as it is:")
 		for _, row in ipairs(Rows(note.entries)) do y = DrawRow(y, row.name, row.entries, true) end
 	end
@@ -227,6 +323,7 @@ end
 function HealerSwap:Open(forNote, old, new)
 	local W = ns.W
 	note, oldName, newPlayer, mode = forNote, old, new, "straight"
+	hand, dragging = nil, nil
 	if not win then
 		win = W.Window("CritReminderHealerSwap", "Replace healer", WIDTH, HEIGHT)
 		W.Over(win)
@@ -242,6 +339,7 @@ function HealerSwap:Open(forNote, old, new)
 			end)
 			button.mode = m.key
 			button:SetPoint("TOPLEFT", 16 + (i - 1) * 156, -62)
+			button:SetWidth(150)
 			ns.Editor.Tip(button, m.label, m.tip)
 			win.modes[i] = button
 		end
@@ -253,6 +351,8 @@ function HealerSwap:Open(forNote, old, new)
 		win.track = CreateFrame("Frame", nil, win)
 		win.track:SetPoint("TOPLEFT", 16 + LABEL_W, -196)
 		win.track:SetSize(TRACK_W, ROW_H)
+		-- A drag that ends beside an icon still lands.
+		win:HookScript("OnMouseUp", function() Drop() end)
 		W.Footer(win)
 		win.use = W.Button(win, "Use this", 110, 24, function()
 			if not proposal or not ns.Notes.IsAuthor(note) then return end

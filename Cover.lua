@@ -164,33 +164,28 @@ function Cover.Straight(note, oldName, newPlayer)
 	return { entries = entries, unmatched = unmatched, short = Cover.Short(note, entries), newPlayer = newPlayer, oldName = oldName }
 end
 
---- The player of a row: the new healer, or a player of the note.
-local function PlayerOf(note, proposal, name)
-	if Short(name) == Short(proposal.newPlayer.name) then return proposal.newPlayer end
-	return (ns.Notes.FindPlayer(note, name))
-end
-
---- Choice two, the swap with re-arranging: the straight swap, and then for every event
---- that is short: first a cooldown the new healer still has, then a free healing
---- cooldown of any healer (the nearest in time), then one from an event that has more
---- than it had. A moved row has `movedFrom` (its time before). Events that are still
---- short are in `short`.
-function Cover.Rearranged(note, oldName, newPlayer)
-	local proposal = Cover.Straight(note, oldName, newPlayer)
-	local entries = proposal.entries
+--- Fills the events that have fewer healing cooldowns than the note had, in `entries`
+--- (changed in place). For each such event, in order: a cooldown that `opts.kit` (a
+--- player: the new healer, or one who was resurrected) still has, then a healing cooldown
+--- that is spare (on no event, or on an event with more than it had), the nearest in
+--- time first. A moved row gets `movedFrom` / `movedPhase`. `opts.find(name)` gives the
+--- player of a row; `opts.after`: only events and rows later than this many seconds into
+--- the fight are touched (a fight that is running); `opts.out[short name]`: players whose
+--- rows are never taken (the dead); `opts.move == false`: only the kit is used.
+function Cover.Fill(note, entries, opts)
 	local events = Cover.Events(note)
 	local before = Cover.Count(events, note.entries)
-
-	local function Fits(entry, event)
-		return not event.group or ns.Groups.Of(event.split, entry.who or "") == event.group
+	local after0 = opts.after
+	local function At(phase, time) return ns.PhaseStart(note, phase or 1) + time end
+	local function Fits(name, event)
+		return not event.group or ns.Groups.Of(event.split, name or "") == event.group
 	end
 	local function Spare(after)
-		-- Rows that can be taken: free ones, and those on an event with more than it had.
 		local spare, onEvent = {}, {}
 		for i in ipairs(events) do
 			for n, entry in ipairs(after[i]) do
 				onEvent[entry] = true
-				if n > #before[i] and #after[i] > #before[i] then spare[entry] = true end
+				if n > #before[i] then spare[entry] = true end
 			end
 		end
 		for _, entry in ipairs(entries) do
@@ -198,32 +193,32 @@ function Cover.Rearranged(note, oldName, newPlayer)
 		end
 		return spare
 	end
-
 	for i, event in ipairs(events) do
+		local time = math.max(0, event.time - Cover.PREP)
+		local at = At(event.phase, time)
 		local guard = 0
-		while guard < 10 do
+		while guard < 10 and (not after0 or at > after0) do
 			guard = guard + 1
 			local after = Cover.Count(events, entries)
 			if #after[i] >= #before[i] then break end
-			local time = math.max(0, event.time - Cover.PREP)
 			local done = false
-			-- A cooldown the new healer has left.
-			if not event.group or ns.Groups.Of(event.split, newPlayer.name) == event.group then
-				for _, spellID in ipairs(HealingKit(note, newPlayer)) do
-					if not done and Ready(note, entries, newPlayer, spellID, event.phase, time) then
-						table.insert(entries, { kind = "cd", spellID = spellID, who = newPlayer.name, phase = event.phase, time = time, new = true })
+			local kit = opts.kit
+			if kit and Fits(kit.name, event) then
+				for _, spellID in ipairs(HealingKit(note, kit)) do
+					if not done and Ready(note, entries, kit, spellID, event.phase, time) then
+						table.insert(entries, { kind = "cd", spellID = spellID, who = kit.name, phase = event.phase, time = time, new = true })
 						done = true
 					end
 				end
 			end
-			-- A row that is spare, the nearest in time first.
-			if not done then
+			if not done and opts.move ~= false then
 				local spare, best, bestGap = Spare(after), nil, nil
-				local at = ns.PhaseStart(note, event.phase) + time
 				for _, entry in ipairs(entries) do
-					local player = spare[entry] and Fits(entry, event) and PlayerOf(note, proposal, entry.who)
+					local usable = spare[entry] and Fits(entry.who, event) and not (opts.out and opts.out[Short(entry.who or "")])
+						and (not after0 or At(entry.phase, entry.time) > after0)
+					local player = usable and opts.find(entry.who)
 					if player and Ready(note, entries, player, entry.spellID, event.phase, time, entry) then
-						local gap = math.abs(ns.PhaseStart(note, entry.phase or 1) + entry.time - at)
+						local gap = math.abs(At(entry.phase, entry.time) - at)
 						if not bestGap or gap < bestGap then best, bestGap = entry, gap end
 					end
 				end
@@ -236,8 +231,41 @@ function Cover.Rearranged(note, oldName, newPlayer)
 			if not done then break end
 		end
 	end
-	proposal.short = Cover.Short(note, entries)
+end
+
+--- Choice two, the swap with re-arranging: the straight swap, and then every event that
+--- is short is filled (Cover.Fill). Events that are still short are in `short`.
+function Cover.Rearranged(note, oldName, newPlayer)
+	local proposal = Cover.Straight(note, oldName, newPlayer)
+	Cover.Fill(note, proposal.entries, { kit = newPlayer, find = function(name)
+		if Short(name) == Short(newPlayer.name) then return newPlayer end
+		return (ns.Notes.FindPlayer(note, name))
+	end })
+	proposal.short = Cover.Short(note, proposal.entries)
 	return proposal
+end
+
+--- Choice three, by hand: the old healer's healing cooldowns are taken out and the
+--- author places the new healer's (and moves anyone's) in the window. The start of it.
+function Cover.ByHand(note, oldName, newPlayer)
+	local proposal = Cover.Straight(note, oldName, newPlayer)
+	for i = #proposal.entries, 1, -1 do
+		if proposal.entries[i].new then table.remove(proposal.entries, i) end
+	end
+	proposal.unmatched, proposal.hand = {}, true
+	proposal.short = Cover.Short(note, proposal.entries)
+	return proposal
+end
+
+--- Is this row of a proposal used again before it is back? (For the by-hand choice.)
+function Cover.Clash(note, proposal, entry)
+	local player = Short(entry.who or "") == Short(proposal.newPlayer.name) and proposal.newPlayer or ns.Notes.FindPlayer(note, entry.who or "")
+	return player ~= nil and not Ready(note, proposal.entries, player, entry.spellID, entry.phase or 1, entry.time, entry)
+end
+
+--- The new healer's healing cooldowns, the biggest first.
+function Cover.Kit(note, player)
+	return HealingKit(note, player)
 end
 
 --- Saves a proposal into the note. The note as it was is kept first (`note.before`, a
