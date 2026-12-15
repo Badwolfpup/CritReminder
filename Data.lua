@@ -134,6 +134,10 @@ function ns.GetSounds()
 			table.insert(list, sound)
 		end
 	end
+	-- The addon's own sound files (SoundData.lua): made by a script, chosen by the user.
+	for _, sound in ipairs(ns.SoundFiles or {}) do
+		table.insert(list, sound)
+	end
 	return list
 end
 
@@ -147,6 +151,12 @@ end
 
 function ns.PlaySoundKey(key)
 	if not key or key == "NONE" then return end
+	for _, sound in ipairs(ns.SoundFiles or {}) do
+		if sound.key == key then
+			PlaySoundFile("Interface\\AddOns\\CritReminder\\Media\\sounds\\" .. sound.file, "Master")
+			return
+		end
+	end
 	local kit = SOUNDKIT[key]
 	if kit then
 		PlaySound(kit, "Master")

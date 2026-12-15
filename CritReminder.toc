@@ -9,6 +9,7 @@
 ## OptionalDeps: BigWigs, DBM-Core
 
 Core.lua
+SoundData.lua
 Data.lua
 GameData.lua
 RankData.lua
