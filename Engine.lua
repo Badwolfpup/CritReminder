@@ -335,6 +335,38 @@ function Engine:Stop(reason)
 	end
 end
 
+--- The rest of a running note is replaced (Backup.lua: the plan worked out again when a
+--- healer dies). `noteLike` is the note with other entries; rows keep their ids, so what
+--- has fired stays fired; everything that has not is taken off the screen and comes
+--- again by the new plan.
+function Engine:Replace(timeline, noteLike)
+	for _, run in ipairs(runs) do
+		if run.timeline == timeline then
+			local list = {}
+			for _, old in ipairs(run.entries) do
+				if old.phaseWarn then
+					table.insert(list, old)
+				elseif run.state[old.id] ~= "fired" then
+					ns.Display:RemoveReminder(old)
+					ns.Speech.Forget(old)
+					ns.picked[old] = nil
+					run.state[old.id] = nil
+					if run.said then run.said.name[old.id], run.said.early[old.id] = nil, nil end
+				end
+			end
+			for _, entry in ipairs(ns.Notes.BuildView(noteLike)) do
+				if run.state[entry.id] ~= "fired" then
+					ns.GetEntryDisplay(entry)
+					table.insert(list, entry)
+					local shownUntil = (run.phaseStart[entry.phase or 1] or 0) + entry.time + (entry.showFor or 0)
+					if shownUntil > run.lastTime then run.lastTime = shownUntil end
+				end
+			end
+			run.entries = list
+		end
+	end
+end
+
 --- Start the next phase in every run (a boss mod's stage change, or /cr phase).
 function Engine:NextPhase()
 	if #runs == 0 then return false end

@@ -1210,6 +1210,19 @@ SlashCmdList.CRITREMINDER = function(input)
 		ns.Diagnostics:ToggleCooldownTest()
 	elseif cmd == "deathtest" then
 		ns.Diagnostics:ToggleDeathTest()
+	elseif cmd == "healerdead" then
+		-- To try Healer backup without a death: a healer is taken as dead until typed again.
+		local name = arg ~= "" and ns.Notes.ShortName(arg) or nil
+		if not name then
+			ns.Backup.pretend = {}
+			ns.Print("Healer backup test: nobody is taken as dead now. /cr healerdead <name> takes a healer as dead.")
+		elseif ns.Backup.pretend[name] then
+			ns.Backup.pretend[name] = nil
+			ns.Print("Healer backup test: " .. name .. " is alive again.")
+		else
+			ns.Backup.pretend[name] = true
+			ns.Print("Healer backup test: " .. name .. " is taken as dead while a note with Healer backup runs. Type it again to bring them back.")
+		end
 	elseif cmd == "grouptest" then
 		ns.Diagnostics:GroupTest()
 	elseif cmd == "seqtest" then
@@ -1225,6 +1238,7 @@ SlashCmdList.CRITREMINDER = function(input)
 		ns.Print("/cr tracklog - print what the cooldown tracker sees and decides")
 		ns.Print("/cr cdtest - test: can a cooldown be seen as running or ready in combat?")
 		ns.Print("/cr deathtest - test: in a boss fight, are deaths, resurrections and battle res charges visible?")
+		ns.Print("/cr healerdead <name> - test: take a healer as dead while a note with Healer backup runs (again = alive)")
 		ns.Print("/cr grouptest - test: in a raid, can the addon move players between the raid's groups? Moves a few at random.")
 		ns.Print("/cr seqtest [key] - test: /castsequence button from the selected timeline")
 	end
