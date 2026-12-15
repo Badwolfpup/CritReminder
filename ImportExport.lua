@@ -1242,18 +1242,50 @@ local function BuildDialog()
 	own.format = "own"
 	ns.Editor.Tip(planner, "Raid planner format", "Rows as raid planners such as Viserio and raid note addons such as Northern Sky read them: time, phase, player and spell. Paste it there. What only this addon knows (talents, authors) is not in it.")
 	ns.Editor.Tip(own, "Crit Reminder format", "The addon's own text with everything in the note, for somebody to paste into Import from text in this addon.")
-	dialog.formats = { planner, own }
+	local readable = W.Button(dialog, "Readable", 90, 22, function() dialog.SetFormat("readable") end)
+	readable:SetPoint("LEFT", own, "RIGHT", 6, 0)
+	readable.format = "readable"
+	ns.Editor.Tip(readable, "Readable", "The plan as plain text for people to read: time, who and what, a row each. For pasting into a chat or a document to show the plan. It cannot be imported.")
+	dialog.formats = { planner, own, readable }
 	for _, button in ipairs(dialog.formats) do button:Hide() end
 	function dialog.SetFormat(format)
 		local timeline = dialog.exportTimeline
 		if not timeline then return end
 		dialog.format = format
 		for _, button in ipairs(dialog.formats) do button:SetSelected(button.format == format) end
-		dialog.exportText = format == "planner" and IE.ExportPlanner(timeline) or IE.Export(timeline)
+		dialog.exportText = format == "planner" and IE.ExportPlanner(timeline)
+			or (format == "readable" and IE.ExportReadable(timeline)) or IE.Export(timeline)
 		box:SetText(dialog.exportText)
 		box:SetFocus()
 		box:HighlightText()
 	end
+end
+
+--- A raid note as plain text for people to read (the user, 2026-12-05: to show a plan
+--- quickly to others): a row per entry, "1:10  Kalle: Darkness", in order of time. Not
+--- something the import reads.
+function IE.ExportReadable(timeline)
+	local lines = { timeline.name }
+	local rows = {}
+	for order, entry in ipairs(timeline.entries) do
+		local what
+		if entry.kind == "cd" then
+			what = (ns.Notes.ShortName(entry.who) or "?") .. ": " .. (C_Spell.GetSpellName(entry.spellID) or ("Spell " .. tostring(entry.spellID)))
+			if entry.target then what = what .. " on " .. ns.Notes.ShortName(entry.target) end
+		elseif entry.kind == "event" then
+			what = ns.Notes.WhoLabel(entry) .. ": " .. ns.Notes.EventLabel(entry)
+		else
+			what = ns.Notes.WhoLabel(entry) .. ": " .. (entry.text or "")
+		end
+		table.insert(rows, { at = ns.AbsoluteTime(timeline, entry), order = order,
+			text = ns.FormatPhaseTime(timeline, entry.phase, entry.time) .. "  " .. what:gsub("[\r\n]", " ") })
+	end
+	table.sort(rows, function(a, b)
+		if a.at ~= b.at then return a.at < b.at end
+		return a.order < b.order
+	end)
+	for _, row in ipairs(rows) do table.insert(lines, row.text) end
+	return table.concat(lines, "\n")
 end
 
 --- Shows the export window with `text` (default: a raid note in the planner's format with

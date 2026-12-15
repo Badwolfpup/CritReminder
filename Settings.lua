@@ -50,8 +50,8 @@ function Settings:Build(parent)
 	col1:SetPoint("TOPLEFT", 10, -6)
 
 	local rows = {
-		Stepper(panel, "Text size", "fontSize", 8, 40, 1),
-		Stepper(panel, "Countdown size", "countdownSize", 8, 48, 1),
+		Stepper(panel, "Text size", "fontSize", 8, 72, 1),
+		Stepper(panel, "Countdown size", "countdownSize", 8, 80, 1),
 		Stepper(panel, "Line spacing", "spacing", 0, 30, 1),
 		Stepper(panel, "Scale", "scale", 0.5, 2, 0.05, function(v) return string.format("%.2f", v) end),
 		Stepper(panel, "Show \"NOW\" for (s)", "nowDuration", 0.5, 5, 0.5, function(v) return string.format("%.1f", v) end),
