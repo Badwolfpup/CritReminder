@@ -29,6 +29,7 @@ NoteDialog.lua
 ImportExport.lua
 NoteTools.lua
 Groups.lua
+Cover.lua
 BattleRes.lua
 Help.lua
 GenerateTab.lua
