@@ -442,7 +442,7 @@ function Cooldowns.Test()
 		entry = { id = 1, kind = "spell", spellID = id or 365350 }
 	end
 	-- A moment for the name before the countdown begins, and no more: nothing to wait for.
-	entry.time = ns.WarnSeconds(entry) + 2
+	entry.time = ns.WarnSeconds(entry) + 1
 	testing = { id = "cooldowns-test", kind = "custom", name = "Test", length = entry.time + 5, entries = { entry } }
 	local window = _G["CritReminderEditor"]
 	reopen = window ~= nil and window:IsShown()
