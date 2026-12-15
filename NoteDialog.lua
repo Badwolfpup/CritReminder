@@ -168,16 +168,41 @@ end
 
 local function TargetMenu(button)
 	return function(_, root)
-		local function isSel(who) return (draft.who or "all") == who end
+		-- Tick boxes: any roles and players together. Everyone is alone: while it is
+		-- ticked the others are closed; untick it to open them. (`draft.none`: nothing
+		-- is ticked yet, which is saved as Everyone.)
+		local function everyone() return not draft.none and (draft.who or "all") == "all" end
+		local function isSel(who)
+			if who == "all" then return everyone() end
+			return not draft.none and not everyone() and ns.Notes.HasTarget(draft, who)
+		end
 		local function set(who)
-			draft.who = who
+			if who == "all" then
+				draft.none = everyone() or nil
+				draft.who, draft.also = "all", nil
+			elseif not everyone() then
+				local list = {}
+				if not draft.none then
+					for _, other in ipairs(ns.Notes.Targets(draft)) do
+						if not ns.Notes.HasTarget({ who = who }, other) then table.insert(list, other) end
+					end
+				end
+				if not isSel(who) then table.insert(list, who) end
+				draft.none = #list == 0 or nil
+				ns.Notes.SetTargets(draft, list)
+			end
 			button:Refresh()
+			return MenuResponse and MenuResponse.Refresh or nil -- the menu stays open
+		end
+		local function Add(text, who)
+			local item = root:CreateCheckbox(text, isSel, set, who)
+			if item and item.SetEnabled and who ~= "all" then item:SetEnabled(function() return not everyone() end) end
 		end
 		for _, who in ipairs({ "all", "TANK", "HEALER", "DAMAGER" }) do
-			root:CreateRadio(ns.Notes.TargetLabel(who), isSel, set, who)
+			Add(ns.Notes.TargetLabel(who), who)
 		end
 		for _, p in ipairs(note.players or {}) do
-			root:CreateRadio(ns.ClassColored(p.class, ns.Notes.ShortName(p.name)), isSel, set, p.name)
+			Add(ns.ClassColored(p.class, ns.Notes.ShortName(p.name)), p.name)
 		end
 	end
 end
@@ -268,7 +293,7 @@ local function ReadWarnings()
 	return true
 end
 
-local FIELDS = { "kind", "time", "spellID", "who", "event", "text", "color", "warn", "early", "sound", "target", "tell", "cds" }
+local FIELDS = { "kind", "time", "spellID", "who", "also", "event", "text", "color", "warn", "early", "sound", "target", "tell", "cds" }
 
 local function Save()
 	local t = ns.ParseTime(timeBox:GetText())
@@ -297,6 +322,7 @@ local function Save()
 		local text = eventTextBox:GetText()
 		draft.text = (text ~= "") and text or nil
 		draft.who = draft.who or "all"
+		draft.none = nil
 		draft.spellID, draft.color, draft.target, draft.tell = nil, nil, nil, nil
 		if draft.event ~= "hold" then draft.cds = nil end
 	else
@@ -306,6 +332,7 @@ local function Save()
 			return
 		end
 		draft.who = draft.who or "all"
+		draft.none = nil
 		draft.spellID, draft.event, draft.target, draft.tell, draft.cds = nil, nil, nil, nil, nil
 	end
 
@@ -338,7 +365,7 @@ local function Build()
 			-- Switching kind clears what does not carry over.
 			local kind = self.mode == "util" and "cd" or self.mode
 			local part = self.mode == "util" and "util" or "cd"
-			if draft.kind == "cd" or kind == "cd" then draft.who = nil end
+			if draft.kind == "cd" or kind == "cd" then draft.who, draft.also, draft.none = nil, nil, nil end
 			if kind == "cd" and (draft.kind ~= "cd" or part ~= section) then draft.spellID, draft.target = nil, nil end
 			draft.kind, section = kind, part
 			errorText:SetText("")
@@ -452,10 +479,13 @@ local function Build()
 	end
 	local forLabel = W.Label(eventFrame, "For:")
 	forLabel:SetPoint("TOPLEFT", eventButtons[1], "BOTTOMLEFT", 0, -16)
-	targetButton = W.MenuButton(eventFrame, 160, function()
-		return draft and ns.Notes.TargetLabel(draft.who) or ""
+	targetButton = W.MenuButton(eventFrame, 300, function()
+		if not draft then return "" end
+		return draft.none and "Nobody yet: tick who" or ns.Notes.WhoLabel(draft)
 	end, function(owner, root) TargetMenu(targetButton)(owner, root) end)
 	targetButton:SetPoint("LEFT", forLabel, "RIGHT", 10, 0)
+	win.targetButton = targetButton
+	ns.Editor.Tip(targetButton, "For", "Who is shown this. Tick as many as you like: roles and players together, such as Healers and one more player. Everyone is alone: untick it to choose others. A player who is covered twice is shown it once.")
 	local evTextLabel = W.Label(eventFrame, "Custom text (optional):")
 	evTextLabel:SetPoint("TOPLEFT", forLabel, "BOTTOMLEFT", 0, -18)
 	eventTextBox = W.EditBox(eventFrame, 300)
@@ -492,10 +522,13 @@ local function Build()
 	textBox:SetPoint("LEFT", tLabel, "RIGHT", 10, 0)
 	local tFor = W.Label(textFrame, "For:")
 	tFor:SetPoint("TOPLEFT", tLabel, "BOTTOMLEFT", 0, -18)
-	textTargetButton = W.MenuButton(textFrame, 160, function()
-		return draft and ns.Notes.TargetLabel(draft.who) or ""
+	textTargetButton = W.MenuButton(textFrame, 300, function()
+		if not draft then return "" end
+		return draft.none and "Nobody yet: tick who" or ns.Notes.WhoLabel(draft)
 	end, function(owner, root) TargetMenu(textTargetButton)(owner, root) end)
 	textTargetButton:SetPoint("LEFT", tFor, "RIGHT", 10, 0)
+	win.textTargetButton = textTargetButton
+	ns.Editor.Tip(textTargetButton, "For", "Who is shown this text. Tick as many as you like: roles and players together. Everyone is alone: untick it to choose others.")
 	colorSwatch = W.ColorSwatch(textFrame, "Text color", function()
 		if not draft then return nil end
 		draft.color = draft.color or { 1, 1, 1 }

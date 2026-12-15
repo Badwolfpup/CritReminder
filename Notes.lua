@@ -172,7 +172,7 @@ function Notes.EntryDisplay(entry)
 		return info and info.iconID or ns.QUESTION_ICON, (Notes.ShortName(entry.who) or "?") .. ": " .. spellName .. on
 	end
 	local event = Notes.GetEvent(entry.event)
-	return event and event.icon or ns.QUESTION_ICON, Notes.EventLabel(entry) .. " (" .. Notes.TargetLabel(entry.who) .. ")"
+	return event and event.icon or ns.QUESTION_ICON, Notes.EventLabel(entry) .. " (" .. Notes.WhoLabel(entry) .. ")"
 end
 
 --------------------------------------------------------------------------------
@@ -204,8 +204,79 @@ function Notes.IsSupport(spellID)
 	return data ~= nil and (data.kind == "external" or data.kind == "utility")
 end
 
+--------------------------------------------------------------------------------
+-- A raid event or a note text can go to several targets at once (the user, 2026-12-12):
+-- all healers and Kalle; or Kalle, Eva and Lisa. `entry.who` is the first target and
+-- `entry.also` the others. Everyone ("all") is always alone. A cooldown has one player.
+
+--- Every target of a row, the first one first.
+function Notes.Targets(entry)
+	local list = { entry.who or "all" }
+	if list[1] ~= "all" and entry.kind ~= "cd" then
+		for _, who in ipairs(entry.also or {}) do table.insert(list, who) end
+	end
+	return list
+end
+
+--- Set a row's targets: roles first, then players, each once; none or Everyone = Everyone.
+function Notes.SetTargets(entry, list)
+	local roles, players, seen = {}, {}, {}
+	for _, who in ipairs(list or {}) do
+		local key = Notes.IsPlayerTarget(who) and Notes.ShortName(who) or who
+		if who == "all" then
+			roles, players = {}, {}
+			break
+		end
+		if not seen[key] then
+			seen[key] = true
+			table.insert(Notes.IsPlayerTarget(who) and players or roles, who)
+		end
+	end
+	local order = {}
+	for _, role in ipairs({ "TANK", "HEALER", "DAMAGER" }) do
+		for _, who in ipairs(roles) do
+			if who == role then table.insert(order, who) end
+		end
+	end
+	for _, who in ipairs(players) do table.insert(order, who) end
+	entry.who = order[1] or "all"
+	table.remove(order, 1)
+	entry.also = #order > 0 and order or nil
+end
+
+function Notes.HasTarget(entry, who)
+	local key = Notes.IsPlayerTarget(who) and Notes.ShortName(who) or who
+	for _, other in ipairs(Notes.Targets(entry)) do
+		if (Notes.IsPlayerTarget(other) and Notes.ShortName(other) or other) == key then return true end
+	end
+	return false
+end
+
+--- "Healers, Kalle, Eva"
+function Notes.WhoLabel(entry)
+	local names = {}
+	for _, who in ipairs(Notes.Targets(entry)) do table.insert(names, Notes.TargetLabel(who)) end
+	return table.concat(names, ", ")
+end
+
+--- A player's name in a row's targets becomes another (a swap).
+function Notes.RenameTarget(entry, oldName, newName)
+	local short, list = Notes.ShortName(oldName), {}
+	for _, who in ipairs(Notes.Targets(entry)) do
+		table.insert(list, (Notes.IsPlayerTarget(who) and Notes.ShortName(who) == short) and newName or who)
+	end
+	if entry.kind == "cd" then entry.who = list[1] else Notes.SetTargets(entry, list) end
+end
+
 function Notes.AppliesTo(entry, myName, myRole)
 	local who = entry.who or "all"
+	if entry.also and who ~= "all" and entry.kind ~= "cd" then
+		-- Several targets: one of them is enough. (A player covered twice counts once.)
+		for _, target in ipairs(Notes.Targets(entry)) do
+			if target == myRole or Notes.ShortName(target) == Notes.ShortName(myName) then return true end
+		end
+		return false
+	end
 	if who == "all" then
 		-- "Defensive" and "Big defensive" for everyone are for healers and damage dealers:
 		-- tanks look after their own defensives (the user, 2026-12-11). One aimed at
@@ -643,7 +714,12 @@ function Notes.EntriesFor(note, name)
 	local list = {}
 	local short = Notes.ShortName(name)
 	for _, e in ipairs(note.entries) do
-		if Notes.IsPlayerTarget(e.who) and Notes.ShortName(e.who) == short then table.insert(list, e) end
+		for _, who in ipairs(Notes.Targets(e)) do
+			if Notes.IsPlayerTarget(who) and Notes.ShortName(who) == short then
+				table.insert(list, e)
+				break
+			end
+		end
 	end
 	return list
 end
@@ -736,7 +812,7 @@ function Notes.SwapPlayer(note, oldName, newPlayer)
 		new.specID = old.specID -- same class and role: assume the same spec until told otherwise
 	end
 	for _, e in ipairs(Notes.EntriesFor(note, oldName)) do
-		e.who = new.name
+		Notes.RenameTarget(e, oldName, new.name)
 	end
 	-- Externals aimed at the old player follow to the new one.
 	local short = Notes.ShortName(oldName)

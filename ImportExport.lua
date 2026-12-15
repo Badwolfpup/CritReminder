@@ -186,6 +186,9 @@ function IE.Export(timeline)
 		end
 		if e.kind == "cd" or e.kind == "event" or (isNote and e.kind == "text") then
 			line = line .. " @who=" .. (e.who or "all")
+			if e.kind ~= "cd" and e.also and #e.also > 0 and (e.who or "all") ~= "all" then
+				line = line .. " @also=" .. table.concat(e.also, ",")
+			end
 		end
 		if e.kind == "cd" then
 			if e.target then line = line .. " @on=" .. e.target end
@@ -305,7 +308,9 @@ local function ParseEntry(line)
 		return nil, "unknown type '" .. kind .. "' (spell, item, text, cd or event)"
 	end
 	if options.who and options.who ~= "" and (kind == "event" or kind == "text") then
-		entry.who = options.who
+		local targets = { options.who }
+		for who in (options.also or ""):gmatch("[^,]+") do table.insert(targets, who) end
+		ns.Notes.SetTargets(entry, targets)
 	end
 	if options.ph then
 		local n = tonumber(options.ph)
@@ -517,17 +522,19 @@ function IE.ExportPlanner(timeline)
 			index = index - 1
 			time = time + phases[index].length
 		end
-		local who = entry.who or "all"
-		local row = string.format("time:%d;ph:%s;tag:%s;", time, tostring(numberOf[index] or index), PLANNER_TAG[who] or who)
-		if entry.kind == "cd" then
-			row = row .. "spellid:" .. entry.spellID .. ";"
-			if entry.target then row = row .. "glowunit:" .. entry.target .. ";" end
-		elseif entry.kind == "event" then
-			row = row .. "text:" .. (PLANNER_EVENT_TEXT[entry.event] or entry.event) .. ";"
-		else
-			row = row .. "text:" .. ((entry.text or ""):gsub("[;\r\n]", " ")) .. ";"
+		-- A planner reads one target a row: a row with several becomes one row each.
+		for _, who in ipairs(ns.Notes.Targets(entry)) do
+			local row = string.format("time:%d;ph:%s;tag:%s;", time, tostring(numberOf[index] or index), PLANNER_TAG[who] or who)
+			if entry.kind == "cd" then
+				row = row .. "spellid:" .. entry.spellID .. ";"
+				if entry.target then row = row .. "glowunit:" .. entry.target .. ";" end
+			elseif entry.kind == "event" then
+				row = row .. "text:" .. (PLANNER_EVENT_TEXT[entry.event] or entry.event) .. ";"
+			else
+				row = row .. "text:" .. ((entry.text or ""):gsub("[;\r\n]", " ")) .. ";"
+			end
+			table.insert(rows, { at = ns.AbsoluteTime(timeline, entry), order = order, text = row })
 		end
-		table.insert(rows, { at = ns.AbsoluteTime(timeline, entry), order = order, text = row })
 	end
 	table.sort(rows, function(a, b)
 		if a.at ~= b.at then return a.at < b.at end

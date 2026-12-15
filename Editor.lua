@@ -1216,7 +1216,7 @@ local function EntryInfo(entry)
 	if early > 0 then table.insert(parts, "early " .. early .. " s") end
 	if warn > 0 then table.insert(parts, "countdown " .. warn .. " s") end
 	local first = EntryKindLabel(entry)
-	if selectedTimeline.kind == "note" then first = ns.Notes.TargetLabel(entry.who) end
+	if selectedTimeline.kind == "note" then first = ns.Notes.WhoLabel(entry) end
 	return first .. " - " .. (#parts > 0 and table.concat(parts, ", ") or "no warning")
 end
 
@@ -1307,7 +1307,7 @@ local function RefreshDetail()
 	detail.name:SetText(name)
 	local kindText = EntryKindLabel(entry)
 	if isNote then
-		kindText = kindText .. " - for " .. ns.Notes.TargetLabel(entry.who)
+		kindText = kindText .. " - for " .. ns.Notes.WhoLabel(entry)
 	end
 	detail.kind:SetText(kindText)
 

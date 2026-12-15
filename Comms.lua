@@ -324,7 +324,9 @@ function Comms.MissingPlayers(note)
 		table.insert(byName[short].items, { entry = entry, asTarget = asTarget })
 	end
 	for _, e in ipairs(note.entries) do
-		if ns.Notes.IsPlayerTarget(e.who) then Add(e.who, e, false) end
+		for _, who in ipairs(ns.Notes.Targets(e)) do
+			if ns.Notes.IsPlayerTarget(who) then Add(who, e, false) end
+		end
 		if e.kind == "cd" and e.target then Add(e.target, e, true) end
 	end
 	return list
