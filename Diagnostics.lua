@@ -606,3 +606,90 @@ function Diag:ToggleSeqTest(key)
 		.. " repeatedly on a target dummy. Green arrow = next according to the addon.")
 	ns.Print("Turn off with /cr seqtest. The binding is also removed on /reload.")
 end
+
+--------------------------------------------------------------------------------
+-- /cr grouptest - may an addon move raid members between the raid's groups? (The user,
+-- 2026-12-15, before sorting players into groups from a raid note is built.) Moves a few
+-- players at random with the game's own SetRaidSubgroup / SwapRaidSubgroup and then
+-- reads what the raid looks like. Where one stands inside a group the game has no
+-- function for.
+
+local GROUP_MOVES = 6
+
+local function ReadGroups()
+	local members, sizes = {}, {}
+	for g = 1, 8 do sizes[g] = 0 end
+	for i = 1, GetNumGroupMembers() do
+		local name, _, subgroup = GetRaidRosterInfo(i)
+		if name then
+			members[i] = { name = name, group = subgroup }
+			sizes[subgroup] = (sizes[subgroup] or 0) + 1
+		end
+	end
+	return members, sizes
+end
+
+function Diag:GroupTest()
+	if not IsInRaid() then
+		ns.Print("Group test: you are not in a raid. Make a raid group first (two players are enough).")
+		return
+	end
+	if not (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) then
+		ns.Print("Group test: only the raid leader or an assist can move players.")
+		return
+	end
+	if InCombatLockdown() then
+		ns.Print("Group test: not in combat.")
+		return
+	end
+	local members, sizes = ReadGroups()
+	local indices = {}
+	for i in pairs(members) do table.insert(indices, i) end
+	local asked = {} -- name -> the group asked for last
+	local moves = math.min(GROUP_MOVES, #indices)
+	for _ = 1, moves do
+		local i = indices[math.random(#indices)]
+		local m = members[i]
+		local to = math.random(7)
+		if to >= m.group then to = to + 1 end -- any group but their own
+		if sizes[to] < 5 then
+			ns.Print(("Group test: asking for %s from group %d to group %d."):format(m.name, m.group, to))
+			SetRaidSubgroup(i, to)
+			sizes[m.group], sizes[to] = sizes[m.group] - 1, sizes[to] + 1
+			m.group, asked[m.name] = to, to
+		else
+			-- A full group: change places with one of its players.
+			for _, j in ipairs(indices) do
+				local other = members[j]
+				if other.group == to then
+					ns.Print(("Group test: asking for %s (group %d) and %s (group %d) to change places."):format(m.name, m.group, other.name, other.group))
+					SwapRaidSubgroup(i, j)
+					m.group, other.group = other.group, m.group
+					asked[m.name], asked[other.name] = m.group, other.group
+					break
+				end
+			end
+		end
+	end
+	C_Timer.After(2, function()
+		local now, right, wrong = ReadGroups(), 0, 0
+		for _, m in pairs(now) do
+			local wanted = asked[m.name]
+			if wanted then
+				if m.group == wanted then
+					right = right + 1
+				else
+					wrong = wrong + 1
+					ns.Print(("Group test: %s is in group %d, asked for %d."):format(m.name, m.group, wanted))
+				end
+			end
+		end
+		if wrong == 0 and right > 0 then
+			ns.Print(("Group test: all %d players are where they were asked to be. An addon can move raid members."):format(right))
+		elseif right == 0 then
+			ns.Print("Group test: nobody moved. The game does not let the addon do it (look for an \"action blocked\" message).")
+		else
+			ns.Print(("Group test: %d moved, %d did not. Several moves at once may be too fast for the game."):format(right, wrong))
+		end
+	end)
+end

@@ -83,8 +83,10 @@ local function TickRun(run, fightTime)
 		for p = run.phase + 1, #run.phaseStart do run.phaseStart[p] = run.phaseStart[p] + delta end
 	end
 	for _, entry in ipairs(run.entries) do
-		local state = run.state[entry.id]
 		local entryPhase = entry.phase or 1
+		-- (A warning for a change of phase that has come already is dropped.)
+		if entry.phaseWarn and run.phase > entryPhase then run.state[entry.id] = "fired" end
+		local state = run.state[entry.id]
 		local base = run.phaseStart[entryPhase] or 0
 		if state ~= "fired" and run.waitSignal and Waits(run, entryPhase) then
 			-- Not started yet: show as upcoming only.
@@ -226,6 +228,27 @@ local function EntriesFor(timeline)
 	return timeline.entries
 end
 
+-- A warning before every change of phase (the user, 2026-12-15: so that nobody uses their
+-- cooldowns just before it; the choice is the player's). A text line of its own in the
+-- phase that is ending, PHASE_WARN seconds before the next one is expected. Where a
+-- phase follows the boss's health the time is the plan's guess.
+Engine.PHASE_WARN = 15
+Engine.PHASE_WARN_TEXT = "Phase change soon: hold your CDs"
+local PHASE_WARN_COLOR = { 1, 0.25, 0.2 }
+
+local function PhaseWarnings(phaseStart)
+	local list = {}
+	for p = 2, #phaseStart do
+		local length = phaseStart[p] - phaseStart[p - 1]
+		table.insert(list, {
+			id = "phasewarn" .. p, kind = "text", text = Engine.PHASE_WARN_TEXT, color = PHASE_WARN_COLOR,
+			phase = p - 1, time = math.max(0, length - Engine.PHASE_WARN), phaseWarn = true,
+			warn = 0, noNumber = true, showFor = 8, sound = ns.db.sound.atHold, rank = 1,
+		})
+	end
+	return list
+end
+
 --- Is a boss mod loaded that reports stage changes?
 function Engine.HasStageSource()
 	return BigWigsLoader ~= nil or DBM ~= nil
@@ -239,6 +262,19 @@ function Engine:Add(timeline, source)
 	for i = 1, #phases do
 		phaseStart[i] = ns.PhaseStart(timeline, i)
 		fixed[i] = phases[i].fixed == true or nil
+	end
+	-- The warnings before a change of phase, once: not in a second timeline of the same fight.
+	local warned = false
+	for _, other in ipairs(runs) do
+		for _, entry in ipairs(other.entries) do
+			if entry.phaseWarn then warned = true end
+		end
+	end
+	if #phases > 1 and not warned and (timeline.kind == "note" or timeline.kind == "raid") then
+		local all = {}
+		for _, entry in ipairs(entries) do table.insert(all, entry) end
+		for _, entry in ipairs(PhaseWarnings(phaseStart)) do table.insert(all, entry) end
+		entries = all
 	end
 	local lastTime = 0
 	for _, entry in ipairs(entries) do
