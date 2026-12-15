@@ -1403,7 +1403,7 @@ local function RefreshDetail()
 	-- A raid note's Defensive / Big defensive / Use CDs that applies to this player: their
 	-- own order for this one event (never sent). It stays open in a locked note.
 	local event = isNote and entry.kind == "event" and ns.Notes.GetEvent(entry.event)
-	local mine = event and event.category
+	local mine = event and event.category and not event.fixed -- (Healthstone / Health potion: no choice)
 		and ns.Notes.AppliesTo(entry, ns.PlayerName(), ns.Notes.MyRole()) and event.category or nil
 	Row(detail.mineRow, mine ~= nil, 104, 12)
 	if mine then

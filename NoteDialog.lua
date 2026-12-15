@@ -473,12 +473,24 @@ local function Build()
 			RefreshEvents()
 		end)
 		b.event = e.key
-		if prev then b:SetPoint("LEFT", prev, "RIGHT", 4, 0) else b:SetPoint("TOPLEFT") end
+		-- Four in a row; the rest (Healthstone, Health potion) on a second row.
+		if #eventButtons == 4 then
+			b:SetPoint("TOPLEFT", eventButtons[1], "BOTTOMLEFT", 0, -4)
+		elseif prev then
+			b:SetPoint("LEFT", prev, "RIGHT", 4, 0)
+		else
+			b:SetPoint("TOPLEFT")
+		end
+		if e.fixed then
+			ns.Editor.Tip(b, e.label, "Healing and nothing else: every player is shown their " .. (e.key == "potion" and "health potion" or "healthstone")
+				.. ". The choice is fixed: a player's own order does not apply. If it is used they are shown the "
+				.. (e.key == "potion" and "healthstone" or "health potion") .. " instead, and if both are used the first of their defensives that is ready. A player's health potions are the potions in their Defensive list.")
+		end
 		table.insert(eventButtons, b)
 		prev = b
 	end
 	local forLabel = W.Label(eventFrame, "For:")
-	forLabel:SetPoint("TOPLEFT", eventButtons[1], "BOTTOMLEFT", 0, -16)
+	forLabel:SetPoint("TOPLEFT", eventButtons[5] or eventButtons[1], "BOTTOMLEFT", 0, -16)
 	targetButton = W.MenuButton(eventFrame, 300, function()
 		if not draft then return "" end
 		return draft.none and "Nobody yet: tick who" or ns.Notes.WhoLabel(draft)
@@ -508,7 +520,7 @@ local function Build()
 		table.insert(holdRow.buttons, b)
 		last = b
 	end
-	local evHint = W.Label(eventFrame, "Defensive, Big defensive and Use CDs show each player's own spell (their Cooldowns tab). A player's automatically tracked spells that would not be back in time are saved for a Use CDs.\n\"Don't use ... CDs\" is text only, from 5 s before, for about 10 s.", "GameFontDisableSmall")
+	local evHint = W.Label(eventFrame, "Defensive, Big defensive and Use CDs show each player's own spell (their Cooldowns tab). A player's automatically tracked spells that would not be back in time are saved for a Use CDs.\nHealthstone and Health potion are fixed: that item, then the other one, then the player's defensives.\n\"Don't use ... CDs\" is text only, from 5 s before, for about 10 s.", "GameFontDisableSmall")
 	evHint:SetPoint("TOPLEFT", evTextLabel, "BOTTOMLEFT", 0, -46)
 	evHint:SetWidth(500)
 

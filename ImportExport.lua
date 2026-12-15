@@ -383,9 +383,11 @@ local PLANNER_GROUPS = {
 -- spell for it; any other text stays a text line (a raid warning).
 local PLANNER_EVENTS = {
 	defensive = "defensive", bigdefensive = "big", usecds = "offensive", dontusecds = "hold",
+	healthstone = "healthstone", healthpotion = "potion", healthpot = "potion", healingpotion = "potion",
 }
 -- How the export writes them, and the note's targets.
-local PLANNER_EVENT_TEXT = { defensive = "Defensive", big = "Big defensive", offensive = "Use CDs", hold = "Don't use CDs" }
+local PLANNER_EVENT_TEXT = { defensive = "Defensive", big = "Big defensive", offensive = "Use CDs", hold = "Don't use CDs",
+	healthstone = "Healthstone", potion = "Health potion" }
 local PLANNER_TAG = { all = "Everyone", TANK = "Tanks", HEALER = "Healers", DAMAGER = "DPS" }
 
 local function PlannerEvent(text)

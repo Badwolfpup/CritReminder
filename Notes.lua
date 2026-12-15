@@ -25,6 +25,10 @@ Notes.EVENTS = {
 	{ key = "big", label = "Big defensive", category = "big", icon = "Interface\\Icons\\Spell_Holy_DivineShield" },
 	{ key = "offensive", label = "Use CDs", category = "offensive", icon = "Interface\\Icons\\Spell_Nature_Bloodlust" },
 	{ key = "hold", label = "Don't use 2 min CDs", icon = "Interface\\Icons\\Spell_Holy_Silence" },
+	-- Healing and nothing else (the user, 2026-12-15): the choice is fixed, the player's
+	-- own order for the event does not apply (Notes.EventOrder).
+	{ key = "healthstone", label = "Healthstone", category = "heal", fixed = true, icon = "Interface\\Icons\\warlock_healthstone" },
+	{ key = "potion", label = "Health potion", category = "heal", fixed = true, icon = "Interface\\Icons\\INV_Potion_54" },
 }
 
 --- "Don't use ... CDs": which cooldowns the raid is told to keep, by length (`entry.cds`
@@ -342,8 +346,23 @@ function Notes.EventOrder(note, entry)
 			end
 		end
 	end
-	Add(Notes.OwnOrder(note, entry))
 	local event = Notes.GetEvent(entry.event)
+	if event and event.fixed then
+		-- "Healthstone" / "Health potion": the named one, then the other of the two, then
+		-- the player's defensives in their order (not the big ones first). Which potions
+		-- are healing potions the game does not say: they are the potions the player has
+		-- put in their Defensive list.
+		local stone, potions = { -5512 }, {}
+		for _, id in ipairs(ns.DefPriority("defensive")) do
+			local item = ns.DefItem(id)
+			if item and not ns.HEALTHSTONES[item] then table.insert(potions, id) end
+		end
+		Add(entry.event == "potion" and potions or stone)
+		Add(entry.event == "potion" and stone or potions)
+		Add(ns.DefOrder("defensive"))
+		return order
+	end
+	Add(Notes.OwnOrder(note, entry))
 	Add(ns.DefOrder(event and event.category or "defensive"))
 	return order
 end
@@ -443,7 +462,7 @@ function Notes.BuildView(note, myName, myRole)
 				-- own Defensive moment). Use CDs with none ready is the plain "Use CDs".
 				local order = Notes.EventOrder(note, e)
 				v.kind, v.role, v.defList, v.spellID = "spell", "def", order, order[1]
-				v.rank = e.event == "big" and 2 or (e.event == "defensive" and 4 or 3)
+				v.rank = e.event == "big" and 2 or ((e.event == "defensive" or Notes.GetEvent(e.event).fixed) and 4 or 3)
 				if e.event == "offensive" then
 					v.noneText, v.noneWord = Notes.GetEvent(e.event).label, "ev_offensive"
 					v.useCDs = true -- the player's tracked spells are saved for it (Tracker)
@@ -835,6 +854,7 @@ local CALL_LOOK = {
 	defensive = { tag = "Def", colour = "callDefensive" },
 	big = { tag = "Big", colour = "callBig" },
 	offensive = { tag = "CDs", colour = "offensive" },
+	heal = { tag = "Heal", colour = "callDefensive" },
 }
 function Notes.CallLook(note, entry)
 	local event = entry.kind == "event" and Notes.GetEvent(entry.event)
