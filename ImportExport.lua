@@ -153,6 +153,8 @@ function IE.Export(timeline)
 		-- Who else may change and send it (older versions skip the line).
 		local co = ns.Notes.CoAuthors(timeline)
 		if #co > 0 then table.insert(lines, "authors=" .. table.concat(co, ",")) end
+		-- Who resurrects in combat, in order (BattleRes.lua).
+		if timeline.res and #timeline.res > 0 then table.insert(lines, "res=" .. table.concat(timeline.res, ",")) end
 	end
 	if ns.IsPhased(timeline) then
 		local fixed = {}
@@ -606,6 +608,9 @@ function IE.Import(text)
 				elseif key == "authors" then
 					timeline.authors = {}
 					for name in value:gmatch("[^,]+") do table.insert(timeline.authors, Trim(name)) end
+				elseif key == "res" then
+					timeline.res = {}
+					for name in value:gmatch("[^,]+") do table.insert(timeline.res, Trim(name)) end
 				end
 			else
 				local entry, err = ParseEntry(line)
@@ -867,6 +872,7 @@ function IE.CommitPlanner(timeline, target, name)
 	if target then
 		timeline.key = target.key
 		timeline.author, timeline.authors = target.author or timeline.author, target.authors
+		timeline.res = timeline.res or target.res -- (a planner's plan has no battle res list)
 		-- A raid event that was in the note before keeps its id, and with it every
 		-- player's own choice of spell for it: first the ones at the same time, then
 		-- the rest of the same kind and target in order of time. Times are counted from

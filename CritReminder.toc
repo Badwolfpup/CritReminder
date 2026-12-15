@@ -28,6 +28,7 @@ Roster.lua
 NoteDialog.lua
 ImportExport.lua
 NoteTools.lua
+BattleRes.lua
 Help.lua
 GenerateTab.lua
 GeneratePreview.lua
