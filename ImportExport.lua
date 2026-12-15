@@ -1064,8 +1064,9 @@ local function BuildDialog()
 	choose.talents:SetPoint("BOTTOMRIGHT", 0, 4)
 	ns.Editor.Tip(choose.talents, "Setup talents", "Lists every cooldown in this plan that a talent makes shorter, per player, with a tick box for each talent. The plan is checked again as you tick. \"Save for future imports\" there keeps your choices per player, so the next plan with the same players starts from them.")
 
-	-- The boss's windows of damage that the plan has no defensive call for: ticked ones
-	-- are added to the note when it is saved (Notes.DamageCalls).
+	-- The boss's windows of damage that the plan has no defensive call for: the ones the
+	-- leader ticks are added to the note when it is saved (Notes.DamageCalls). None is
+	-- ticked from the start: whether a hit needs a call is the leader's choice.
 	local MAX_CALLS = 8
 	choose.calls, choose.callChecks = {}, {}
 	choose.callCaption = W.Label(choose, "", "GameFontNormalSmall")
@@ -1090,7 +1091,7 @@ local function BuildDialog()
 			local call = choose.calls[index]
 			check:SetShown(call ~= nil)
 			if call then
-				call.add = true -- ticked until the leader unticks it
+				call.add = false -- the leader ticks the ones they want
 				check.label:SetText(ns.Notes.DamageCallLabel(timeline, call))
 				check:SetHitRectInsets(0, -(check.label:GetStringWidth() + 8), 0, 0)
 				check:ClearAllPoints()
@@ -1101,7 +1102,7 @@ local function BuildDialog()
 		if count == 0 then return 0 end
 		choose.callCaption:ClearAllPoints()
 		choose.callCaption:SetPoint("BOTTOMLEFT", 0, 34 + count * 22 + 2)
-		choose.callCaption:SetText("Big damage with no defensive call in this plan. The ticked ones are added for everyone:")
+		choose.callCaption:SetText("Big damage with no defensive call in this plan. Tick the ones to add a call for everyone:")
 		return count * 22 + 24
 	end
 	dialog.baseHeight = 440
