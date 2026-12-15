@@ -53,6 +53,23 @@ end
 
 --- Process one run. Returns the soonest entry in its countdown that is read out, and its
 --- remaining time. Who is read out when two come close: ns.Speech (Voice.lua).
+--- Is the spell planned by a raid note, for this player, so soon after `at` (seconds into
+--- the fight) that a use at `at` would leave it on cooldown then? The user's rule,
+--- 2026-12-15: a spell that is both an external and a defensive (Ironbark, Pain
+--- Suppression) is not shown as the player's defensive when the note needs it.
+function Engine.Saved(spellID, at)
+	for _, run in ipairs(runs) do
+		for _, entry in ipairs(run.entries) do
+			if entry.cdLength and entry.spellID == spellID and run.state[entry.id] ~= "fired" then
+				local use = (run.phaseStart[entry.phase or 1] or 0) + entry.time
+				local length = entry.cdLength > 0 and entry.cdLength or 180
+				if use >= at - 1 and at + length > use then return true end
+			end
+		end
+	end
+	return false
+end
+
 local function TickRun(run, fightTime)
 	local soonest, soonestRemaining
 	-- A phase on a timer starts by itself, boss mod or not.
@@ -88,7 +105,8 @@ local function TickRun(run, fightTime)
 			-- follows the cooldowns from just before it is first shown until its time.
 			if entry.role == "def" and ns.IsDefensive(entry)
 				and remaining <= math.max(early, ns.WarnSeconds(entry)) + lead + 0.5 then
-				local pick = ns.PickDefensive(entry)
+				local at = base + entry.time
+				local pick = ns.PickDefensive(entry, function(id) return Engine.Saved(id, at) end)
 				if pick ~= ns.picked[entry] then
 					ns.picked[entry] = pick
 					ns.Display:UpdateReminder(entry)

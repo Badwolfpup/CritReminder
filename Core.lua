@@ -369,7 +369,8 @@ end
 --- the list is empty. A spell the game says nothing about counts as ready.
 --- A moment without spells of its own uses the player's order for Defensive
 --- (Preferences > Defensive priority). A spell the player does not have is passed over.
-function ns.PickDefensive(entry)
+--- `saved(id)`: true for a spell that must be kept for a planned use (Engine.Saved).
+function ns.PickDefensive(entry, saved)
 	local list = ns.Defensives(entry)
 	if #list == 0 then list = ns.DefOrder("defensive") end
 	if #list == 0 then return nil end
@@ -377,7 +378,7 @@ function ns.PickDefensive(entry)
 		local itemID = ns.DefItem(id)
 		if itemID then
 			if ns.ItemReady(itemID) then return id end
-		elseif IsPlayerSpell(id) and ns.Tracker.IsOnCooldown(id) ~= true then
+		elseif IsPlayerSpell(id) and ns.Tracker.IsOnCooldown(id) ~= true and not (saved and saved(id)) then
 			return id
 		end
 	end

@@ -440,6 +440,9 @@ function Notes.BuildView(note, myName, myRole)
 			if own then v.time = own end
 			if e.kind == "cd" then
 				v.kind, v.spellID = "spell", e.spellID
+				-- How long it is away after a use, as the plan assumes: a spell that is also
+				-- one of the player's defensives is kept for this use (Engine.Saved).
+				v.cdLength = Notes.CooldownLength((Notes.FindPlayer(note, myName)), e.spellID)
 				-- Read out before anything else: a raid cooldown or an external (ns.Speech).
 				local data = ns.GameData.cooldowns and ns.GameData.cooldowns[e.spellID]
 				if data and (data.kind == "raid" or data.kind == "external") then v.rank = 1 end
