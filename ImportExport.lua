@@ -155,6 +155,8 @@ function IE.Export(timeline)
 		if #co > 0 then table.insert(lines, "authors=" .. table.concat(co, ",")) end
 		-- Who resurrects in combat, in order (BattleRes.lua).
 		if timeline.res and #timeline.res > 0 then table.insert(lines, "res=" .. table.concat(timeline.res, ",")) end
+		-- Where the raid splits into groups (Groups.lua).
+		for _, line in ipairs(ns.Groups.Lines(timeline)) do table.insert(lines, line) end
 	end
 	if ns.IsPhased(timeline) then
 		local fixed = {}
@@ -613,6 +615,8 @@ function IE.Import(text)
 				elseif key == "res" then
 					timeline.res = {}
 					for name in value:gmatch("[^,]+") do table.insert(timeline.res, Trim(name)) end
+				elseif key == "split" then
+					ns.Groups.Read(timeline, value)
 				end
 			else
 				local entry, err = ParseEntry(line)
@@ -875,6 +879,7 @@ function IE.CommitPlanner(timeline, target, name)
 		timeline.key = target.key
 		timeline.author, timeline.authors = target.author or timeline.author, target.authors
 		timeline.res = timeline.res or target.res -- (a planner's plan has no battle res list)
+		timeline.splits = timeline.splits or target.splits -- (nor groups)
 		-- A raid event that was in the note before keeps its id, and with it every
 		-- player's own choice of spell for it: first the ones at the same time, then
 		-- the rest of the same kind and target in order of time. Times are counted from

@@ -10,8 +10,10 @@
 -- at once, with a sound and the name read out, so nobody hesitates. Every addon works it
 -- out for itself (nothing can be sent during a boss fight), from the same list.
 --
--- Not built: a list per group where the raid splits (Ula'tek), and choosing who is worth
--- a resurrection: everyone who dies counts.
+-- While the raid is split into groups that cannot reach each other (Groups.lua, a split
+-- of the note with `apart`), the same list is used group by group: the dead of a group
+-- go to the living of the list who are in that group.
+-- Not built: choosing who is worth a resurrection: everyone who dies counts.
 local _, ns = ...
 
 local BattleRes = {}
@@ -132,7 +134,13 @@ function BattleRes.Poll()
 		end
 	end
 	local me = ns.Notes.ShortName(ns.PlayerName())
-	Tell(BattleRes.Assign(BattleRes.List(running), dead, Charges())[me])
+	local order, died = BattleRes.List(running), dead
+	local split = ns.Groups.Now(running)
+	if split and split.apart then
+		local mine = ns.Groups.Of(split, me)
+		order, died = ns.Groups.Members(split, order, mine), ns.Groups.Members(split, dead, mine)
+	end
+	Tell(BattleRes.Assign(order, died, Charges())[me])
 end
 
 function BattleRes.Start(note)
@@ -230,6 +238,21 @@ function BattleRes:Refresh()
 	win.add:SetShown(author)
 	win.add:ClearAllPoints()
 	win.add:SetPoint("TOPLEFT", 16, -100 - math.max(#list, 1) * (ROW_H + 2))
+	-- While the raid is split into groups that cannot reach each other: who has whom.
+	local text = {}
+	for _, split in ipairs(ns.Groups.Splits(note)) do
+		if split.apart then
+			table.insert(text, "Split " .. ns.Groups.When(note, split) .. ":")
+			for g = 1, split.count do
+				local names = ns.Groups.Members(split, list, g)
+				for i, name in ipairs(names) do names[i] = ns.Notes.ShortName(name) end
+				table.insert(text, "   Group " .. g .. ": " .. (#names > 0 and table.concat(names, ", ") or "|cffff5555nobody to resurrect|r"))
+			end
+		end
+	end
+	win.groups:SetText(table.concat(text, "\n"))
+	win.groups:ClearAllPoints()
+	win.groups:SetPoint("TOPLEFT", 16, -134 - math.max(#list, 1) * (ROW_H + 2))
 end
 
 function BattleRes:Open(forNote)
@@ -268,6 +291,8 @@ function BattleRes:Open(forNote)
 			if #can + #others == 0 then root:CreateTitle("No more players in this note (see Players...)") end
 		end)
 		ns.Editor.Tip(win.add, "Add a player", "The note's players: druids, death knights, warlocks and paladins first, since they can resurrect in combat. Anyone can be added (an engineer, say).")
+		win.groups = W.Label(win, "", "GameFontDisableSmall")
+		win.groups:SetWidth(388)
 		W.Footer(win)
 		local close = W.Button(win, "Close", 90, 24, function() win:Hide() end)
 		close:SetPoint("BOTTOMRIGHT", -16, 14)

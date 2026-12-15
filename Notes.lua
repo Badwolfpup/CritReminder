@@ -838,6 +838,7 @@ function Notes.SwapPlayer(note, oldName, newPlayer)
 	end
 	-- Externals aimed at the old player follow to the new one, and their place in the
 	-- battle res order.
+	ns.Groups.Rename(note, oldName, new.name)
 	local short = Notes.ShortName(oldName)
 	for index, name in ipairs(note.res or {}) do
 		if Notes.ShortName(name) == short then note.res[index] = new.name end

@@ -2036,6 +2036,8 @@ local function RefreshHeader()
 	Block(header.authors, false)
 	header.battleRes:SetEnabled(true)
 	Block(header.battleRes, false)
+	header.groups:SetEnabled(true)
+	Block(header.groups, false)
 	header.addDefensives:SetEnabled(not locked and #ns.Notes.DamageCalls(tl, true) > 0)
 	header.send:SetShown(tl.kind == "note")
 	header.send:SetEnabled(not locked)
@@ -2572,7 +2574,14 @@ local function BuildTimelinesPanel(parent)
 	battleRes:SetPoint("LEFT", addDefensives, "RIGHT", 6, 0)
 	Tip(battleRes, "Battle res", "The order in which players resurrect in combat. When someone dies in the fight, the first living player of the list is told \"Res <name>\" at once. Sent with the note. Anyone can look; the note's authors change it.")
 	header.battleRes = battleRes
-	header.noteButtons = { addCd, addSupport, addEvent, addNoteText, players, authors, addDefensives, battleRes }
+	-- Where the raid splits into groups, and who goes where.
+	local groups = W.Button(center, "Groups...", 80, 22, function()
+		ns.Groups:Open(selectedTimeline)
+	end)
+	groups:SetPoint("LEFT", battleRes, "RIGHT", 6, 0)
+	Tip(groups, "Groups", "Where the raid splits into groups for a while: when, and which player goes to which group. Where the groups cannot reach each other, a battle res stays inside its group. Sent with the note. Anyone can look; the note's authors change it.")
+	header.groups = groups
+	header.noteButtons = { addCd, addSupport, addEvent, addNoteText, players, authors, addDefensives, battleRes, groups }
 	header.addSupport, header.authors, header.addDefensives = addSupport, authors, addDefensives
 	Tip(authors, "Authors", "Who may change and send this note: its owner and the co-authors the owner has ticked, for this note or for all of the owner's notes. Raid leader or assist is not enough.")
 	Tip(addDefensives, "Defensives for the boss's damage", "Lists the boss's windows of big damage, ticked where this note has a Defensive or Big defensive for everyone. Tick to add one, untick to take it away. Only for bosses with damage data.")
@@ -2583,7 +2592,7 @@ local function BuildTimelinesPanel(parent)
 		ns:Send("TIMELINES_CHANGED")
 		Editor:SelectTimeline(copy)
 	end)
-	header.copy:SetPoint("LEFT", battleRes, "RIGHT", 6, 0)
+	header.copy:SetPoint("LEFT", groups, "RIGHT", 6, 0)
 	header.copy:Hide()
 	Tip(header.copy, "My own copy", "This note belongs to someone else, so you cannot change it. This makes a copy that is yours: another note to everyone, with you as its owner.")
 

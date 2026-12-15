@@ -243,6 +243,18 @@ function Generate.Note(encounterID, difficultyID, players, groups, groupCount)
 		phases = phases, entries = {}, players = ns.Notes.CopyPlayers(players), length = 300,
 		author = ns.PlayerName(), fromPlanner = true,
 	}
+	-- The groups chosen on the page go with the note (Groups.lua).
+	if groups and (groupCount or 1) > 1 then
+		for _, known in ipairs(data.splits or {}) do
+			local split = { phase = known.phase, from = known.from, to = known.to, apart = true, of = {} }
+			ns.Groups.SetCount(split, groupCount)
+			for name, group in pairs(groups) do
+				if group <= split.count then ns.Groups.Set(split, name, group) end
+			end
+			timeline.splits = timeline.splits or {}
+			table.insert(timeline.splits, split)
+		end
+	end
 	timeline.key = (timeline.author or "?") .. "-generated-" .. encounterID .. "-" .. difficultyID .. "-" .. ns.NewId()
 	-- The phases as the kills have them; a note whose phases differ keeps one phase.
 	local same = #phases == #data.curve
