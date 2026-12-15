@@ -320,12 +320,21 @@ local function BuildBox(anchorX)
 	-- Only for a spell that is tracked.
 	local t = CreateFrame("Frame", nil, box)
 	t:SetPoint("TOPLEFT", 0, -216)
-	t:SetSize(560, 50)
+	t:SetSize(560, 80)
 	box.tracked = t
 	local trackedCaption = W.Caption(t, "WHEN IT IS TRACKED")
 	trackedCaption:SetPoint("TOPLEFT")
+	t.early = W.Stepper(t, "Early warning", 0, 30, 5, function()
+		local entry = Tracked()
+		return entry and ns.EarlySeconds(entry) or 0
+	end, function(value)
+		local entry = Tracked()
+		if entry then entry.early = value > 0 and value or nil end
+	end, function(value) return value == 0 and "Off" or (value .. " s") end)
+	t.early:SetPoint("TOPLEFT", 0, -20)
+	Tip(t.early, "Early warning", "A first heads-up this long before the spell is ready (\"Combustion in 10\"), ahead of the countdown.")
 	t.showLabel = W.Label(t, "With a spell above it:", "GameFontHighlightSmall")
-	t.showLabel:SetPoint("TOPLEFT", 0, -24)
+	t.showLabel:SetPoint("TOPLEFT", t.early, "BOTTOMLEFT", 0, -10)
 	t.show = W.MenuButton(t, 260, function()
 		local entry = Tracked()
 		for _, mode in ipairs(QUIET_MODES) do
@@ -592,13 +601,16 @@ function Cooldowns:Refresh()
 		row.say:SetText((part.say and canSay) and "Text + sound" or "Text only")
 	end
 	local entry = Tracked()
-	-- (The one setting left for a tracked spell is about the spells above it.)
-	local below = entry ~= nil and IndexOf("offensive", entry.spellID) > 1
-	box.tracked:SetShown(below)
+	box.tracked:SetShown(entry ~= nil)
 	local y = -216
-	if below then
-		box.tracked.show:Refresh()
-		y = y - 56
+	if entry then
+		local t = box.tracked
+		local below = IndexOf("offensive", entry.spellID) > 1
+		t.early.Refresh()
+		t.show:SetShown(below)
+		t.showLabel:SetShown(below)
+		t.show:Refresh()
+		y = y - (below and 86 or 56)
 	end
 	box.hear:ClearAllPoints()
 	box.hear:SetPoint("TOPLEFT", 0, y - 6)

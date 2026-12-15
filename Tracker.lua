@@ -656,7 +656,7 @@ local function RefreshWanted()
 		wanted[entry.spellID] = true
 		entry.with, entry.say = nil, nil -- (older data: Spell combos are gone)
 		entry.warn = nil -- (the countdown is set per spell on the Cooldowns tab since 2026-12-15)
-		entry.early, entry.label, entry.holdText = nil, nil, nil -- (their settings are gone, 2026-12-15)
+		entry.label, entry.holdText = nil, nil -- (their settings are gone, 2026-12-15)
 	end
 	RefreshActive()
 end
