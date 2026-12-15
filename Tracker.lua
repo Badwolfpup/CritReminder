@@ -500,9 +500,10 @@ local function Poll()
 			if due or s.shown or near then company, room = Company(id, s.expected, now) end
 			if company == "hidden" then
 				if s.shown then Hide(s) end -- a spell above it came close while it was counting down
-			elseif due and s.shown ~= "countdown" and not Planned(id, now) then
+			elseif (due or (near and not company and ns.Voice.Named(entry))) and s.shown ~= "countdown" and not Planned(id, now) then
 				s.entry = entry
-				if warn > 0 and remaining <= warn then
+				-- (With the name said ahead of the countdown the text comes with it.)
+				if warn > 0 and (remaining <= warn or not due) then
 					if s.shown then
 						ns.Display:SetPhase(entry, "countdown")
 					else
@@ -655,6 +656,7 @@ local function RefreshWanted()
 		wanted[entry.spellID] = true
 		entry.with, entry.say = nil, nil -- (older data: Spell combos are gone)
 		entry.warn = nil -- (the countdown is set per spell on the Cooldowns tab since 2026-12-15)
+		entry.early, entry.label, entry.holdText = nil, nil, nil -- (their settings are gone, 2026-12-15)
 	end
 	RefreshActive()
 end

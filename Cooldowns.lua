@@ -22,11 +22,6 @@ local LISTS = {
 	{ key = "big", title = "BIG DEFENSIVE", add = "+ Add" },
 	{ key = "defensive", title = "DEFENSIVE", add = "+ Add" },
 }
-local PREFIX_WORDS = {
-	{ key = "auto", name = "Cast for spells, Use for items" },
-	{ key = "cast", name = "Cast" },
-	{ key = "use", name = "Use" },
-}
 local SUFFIX_WORDS = {
 	{ key = "auto", name = "Cast for spells, Use for items" },
 	{ key = "cast", name = "Cast" },
@@ -123,7 +118,6 @@ end
 --- One line on a look, for the "about" text.
 function Cooldowns.Summary(look)
 	local parts = {}
-	if look.prefix.on then table.insert(parts, "word before") end
 	table.insert(parts, "name")
 	if look.count.on then table.insert(parts, look.count.seconds .. " s countdown") end
 	if look.suffix.on then table.insert(parts, "word at its time") end
@@ -312,54 +306,26 @@ local function BuildBox(anchorX)
 	local partsCaption = W.Caption(box, "WHAT A REMINDER IS MADE OF")
 	partsCaption:SetPoint("TOPLEFT", 0, -100)
 	box.parts = {}
-	box.parts.prefix = PartRow(box, "prefix", "Word before the name", -122, true)
-	box.parts.prefix.menu = WordMenu(box.parts.prefix, "prefix", PREFIX_WORDS)
-	box.parts.name = PartRow(box, "name", "Name", -150, false)
-	box.parts.count = PartRow(box, "count", "Countdown", -178, true)
+	box.parts.name = PartRow(box, "name", "Name", -122, false)
+	box.parts.count = PartRow(box, "count", "Countdown", -150, true)
 	box.parts.count.seconds = W.Stepper(box.parts.count, "", 1, 30, 1, function() return Shown().count.seconds end,
 		function(value) Mine().count.seconds = value end, function(value) return value .. " s" end)
 	box.parts.count.seconds:SetPoint("LEFT", 190 - 154, 0)
-	box.parts.suffix = PartRow(box, "suffix", "Word at its time", -206, true)
+	box.parts.suffix = PartRow(box, "suffix", "Word at its time", -178, true)
 	box.parts.suffix.menu = WordMenu(box.parts.suffix, "suffix", SUFFIX_WORDS)
-	Tip(box.parts.prefix.say, "Word before the name", "\"Text + sound\": the word is shown in front of the name and read out with it (\"Cast Combustion\"). \"Text only\": shown, not read out.")
-	Tip(box.parts.name.say, "Name", "The name is always shown. \"Text + sound\": it is also read out, just before the countdown so that you know what the numbers are for (with a sound effect instead of the voice: the effect is played when the text first shows). \"Text only\": not read out.")
+	Tip(box.parts.name.say, "Name", "The name is always shown. \"Text + sound\": it is also read out, just before the countdown so that you know what the numbers are for (\"Arcane Surge, in 5, 4, 3...\"), and the text comes on screen as it is said (with a sound effect instead of the voice: the effect is played when the text first shows). \"Text only\": not read out.")
 	Tip(box.parts.count.say, "Countdown", "\"Text + sound\": the numbers are shown and read out (the last five at most, see \"Count from\" under Preferences, Audio). \"Text only\": shown, not read out. Without the tick there is no countdown: the reminder comes at its time.")
 	Tip(box.parts.suffix.say, "Word at its time", "What is shown, and with \"Text + sound\" said, when the countdown reaches its end: Cast, Use or 0. With a sound effect instead of the voice the effect is played here.")
 
 	-- Only for a spell that is tracked.
 	local t = CreateFrame("Frame", nil, box)
-	t:SetPoint("TOPLEFT", 0, -244)
-	t:SetSize(560, 120)
+	t:SetPoint("TOPLEFT", 0, -216)
+	t:SetSize(560, 50)
 	box.tracked = t
 	local trackedCaption = W.Caption(t, "WHEN IT IS TRACKED")
 	trackedCaption:SetPoint("TOPLEFT")
-	t.early = W.Stepper(t, "Early warning", 0, 30, 5, function()
-		local entry = Tracked()
-		return entry and ns.EarlySeconds(entry) or 0
-	end, function(value)
-		local entry = Tracked()
-		if entry then entry.early = value > 0 and value or nil end
-	end, function(value) return value == 0 and "Off" or (value .. " s") end)
-	t.early:SetPoint("TOPLEFT", 0, -20)
-	Tip(t.early, "Early warning", "A first heads-up this long before the spell is ready (\"Combustion in 10\"), ahead of the countdown.")
-	local labelText = W.Label(t, "Shown as:", "GameFontHighlightSmall")
-	labelText:SetPoint("TOPLEFT", t.early, "BOTTOMLEFT", 0, -10)
-	t.label = W.EditBox(t, 240, function(text)
-		local entry = Tracked()
-		if entry then entry.label = text ~= "" and text or nil end
-	end)
-	t.label:SetPoint("LEFT", labelText, "LEFT", 150, 0)
-	local holdText = W.Label(t, "\"Don't use\" text:", "GameFontHighlightSmall")
-	holdText:SetPoint("TOPLEFT", labelText, "BOTTOMLEFT", 0, -14)
-	t.hold = W.EditBox(t, 240, function(text)
-		local entry = Tracked()
-		if not entry then return end
-		local default = ns.Tracker.DefaultHoldText(entry.spellID)
-		entry.holdText = (text ~= "" and text ~= default) and text or nil
-	end)
-	t.hold:SetPoint("LEFT", holdText, "LEFT", 150, 0)
 	t.showLabel = W.Label(t, "With a spell above it:", "GameFontHighlightSmall")
-	t.showLabel:SetPoint("TOPLEFT", holdText, "BOTTOMLEFT", 0, -14)
+	t.showLabel:SetPoint("TOPLEFT", 0, -24)
 	t.show = W.MenuButton(t, 260, function()
 		local entry = Tracked()
 		for _, mode in ipairs(QUIET_MODES) do
@@ -466,8 +432,8 @@ function Cooldowns.Test()
 	else
 		entry = { id = 1, kind = "spell", spellID = id or 365350 }
 	end
-	-- Time for the name before the countdown begins.
-	entry.time = ns.WarnSeconds(entry) + 4
+	-- A moment for the name before the countdown begins, and no more: nothing to wait for.
+	entry.time = ns.WarnSeconds(entry) + 2
 	testing = { id = "cooldowns-test", kind = "custom", name = "Test", length = entry.time + 5, entries = { entry } }
 	local window = _G["CritReminderEditor"]
 	reopen = window ~= nil and window:IsShown()
@@ -626,18 +592,13 @@ function Cooldowns:Refresh()
 		row.say:SetText((part.say and canSay) and "Text + sound" or "Text only")
 	end
 	local entry = Tracked()
-	box.tracked:SetShown(entry ~= nil)
-	local y = -244
-	if entry then
-		local t = box.tracked
-		t.early.Refresh()
-		t.label:SetValue(entry.label or "")
-		t.hold:SetValue(entry.holdText or ns.Tracker.DefaultHoldText(entry.spellID))
-		local index = IndexOf("offensive", entry.spellID)
-		t.show:SetShown(index > 1)
-		t.showLabel:SetShown(index > 1)
-		t.show:Refresh()
-		y = y - 136
+	-- (The one setting left for a tracked spell is about the spells above it.)
+	local below = entry ~= nil and IndexOf("offensive", entry.spellID) > 1
+	box.tracked:SetShown(below)
+	local y = -216
+	if below then
+		box.tracked.show:Refresh()
+		y = y - 56
 	end
 	box.hear:ClearAllPoints()
 	box.hear:SetPoint("TOPLEFT", 0, y - 6)
@@ -646,7 +607,7 @@ function Cooldowns:Refresh()
 	box.test:SetPoint("LEFT", box.hear, "RIGHT", 6, 0)
 	box.reset:SetPoint("LEFT", box.test, "RIGHT", 6, 0)
 	box.up:ClearAllPoints()
-	box.up:SetPoint("LEFT", box.reset, "RIGHT", 16, 0)
+	box.up:SetPoint("TOPLEFT", box.hear, "BOTTOMLEFT", 0, -8) -- a row of their own
 	box.down:ClearAllPoints()
 	box.down:SetPoint("LEFT", box.up, "RIGHT", 4, 0)
 	box.remove:ClearAllPoints()

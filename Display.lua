@@ -40,6 +40,8 @@ local function StyleLine(line)
 	local d = ns.db.display
 	line:SetSize(LINE_WIDTH, LineHeight())
 	line.name:SetFont(d.font, d.fontSize, d.fontOutline)
+	-- Room for a long name at a large size (it grows to the left of the centre).
+	line.name:SetWidth(math.max(LINE_WIDTH / 2 - 6, d.fontSize * 16))
 	line.number:SetFont(d.font, d.countdownSize, d.fontOutline)
 	local entry = line.entry
 	if entry and entry.kind == "text" and entry.color then
@@ -222,7 +224,10 @@ local function OnUpdate()
 				end
 			end
 			if not line.fired and not line.entry.noNumber then
-				line.number:SetText(string.format("%.1f", math.max(0, remaining)))
+				-- Shown when its name is said, a little ahead of the countdown: the number
+				-- waits until the countdown begins.
+				local waiting = line.phase == "countdown" and not line.preview and remaining > ns.WarnSeconds(line.entry) + 0.05
+				line.number:SetText(waiting and "" or string.format("%.1f", math.max(0, remaining)))
 			end
 		end
 	end

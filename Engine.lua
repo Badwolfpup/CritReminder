@@ -121,6 +121,14 @@ local function TickRun(run, fightTime)
 					ns.Voice.OnFire(entry)
 				end
 				ns.Speech.Forget(entry)
+			elseif phase == "queued" and not state and warn > 0 and ns.Voice.Named(entry) then
+				-- The name is being said ahead of the countdown: the text comes with it
+				-- (the number waits for the countdown; Display).
+				run.state[entry.id] = "countdown"
+				ns.Display:AddReminder(entry, expires, "countdown")
+				ns.PlayLookSound(entry, "name")
+			elseif phase == "queued" and state == "countdown" then
+				-- shown already, waiting for its countdown
 			elseif phase == "queued" then
 				queue[#queue + 1] = entry
 				queueStarts[#queueStarts + 1] = run.start + base

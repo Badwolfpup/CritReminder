@@ -653,6 +653,8 @@ ns.LOOK_WORDS = { cast = "Cast", use = "Use", zero = "0" }
 
 function ns.LookWord(entry, part)
 	if entry.kind ~= "spell" and entry.kind ~= "item" then return nil end
+	-- (No word before the name any more: the name is followed by "in 5"; the user, 2026-12-15.)
+	if part == "prefix" then return nil end
 	local p = ns.Look(entry)[part]
 	if not p.on then return nil end
 	local word = p.word

@@ -297,9 +297,19 @@ local function AheadPrefix(entry)
 end
 
 --- Say one countdown number with the configured source. `entry`: whose countdown it is.
-function Voice.SayNumber(n, entry)
+--- `first`: the number that follows the name is said as "in 5" ("Arcane Surge, in 5, 4...";
+--- the user, 2026-12-15).
+function Voice.SayNumber(n, entry, first)
 	local v = ns.db.voice
 	if v.mode == "off" then return end
+	if first and not (v.mode == "bigwigs" and Voice.HasBigWigs()) then
+		if v.mode ~= "tts" and not (entry and entry.voice == "tts") and ns.VoiceData and n <= ns.VoiceData.inTo then
+			local voice = Voice.RecordedVoice(entry)
+			if voice and PlayWord(voice, "in" .. n) then return end
+		end
+		Voice.Speak("in " .. n)
+		return
+	end
 	if v.mode == "bigwigs" and Voice.HasBigWigs() then
 		local sound = BigWigsAPI:GetCountdownSound(v.bigwigsVoice or DEFAULT_BIGWIGS_VOICE, n)
 		if sound then
@@ -344,9 +354,16 @@ function Voice.Tick(spoken, upcoming)
 	if v.mode == "off" or not look.count.say or Voice.NameSource(entry) == "off" then return end
 	local n = Voice.NextNumber(spoken[entry], upcoming.remaining, upcoming.from or v.from)
 	if n then
+		local first = spoken[entry] == nil and named[entry] ~= nil and now - named[entry] < NAMED_FOR
 		spoken[entry] = n
-		if now >= quietUntil - 0.2 then Voice.SayNumber(n, entry) end
+		if now >= quietUntil - 0.2 then Voice.SayNumber(n, entry, first) end
 	end
+end
+
+--- Was the name of `entry` just said ahead of its countdown? The text is shown from then.
+function Voice.Named(entry)
+	local at = named[entry]
+	return at ~= nil and GetTime() - at < NAMED_FOR
 end
 
 --- Early heads-up: "Combustion in 10".
@@ -520,8 +537,10 @@ function Voice.Test()
 			start = plan.length + NAME_GAP
 		end
 	end
+	from = math.min(from, ns.WarnSeconds(entry))
+	if not ns.Look(entry).count.say then from = 0 end
 	for i = from, 1, -1 do
-		C_Timer.After(start + from - i, function() Voice.SayNumber(i) end)
+		C_Timer.After(start + from - i, function() Voice.SayNumber(i, entry, i == from and start > 0) end)
 	end
 	C_Timer.After(start + from, function() Voice.OnFire(entry) end)
 end
