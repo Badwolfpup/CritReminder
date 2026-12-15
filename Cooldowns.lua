@@ -397,7 +397,7 @@ local function BuildBox(anchorX)
 	end)
 	box.hear = W.Button(box, "Hear it", 70, 22, function() Cooldowns.Hear() end)
 	box.test = W.Button(box, "Test it", 80, 22, function() Cooldowns.Test() end)
-	Tip(box.test, "Test it", "Shows this reminder on screen from start to end as in a fight: the text, the countdown and the sound. \"Stop test\" takes it away at once. Not while a timeline is running.")
+	Tip(box.test, "Test it", "Hides this window and shows this reminder on screen from start to end as in a fight: the text, the countdown and the sound. A small box with \"Stop test\" takes it away at once and brings the window back; so does the end of the reminder. Not while a timeline is running.")
 	Tip(box.up, "Earlier in the order", "Moves the spell one place towards the first. The first spell of a list that is ready is the one you are shown for a call, and of two that would be read out at the same time the one earlier in the list is.")
 	Tip(box.down, "Later in the order", "Moves the spell one place towards the last.")
 	Tip(box.remove, "Take off the list", "Takes the spell off this list. An offensive spell is then no longer tracked. Its settings here are kept, should you add it again.")
@@ -426,7 +426,26 @@ end
 --- Show the selected look on screen from start to end, as in a fight: a timeline of one
 --- entry run by the engine itself, so it is exactly what a fight gives. A second press
 --- ("Stop test") takes everything away at once.
-local testing
+--- While it runs the addon's window makes room, as for "Unlock & move": it hides and a
+--- small box with "Stop test" is left, which brings the window back.
+local testing, testBox, reopen
+local function TestBox()
+	if testBox then return testBox end
+	local W = ns.W
+	testBox = W.Panel(UIParent)
+	testBox:SetFrameStrata("DIALOG")
+	testBox:SetSize(300, 78)
+	testBox:SetPoint("TOP", UIParent, "TOP", 0, -90)
+	testBox:EnableMouse(true)
+	testBox.text = W.Label(testBox, "", "GameFontHighlightSmall")
+	testBox.text:SetPoint("TOPLEFT", 12, -10)
+	testBox.text:SetWidth(276)
+	testBox.stop = W.Button(testBox, "Stop test", 130, 24, function() ns.Engine:Stop("test") end, "primary")
+	testBox.stop:SetPoint("BOTTOM", 0, 10)
+	Cooldowns.testBox = testBox
+	return testBox
+end
+
 function Cooldowns.Testing()
 	return testing ~= nil
 end
@@ -450,14 +469,25 @@ function Cooldowns.Test()
 	-- Time for the name before the countdown begins.
 	entry.time = ns.WarnSeconds(entry) + 4
 	testing = { id = "cooldowns-test", kind = "custom", name = "Test", length = entry.time + 5, entries = { entry } }
+	local window = _G["CritReminderEditor"]
+	reopen = window ~= nil and window:IsShown()
+	if reopen then window:Hide() end
+	local _, name = ns.GetEntryDisplay(entry)
+	TestBox().text:SetText("This is how " .. (id and name or "a reminder") .. " is shown and sounds in a fight.")
+	testBox:Show()
 	ns.Engine:Start(testing, "custom")
-	Cooldowns:Refresh()
 end
 
 ns:OnInit(function()
 	ns:Listen("RUN_STOPPED", function(timeline)
 		if timeline ~= testing then return end
 		testing = nil
+		if testBox then testBox:Hide() end
+		if reopen and _G["CritReminderEditor"] then
+			reopen = false
+			_G["CritReminderEditor"]:Show()
+			ns.Editor:Refresh()
+		end
 		if panel and panel:IsShown() then Cooldowns:Refresh() end
 	end)
 end)
@@ -614,8 +644,6 @@ function Cooldowns:Refresh()
 	box.reset:ClearAllPoints()
 	box.test:ClearAllPoints()
 	box.test:SetPoint("LEFT", box.hear, "RIGHT", 6, 0)
-	box.test:SetText(testing and "Stop test" or "Test it")
-	box.test:SetSelected(testing ~= nil)
 	box.reset:SetPoint("LEFT", box.test, "RIGHT", 6, 0)
 	box.up:ClearAllPoints()
 	box.up:SetPoint("LEFT", box.reset, "RIGHT", 16, 0)
