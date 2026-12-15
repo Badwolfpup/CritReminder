@@ -382,8 +382,25 @@ end
 
 --- Left edge of an entry's marker (frame included): exactly on its time, so it lines
 --- up with the grid. The last ones stop at the right edge of the track.
+--- Where a row is drawn: at the player's own time for a row of a raid note that has
+--- one (Notes.OwnTime), else at its time.
+local function ShownTime(entry)
+	local tl = selectedTimeline
+	if tl and tl.kind == "note" and tl.key and ns.Notes.IsMine(entry) then
+		return ns.Notes.OwnTime(tl, entry) or entry.time
+	end
+	return entry.time
+end
+
+--- May this row be dragged in a note that is someone else's? Only to a time of the
+--- player's own, and only a row that applies to them (the user, 2026-12-15).
+local function OwnDrag(entry)
+	local tl = selectedTimeline
+	return tl ~= nil and tl.kind == "note" and ns.Notes.Locked(tl) and ns.Notes.IsMine(entry)
+end
+
 local function MarkerLeft(entry, width)
-	return ns.Clamp(entry.time * pps, 0, math.max(0, contentW - width)) - scrollX
+	return ns.Clamp(ShownTime(entry) * pps, 0, math.max(0, contentW - width)) - scrollX
 end
 
 local function PositionMarker(marker)
@@ -466,7 +483,7 @@ end
 local function ShowDragLabel(marker)
 	dragLabel:ClearAllPoints()
 	dragLabel:SetPoint("BOTTOM", marker, "TOP", 0, 2)
-	dragLabel.text:SetText(ns.FormatTime(marker.entry.time + Offset()))
+	dragLabel.text:SetText(ns.FormatTime(ShownTime(marker.entry) + Offset()))
 	dragLabel:SetWidth(dragLabel.text:GetStringWidth() + 12)
 	dragLabel:Show()
 end
@@ -475,7 +492,18 @@ local function Marker_OnDragUpdate(marker)
 	local cursorX = GetCursorPosition() / track:GetEffectiveScale()
 	local t = (cursorX - marker.grab - track:GetLeft() + scrollX) / pps
 	t = ns.Clamp(math.floor(t + 0.5), 0, ViewLength())
-	if t ~= marker.entry.time then
+	if marker.own then
+		-- Someone else's note: the row gets a time of the player's own, the note is untouched.
+		if t ~= ShownTime(marker.entry) then
+			ns.Notes.SetOwnTime(selectedTimeline, marker.entry, t)
+			marker.moved = true
+			PositionMarker(marker)
+			if detail.ownTime then
+				local own = ns.Notes.OwnTime(selectedTimeline, marker.entry)
+				detail.ownTime:SetValue(own and ns.FormatTime(own + Offset()) or "")
+			end
+		end
+	elseif t ~= marker.entry.time then
 		marker.entry.time = t
 		marker.moved = true
 		PositionMarker(marker)
@@ -521,7 +549,10 @@ local function Marker_OnMouseDown(marker, button)
 	if button ~= "LeftButton" then return end
 	GameTooltip:Hide()
 	Editor:SelectEntry(marker.entry, true)
-	if ns.Notes.Locked(selectedTimeline) then return end -- selected to look at, not moved
+	-- A note that is someone else's: selected to look at, not moved; a row of the player's
+	-- own can be dragged to a time of their own.
+	marker.own = OwnDrag(marker.entry)
+	if ns.Notes.Locked(selectedTimeline) and not marker.own then return end
 	marker.moved = false
 	-- Keep the marker under the cursor where it was grabbed; its left edge is its time.
 	local cursorX = GetCursorPosition() / track:GetEffectiveScale()
@@ -534,7 +565,7 @@ local function Marker_OnMouseUp(marker)
 	marker:SetScript("OnUpdate", nil)
 	dragLabel:Hide()
 	if marker.moved then
-		ns.SortEntries(selectedTimeline)
+		if not marker.own then ns.SortEntries(selectedTimeline) end
 		Editor:Refresh()
 	end
 end
@@ -543,8 +574,17 @@ local function Marker_OnEnter(marker)
 	if marker:GetScript("OnUpdate") then return end
 	local _, name = ns.GetEntryDisplay(marker.entry)
 	GameTooltip:SetOwner(marker, "ANCHOR_TOP")
-	GameTooltip:AddLine(ns.FormatTime(marker.entry.time + Offset()) .. "  " .. name, 1, 1, 1)
-	GameTooltip:AddLine("Drag to change time", 0.7, 0.7, 0.7)
+	local entry = marker.entry
+	local shown = ShownTime(entry)
+	GameTooltip:AddLine(ns.FormatTime(shown + Offset()) .. "  " .. name, 1, 1, 1)
+	if shown ~= entry.time then
+		GameTooltip:AddLine("Your own time. The note says " .. ns.FormatTime(entry.time + Offset()) .. ".", 0.7, 0.7, 0.7)
+	end
+	if OwnDrag(entry) then
+		GameTooltip:AddLine("Drag to set a time of your own: only you are reminded then", 0.7, 0.7, 0.7)
+	elseif not ns.Notes.Locked(selectedTimeline) then
+		GameTooltip:AddLine("Drag to change time", 0.7, 0.7, 0.7)
+	end
 	GameTooltip:Show()
 end
 
@@ -997,7 +1037,7 @@ local function RefreshTrack()
 	if revealEntry then
 		for _, entry in ipairs(entries) do
 			if entry == revealEntry then
-				local x = entry.time * pps
+				local x = ShownTime(entry) * pps
 				if x < scrollX then
 					scrollX = x - TICK_PX
 				elseif x + OUTER > scrollX + trackW then
@@ -2699,7 +2739,7 @@ function Editor.TrackState()
 	end
 	for _, m in ipairs(markers) do
 		if m:IsShown() then
-			state.markers[m.entry] = { lane = m.lane, row = m.row, left = m.left, mini = m.mini, band = m.band.label }
+			state.markers[m.entry] = { lane = m.lane, row = m.row, left = m.left, mini = m.mini, band = m.band.label, frame = m }
 		end
 	end
 	return state
