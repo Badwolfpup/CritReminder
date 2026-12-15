@@ -112,32 +112,82 @@ function Help.Has(page)
 	return Help.PAGES[page] ~= nil
 end
 
-local WIDTH = 640
+-- Three text sizes (the user, 2026-12-15: the text was small to read): the smallest is
+-- the game's small font, the others 3 and 6 points larger. The window grows with the
+-- text, so the lines break where they did; only a screen too small for it changes that.
+local WIDTH, HEIGHT = 640, 600
+local BODY, HEADING = 10, 12 -- points at the smallest size
+Help.SIZES = { { label = "Small", add = 0 }, { label = "Medium", add = 3 }, { label = "Large", add = 6 } }
 local win, content
 local lines = {}
 
-local function Line(index, template)
+local function Size()
+	local index = ns.db.editor.helpSize or 1
+	return Help.SIZES[index] and index or 1
+end
+
+--- Width and height of the window, and of the text column, at a text size.
+function Help.Measures(index)
+	local scale = (BODY + Help.SIZES[index].add) / BODY
+	local screenW, screenH = UIParent:GetWidth() or 0, UIParent:GetHeight() or 0
+	local width, height = WIDTH * scale, HEIGHT * scale
+	if screenW > 200 then width = math.min(width, screenW - 40) end
+	if screenH > 200 then height = math.min(height, screenH - 40) end
+	return math.floor(width), math.floor(height), math.floor(width) - 60
+end
+
+local function Line(index, points, column)
 	local line = lines[index]
 	if not line then
-		line = content:CreateFontString(nil, "OVERLAY", template)
+		line = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 		line:SetJustifyH("LEFT")
 		line:SetJustifyV("TOP")
 		line:SetWordWrap(true)
-		line:SetWidth(WIDTH - 60)
 		lines[index] = line
 	end
-	line:SetFontObject(template)
+	line:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", points, "")
+	line:SetWidth(column)
 	line:Show()
 	return line
 end
 
---- Open the walk through of `page` ("my", "note", "generate", "tracking", "priority").
+local function Layout()
+	local W = ns.W
+	local text = Help.PAGES[win.page]
+	local index = Size()
+	local add = Help.SIZES[index].add
+	local width, height, column = Help.Measures(index)
+	win:SetSize(width, height)
+	content:SetWidth(column)
+	for i, button in ipairs(win.sizes) do button:SetSelected(i == index) end
+	for _, line in ipairs(lines) do line:Hide() end
+	local y, used = 0, 0
+	for _, section in ipairs(text) do
+		used = used + 1
+		local heading = Line(used, HEADING + add, column)
+		heading:SetText(section[1])
+		heading:SetTextColor(W.C.gold[1], W.C.gold[2], W.C.gold[3])
+		heading:ClearAllPoints()
+		heading:SetPoint("TOPLEFT", 0, -y)
+		y = y + math.max(HEADING + add + 2, tonumber(heading:GetStringHeight()) or 0) + 6
+		used = used + 1
+		local body = Line(used, BODY + add, column)
+		body:SetText(section[2])
+		body:SetTextColor(W.C.soft[1], W.C.soft[2], W.C.soft[3])
+		body:ClearAllPoints()
+		body:SetPoint("TOPLEFT", 0, -y)
+		y = y + math.max(BODY + add + 2, tonumber(body:GetStringHeight()) or 0) + 18
+	end
+	content:SetHeight(y)
+end
+
+--- Open the walk through of `page` ("my", "note", "generate", "cooldowns").
 function Help:Open(page)
 	local W = ns.W
 	local text = Help.PAGES[page]
 	if not text then return end
 	if not win then
-		win = W.Window("CritReminderHelp", "Help", WIDTH, 600)
+		win = W.Window("CritReminderHelp", "Help", WIDTH, HEIGHT)
 		W.Over(win)
 		win:SetFrameStrata("DIALOG")
 		local scroll = CreateFrame("ScrollFrame", nil, win, "UIPanelScrollFrameTemplate")
@@ -150,29 +200,24 @@ function Help:Open(page)
 		W.Footer(win)
 		local close = W.Button(win, "Close", 80, 22, function() win:Hide() end)
 		close:SetPoint("BOTTOMRIGHT", -16, 14)
+		local label = W.Label(win, "Text size:", "GameFontDisableSmall")
+		label:SetPoint("BOTTOMLEFT", 16, 19)
+		win.sizes = {}
+		for i, def in ipairs(Help.SIZES) do
+			local button = W.Button(win, def.label, 70, 22, function()
+				ns.db.editor.helpSize = i
+				Layout()
+				win.scroll:SetVerticalScroll(0)
+			end)
+			button:SetPoint("BOTTOMLEFT", 80 + (i - 1) * 74, 14)
+			ns.Editor.Tip(button, "Text size", "How large the help text is. The window grows with the text, so the lines break in the same places. Remembered.")
+			win.sizes[i] = button
+		end
 		Help.win = win
 	end
 	win.title:SetText("Help - " .. text.title)
 	win.page = page
-	for _, line in ipairs(lines) do line:Hide() end
-	local y, used = 0, 0
-	for _, section in ipairs(text) do
-		used = used + 1
-		local heading = Line(used, "GameFontNormal")
-		heading:SetText(section[1])
-		heading:SetTextColor(W.C.gold[1], W.C.gold[2], W.C.gold[3])
-		heading:ClearAllPoints()
-		heading:SetPoint("TOPLEFT", 0, -y)
-		y = y + math.max(14, tonumber(heading:GetStringHeight()) or 14) + 6
-		used = used + 1
-		local body = Line(used, "GameFontHighlightSmall")
-		body:SetText(section[2])
-		body:SetTextColor(W.C.soft[1], W.C.soft[2], W.C.soft[3])
-		body:ClearAllPoints()
-		body:SetPoint("TOPLEFT", 0, -y)
-		y = y + math.max(12, tonumber(body:GetStringHeight()) or 12) + 18
-	end
-	content:SetHeight(y)
+	Layout()
 	win.scroll:SetVerticalScroll(0)
 	win:Show()
 end
