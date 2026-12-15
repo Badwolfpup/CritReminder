@@ -24,9 +24,10 @@
 --   note ran with this on, each addon sends the group a fingerprint of the plan it ended
 --   with ("B:<note key>:<fingerprint>:<rows changed>:<steps>"; "0" = nothing changed) and
 --   keeps its own plan and everyone's fingerprints in `db.backupLog` (the last 40
---   fights; written to the saved variables file at logout or /reload). The raid leader
---   and the note's authors are told in chat how many came to the same plan and who did
---   not; `/cr backuplog` prints the fights kept.
+--   fights; written to the saved variables file at logout or /reload). The fingerprint
+--   is an addon message: no player sees it. The note's authors and Backup.WATCHER get a
+--   line in their own chat frame (printed by their own addon, not sent) about how many
+--   came to the same plan and who did not; `/cr backuplog` prints the fights kept.
 -- Known limit: two players' clocks can differ by a moment, and on a boss whose phases
 -- follow its health a player without a boss mod is seconds off, so two addons can
 -- disagree about a row close to the death or to a change of phase.
@@ -181,7 +182,11 @@ end
 --
 
 Backup.KEEP = 40 -- fights kept in db.backupLog
-Backup.SUMMARY_WAIT = 15 -- seconds after the fight before the leader is told
+Backup.SUMMARY_WAIT = 15 -- seconds after the fight before the line is shown
+-- Who gets the line in chat about how the addons compare: the note's authors, and the
+-- addon's maker while it is being tried out (the user, 2026-12-15: the rest of the raid
+-- need not know; a raid leader who is not an author is not told either).
+Backup.WATCHER = "Badwolfpup"
 
 --- What differs between the plan as it stands and the note, as sorted lines, and a
 --- fingerprint of them ("0" when nothing differs).
@@ -284,7 +289,7 @@ local function Report(state)
 	fight.mine = { fingerprint = fingerprint, steps = steps, lines = lines }
 	fight.reports[Short(ns.PlayerName())] = { fingerprint = fingerprint, rows = #lines, steps = steps }
 	ns.Comms.Tell(("B:%s:%s:%d:%s"):format(note.key or "", fingerprint, #lines, steps:sub(1, 150)))
-	if UnitIsGroupLeader("player") or ns.Notes.IsAuthor(note) then
+	if Short(ns.PlayerName()) == Backup.WATCHER or ns.Notes.IsAuthor(note) then
 		C_Timer.After(Backup.SUMMARY_WAIT, function()
 			local text = Backup.SummaryText(fight)
 			if text then ns.Print("|cffff6060Healer backup:|r " .. text .. " /cr backuplog shows the fights kept.") end
