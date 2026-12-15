@@ -394,7 +394,7 @@ end
 ns.DEF_CATEGORIES = { "big", "defensive" }
 
 local function SortedDefensives()
-	local lists = { big = {}, defensive = {}, offensive = {} }
+	local lists = { big = {}, defensive = {} }
 	for _, group in ipairs(ns.Pickers.SpellGroups({ role = "d" })) do
 		for _, id in ipairs(group.ids) do
 			if ns.Pickers.HasRole(id, "b") then
@@ -416,7 +416,8 @@ function ns.DefLists()
 	local specID = ns.GetSpecID() or 0
 	local saved = ns.db.defPriority[specID]
 	if saved then
-		saved.big, saved.defensive, saved.offensive = saved.big or {}, saved.defensive or {}, saved.offensive or {}
+		saved.big, saved.defensive = saved.big or {}, saved.defensive or {}
+		saved.offensive = nil -- (a list of its own for Use CDs, gone 2026-12-15: the tracked spells are it)
 		return saved
 	end
 	local fresh = SortedDefensives()
@@ -425,7 +426,7 @@ function ns.DefLists()
 end
 
 function ns.DefPriority(category)
-	return ns.DefLists()[(category == "big" or category == "offensive") and category or "defensive"]
+	return ns.DefLists()[category == "big" and "big" or "defensive"]
 end
 
 --- Which list a spell or item is in ("big" / "defensive"), or nil.
@@ -451,12 +452,6 @@ end
 function ns.DefRemove(id, category)
 	local lists = ns.DefLists()
 	ns.db.defPriority[ns.GetSpecID() or 0] = lists
-	if category == "offensive" then
-		for index, other in ipairs(lists.offensive) do
-			if other == id then table.remove(lists.offensive, index) return end
-		end
-		return
-	end
 	local was, at = ns.DefListOf(id)
 	if was then table.remove(lists[was], at) end
 end
@@ -468,7 +463,9 @@ function ns.DefOrder(category)
 	local big, small = ns.DefPriority("big"), ns.DefPriority("defensive")
 	local order = {}
 	if category == "offensive" then
-		for _, id in ipairs(ns.DefPriority("offensive")) do table.insert(order, id) end
+		-- Use CDs: the spells the player tracks, in their order (the user, 2026-12-15: a
+		-- list of its own for it was the same spells once more).
+		for _, entry in ipairs(ns.Tracker.List()) do table.insert(order, entry.spellID) end
 	elseif category == "big" then
 		for _, id in ipairs(big) do table.insert(order, id) end
 		for _, id in ipairs(small) do table.insert(order, id) end
@@ -537,9 +534,147 @@ end
 ns.MAX_WARN = 60
 ns.MAX_EARLY = 120
 
+--------------------------------------------------------------------------------
+-- How a cooldown is shown and read out: its "look" (the Cooldowns tab; the user's design,
+-- 2026-12-15). One default, and a look of its own per spell or item where the player set
+-- one (per spec, `ns.db.looks[specID][id]`; an item is minus its ID, as in the defensive
+-- lists). It holds wherever the spell is shown: tracked automatically, in an own timeline
+-- or from a raid note. What an entry has set for itself (`entry.warn`, `entry.voice`,
+-- `entry.phrase`, `entry.sound`) still comes first.
+--   sound  = "voice" (read out), "effect" (a sound effect instead of the voice, when the
+--            text first shows and at its time) or "none"
+--   voice  = a recorded voice or "tts" (nil: the default of the Audio tab)
+--   effect = a sound key (ns.GetSounds)
+--   prefix = { on, word = "auto" / "cast" / "use", say }: a word before the name
+--   name   = { say }: the name is always shown; `say` = also read out
+--   count  = { on, seconds, say }: the countdown, and how long
+--   suffix = { on, word = "auto" / "cast" / "use" / "zero", say }: a word at its time
+-- `say` on a part: "Text + sound" (true) or "Text" (false).
+
+ns.LOOK_EFFECT = "RAID_WARNING"
+
+local function FreshLook()
+	return {
+		sound = "voice",
+		prefix = { on = false, word = "auto", say = true },
+		name = { say = true },
+		count = { on = true, seconds = 5, say = true },
+		suffix = { on = true, word = "auto", say = true },
+	}
+end
+
+local function CopyLook(look)
+	local copy = {}
+	for key, value in pairs(look) do
+		if type(value) == "table" then
+			copy[key] = {}
+			for k, v in pairs(value) do copy[key][k] = v end
+		else
+			copy[key] = value
+		end
+	end
+	return copy
+end
+
+local function FillLook(look)
+	local fresh = FreshLook()
+	look.sound = look.sound or fresh.sound
+	for _, part in ipairs({ "prefix", "name", "count", "suffix" }) do
+		look[part] = look[part] or fresh[part]
+		local own, usual = look[part], fresh[part]
+		if type(own) == "table" and type(usual) == "table" then
+			for key, value in pairs(usual) do
+				if own[key] == nil then own[key] = value end
+			end
+		end
+	end
+	return look
+end
+
+--- The look a spell gets when it has none of its own (the "Default" row).
+function ns.DefaultLook()
+	if not ns.db.look then
+		ns.db.look = FreshLook()
+		ns.db.look.count.seconds = ns.db.display.warnTime or 5
+	end
+	return FillLook(ns.db.look)
+end
+
+--- What an entry is, for its look: a spell ID, minus an item ID, or nil (texts).
+function ns.LookID(entry)
+	if entry.kind == "spell" then
+		if ns.IsDefensive(entry) then
+			local pick = ns.picked[entry]
+			return (pick ~= false and pick) or entry.spellID
+		end
+		return entry.spellID
+	elseif entry.kind == "item" and entry.itemID then
+		return -entry.itemID
+	end
+end
+
+--- The look the player set for a spell or item of the current spec, or nil.
+function ns.OwnLook(id)
+	local looks = ns.db.looks and ns.db.looks[ns.GetSpecID() or 0]
+	local look = looks and id and looks[id]
+	return look and FillLook(look) or nil
+end
+
+function ns.LookOf(id)
+	return ns.OwnLook(id) or ns.DefaultLook()
+end
+
+function ns.Look(entry)
+	return ns.LookOf(ns.LookID(entry))
+end
+
+--- The spell's own look, made from the default the first time (to change it).
+function ns.EditLook(id)
+	local own = ns.OwnLook(id)
+	if own then return own end
+	ns.db.looks = ns.db.looks or {}
+	local specID = ns.GetSpecID() or 0
+	ns.db.looks[specID] = ns.db.looks[specID] or {}
+	own = FillLook(CopyLook(ns.DefaultLook()))
+	ns.db.looks[specID][id] = own
+	return own
+end
+
+--- Back to the default.
+function ns.ClearLook(id)
+	local looks = ns.db.looks and ns.db.looks[ns.GetSpecID() or 0]
+	if looks then looks[id] = nil end
+end
+
+--- "Cast", "Use" or "0": the word of a part ("prefix" / "suffix") of the entry's look as
+--- text, or nil when the part is off.
+ns.LOOK_WORDS = { cast = "Cast", use = "Use", zero = "0" }
+
+function ns.LookWord(entry, part)
+	if entry.kind ~= "spell" and entry.kind ~= "item" then return nil end
+	local p = ns.Look(entry)[part]
+	if not p.on then return nil end
+	local word = p.word
+	if word == "auto" then
+		local id = ns.LookID(entry)
+		word = (entry.kind == "item" or (id and id < 0)) and "use" or "cast"
+	end
+	return ns.LOOK_WORDS[word] and word or nil
+end
+
+--- The sound effect of an entry's look at one of its two moments: "name" (the text first
+--- shows) or "suffix" (its time). Nothing with the voice, and nothing with "none".
+function ns.PlayLookSound(entry, part)
+	local look = ns.Look(entry)
+	if look.sound ~= "effect" or not look[part].say then return end
+	if part == "suffix" and not look.suffix.on then return end
+	ns.PlaySoundKey(look.effect or ns.LOOK_EFFECT)
+end
+
 function ns.WarnSeconds(entry)
-	if entry.warn == nil then return ns.db.display.warnTime or 0 end
-	return entry.warn
+	if entry.warn ~= nil then return entry.warn end
+	local count = ns.Look(entry).count
+	return count.on and count.seconds or 0
 end
 
 function ns.EarlySeconds(entry)

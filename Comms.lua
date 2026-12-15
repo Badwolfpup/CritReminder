@@ -211,7 +211,7 @@ local function ReceiveNote(text, sender)
 		return
 	end
 	local saved, updated = ns.ImportExport.Commit(timeline, true)
-	ns.Print(string.format("%s raid note \"%s\" from %s. Your spells for its calls follow Preferences, CD priority in /cr.",
+	ns.Print(string.format("%s raid note \"%s\" from %s. Your spells for its calls follow the Cooldowns tab in /cr.",
 		updated and "Updated" or "Received", saved.name, DisplayName(sender)))
 	-- Tell the leader right away if this player cannot do what the note plans (e.g.
 	-- after being swapped in), without waiting for the next ready check.
@@ -456,8 +456,8 @@ end
 
 --- A note with a "Use CDs" for this player counts on their automatic tracking, which saves
 --- the tracked spells for it. Why that will not happen, per such note:
---- { note, reason }: "off" = tracking is switched off for the note's raid difficulty,
---- "none" = the player tracks no spell at all (one is enough: tracked spells are offensive).
+--- { note, reason }: "none" = the player has no offensive cooldown on the Cooldowns tab
+--- (one is enough).
 function Comms.CheckMyTracking(notes)
 	local me, role = ns.PlayerName(), ns.Notes.MyRole()
 	local problems = {}
@@ -467,9 +467,8 @@ function Comms.CheckMyTracking(notes)
 			if e.kind == "event" and e.event == "offensive" and ns.Notes.AppliesTo(e, me, role) then called = true end
 		end
 		if called then
-			if not ns.Tracker.IsOn(ns.Tracker.RaidContext(note.difficultyID)) then
-				table.insert(problems, { note = note, reason = "off" })
-			elseif #ns.Tracker.List() == 0 then
+			-- (Where tracking is switched off the spells are still saved for a Use CDs.)
+			if #ns.Tracker.List() == 0 then
 				table.insert(problems, { note = note, reason = "none" })
 			end
 		end
@@ -480,8 +479,7 @@ end
 --- who = nil means "You".
 local function TrackingText(who, reason, noteName)
 	local subject = who and (who .. " has") or "You have"
-	local what = reason == "off" and "automatic CD tracking switched off for this raid difficulty"
-		or "no automatically tracked offensive cooldown"
+	local what = "no offensive cooldown on the Cooldowns tab"
 	return string.format("%s %s. \"%s\" has Use CDs events that count on it.", subject, what, noteName)
 end
 
@@ -489,7 +487,7 @@ local function ReportTracking(notes)
 	local channel = GroupChannel()
 	for _, p in ipairs(Comms.CheckMyTracking(notes)) do
 		ns.Print("|cffff6060Raid note:|r " .. TrackingText(nil, p.reason, p.note.name)
-			.. " Set it under Preferences > Auto tracking.")
+			.. " Add one on the Cooldowns tab.")
 		if channel then
 			Queue(channel, string.format("T:%s:%s:%s", p.note.author or "", p.reason, (p.note.name:gsub("[:\r\n]", " "))))
 		end

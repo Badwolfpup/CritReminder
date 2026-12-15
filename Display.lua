@@ -241,6 +241,24 @@ end
 -- Public API (used by the engine)
 --
 
+--- The name of a line: the entry's name, after the word its look puts before it ("Cast").
+local function LineName(entry)
+	local _, name = ns.GetEntryDisplay(entry)
+	if entry.hold or entry.noNumber then return name end
+	local word = ns.LookWord(entry, "prefix")
+	if word and ns.IsDefensive(entry) and (ns.picked[entry] == false or not (ns.picked[entry] or entry.spellID)) then word = nil end
+	return word and (ns.LOOK_WORDS[word] .. " " .. name) or name
+end
+
+--- What a line shows at its time: the "now" text, or the word of the entry's look
+--- ("Cast", "Use", "0"); nothing when the look has no word there.
+local function NowText(entry)
+	if entry.noNumber then return "" end
+	if entry.kind ~= "spell" and entry.kind ~= "item" then return ns.db.display.nowText end
+	local word = ns.LookWord(entry, "suffix")
+	return word and ns.LOOK_WORDS[word] or ""
+end
+
 --- Show a text line counting down to `expires` (a GetTime() value).
 --- `phase` is "early" (dimmed heads-up) or "countdown".
 function Display:AddReminder(entry, expires, phase, isPreview, previewWarn)
@@ -253,8 +271,7 @@ function Display:AddReminder(entry, expires, phase, isPreview, previewWarn)
 	line.preview = isPreview
 	line.previewWarn = previewWarn or 0
 	StyleLine(line) -- sets fonts; SetText errors on a FontString without one
-	local _, name = ns.GetEntryDisplay(entry)
-	line.name:SetText(name)
+	line.name:SetText(LineName(entry))
 	StyleLine(line) -- again: the icon sits left of the text, whose width is known only now
 	line.number:SetText(entry.noNumber and "" or string.format("%.1f", math.max(0, expires - GetTime())))
 	table.insert(lines, line)
@@ -267,8 +284,7 @@ end
 function Display:UpdateReminder(entry)
 	local line = FindLine(entry)
 	if not line or line.fired then return end
-	local _, name = ns.GetEntryDisplay(entry)
-	line.name:SetText(name)
+	line.name:SetText(LineName(entry))
 	StyleLine(line)
 end
 
@@ -290,7 +306,7 @@ function Display:FireReminder(entry)
 	StyleLine(line)
 	-- Text-only entries (raid-note "Don't use" warnings) stay up longer and show no now-text.
 	line.hideAt = GetTime() + (entry.showFor or d.nowDuration)
-	line.number:SetText(entry.noNumber and "" or d.nowText)
+	line.number:SetText(NowText(entry))
 	if d.flashOnNow and not entry.noNumber then
 		line.flash:Play()
 	end

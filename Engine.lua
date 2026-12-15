@@ -21,7 +21,6 @@ local Engine = {}
 ns.Engine = Engine
 
 local UPDATE_INTERVAL = 0.05
-local NOTE_SPEECH_HOLD = 2 -- seconds own speech stays quiet after the note spoke
 local ticker = CreateFrame("Frame")
 
 -- Active runs: { timeline, entries, source, isNote, start, lastTime,
@@ -31,11 +30,16 @@ local runs = {}
 local stageCount = 1 -- phases begun in this fight (shared by all runs)
 local sinceUpdate = 0
 local queue, queueStarts = {}, {} -- reused every tick
-local noteSpokeAt = -math.huge
 
+local NAME_AHEAD = 3 -- seconds before a countdown that its name may begin
+
+--- The sound at an entry's time: its own if it has one, else the sound effect of its look.
 local function EntrySound(entry)
-	if entry.sound ~= nil then return entry.sound end
-	return ns.db.sound.atZero
+	if entry.sound ~= nil then
+		ns.PlaySoundKey(entry.sound)
+	else
+		ns.PlayLookSound(entry, "suffix")
+	end
 end
 
 --- Does a phase of this run still wait for the boss mod? Not when every phase between
@@ -47,11 +51,10 @@ local function Waits(run, phase)
 	return false
 end
 
---- Process one run. `quiet` = own (non-note) speech must stay silent this tick.
---- Returns the soonest entry in its countdown and its remaining time.
-local function TickRun(run, fightTime, quiet)
+--- Process one run. Returns the soonest entry in its countdown that is read out, and its
+--- remaining time. Who is read out when two come close: ns.Speech (Voice.lua).
+local function TickRun(run, fightTime)
 	local soonest, soonestRemaining
-	local speak = not quiet
 	-- A phase on a timer starts by itself, boss mod or not.
 	while run.fixed[run.phase + 1] and fightTime >= run.phaseStart[run.phase + 1] do
 		run.phase = run.phase + 1
@@ -78,6 +81,8 @@ local function TickRun(run, fightTime, quiet)
 			-- shown on screen and the sound effects stay exactly on time.
 			local lead = ns.Voice.Lead(entry)
 			local early = ns.EarlySeconds(entry)
+			if remaining < 60 then ns.Speech.Offer(entry, expires, 0) end
+			local speak = remaining > 60 or ns.Speech.MaySpeak(entry, expires)
 			run.said = run.said or { name = {}, early = {} }
 			-- A defensive shows the first spell of its list that is ready; the choice
 			-- follows the cooldowns from just before it is first shown until its time.
@@ -93,12 +98,17 @@ local function TickRun(run, fightTime, quiet)
 				if remaining <= lead and not run.said.name[entry.id] then
 					run.said.name[entry.id] = true
 					ns.Voice.OnFire(entry)
-					if run.isNote then noteSpokeAt = GetTime() end
 				elseif early > 0 and phase == "queued" and remaining <= early + lead and not run.said.early[entry.id] then
 					run.said.early[entry.id] = true
 					ns.Voice.OnEarly(entry, early)
-					if run.isNote then noteSpokeAt = GetTime() end
 				end
+			end
+			-- The one whose name and numbers are said: from a little before its countdown,
+			-- so that the name ends as the numbers begin (Voice.Tick).
+			local warn = ns.WarnSeconds(entry)
+			if speak and remaining > 0 and warn > 0 and remaining <= warn + NAME_AHEAD
+				and (not soonest or remaining < soonestRemaining) then
+				soonest, soonestRemaining = entry, remaining
 			end
 			if phase == "now" then
 				if not state then
@@ -106,11 +116,11 @@ local function TickRun(run, fightTime, quiet)
 				end
 				run.state[entry.id] = "fired"
 				ns.Display:FireReminder(entry)
-				ns.PlaySoundKey(EntrySound(entry))
+				EntrySound(entry)
 				if speak and not run.said.name[entry.id] then
 					ns.Voice.OnFire(entry)
-					if run.isNote then noteSpokeAt = GetTime() end
 				end
+				ns.Speech.Forget(entry)
 			elseif phase == "queued" then
 				queue[#queue + 1] = entry
 				queueStarts[#queueStarts + 1] = run.start + base
@@ -118,17 +128,13 @@ local function TickRun(run, fightTime, quiet)
 				if not state then
 					run.state[entry.id] = phase
 					ns.Display:AddReminder(entry, expires, phase)
-					ns.PlaySoundKey(ns.db.sound.atWarn)
+					ns.PlayLookSound(entry, "name")
 					if phase == "early" and speak and not run.said.early[entry.id] then
 						ns.Voice.OnEarly(entry, remaining)
-						if run.isNote then noteSpokeAt = GetTime() end
 					end
 				elseif state == "early" and phase == "countdown" then
 					run.state[entry.id] = "countdown"
 					ns.Display:SetPhase(entry, "countdown")
-				end
-				if phase == "countdown" and (not soonest or remaining < soonestRemaining) then
-					soonest, soonestRemaining = entry, remaining
 				end
 			end
 		end
@@ -158,28 +164,16 @@ local function OnUpdate(_, elapsed)
 	local now = GetTime()
 	for i = #queue, 1, -1 do queue[i], queueStarts[i] = nil, nil end
 
-	-- Note runs first: they decide whether own speech must stay quiet.
-	local noteSoonest, noteRemaining, ownSoonest, ownRemaining, ownFrom
+	local soonest, remaining, ownFrom
 	for _, run in ipairs(runs) do
-		if run.isNote then
-			local e, r = TickRun(run, now - run.start, false)
-			if e and (not noteSoonest or r < noteRemaining) then noteSoonest, noteRemaining = e, r end
-		end
-	end
-	local quiet = noteSoonest ~= nil or (now - noteSpokeAt) < NOTE_SPEECH_HOLD
-	for _, run in ipairs(runs) do
-		if not run.isNote then
-			local e, r = TickRun(run, now - run.start, quiet)
-			if e and (not ownSoonest or r < ownRemaining) then ownSoonest, ownRemaining = e, r end
-		end
+		local entry, left = TickRun(run, now - run.start)
+		if entry and (not soonest or left < remaining) then soonest, remaining = entry, left end
 	end
 
 	SortQueue()
 	ns.Display:SetQueue(queue, queueStarts)
 
 	-- Spoken numbers only during an entry's countdown, never from further out than it.
-	local soonest, remaining = noteSoonest, noteRemaining
-	if not soonest and not quiet then soonest, remaining = ownSoonest, ownRemaining end
 	Engine.counting = soonest ~= nil -- the tracker keeps its own spoken numbers quiet meanwhile
 	if soonest then
 		ownFrom = math.min(ns.db.voice.from, ns.WarnSeconds(soonest))
@@ -270,6 +264,7 @@ function Engine:Stop(reason)
 	ticker:SetScript("OnUpdate", nil)
 	ns.Display:ClearReminders()
 	for entry in pairs(ns.picked) do ns.picked[entry] = nil end
+	if #runs == 0 then ns.Speech.Reset() end
 	for _, run in ipairs(stopped) do
 		ns:Send("RUN_STOPPED", run.timeline, reason)
 	end

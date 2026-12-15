@@ -36,7 +36,6 @@ Choices.lua
 Editor.lua
 Settings.lua
 Audio.lua
-AutoTrack.lua
-DefPriority.lua
+Cooldowns.lua
 Diagnostics.lua
 Minimap.lua

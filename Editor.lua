@@ -31,7 +31,7 @@ local RULER_H = 16
 local LIST_ROW_H = 22
 local TEXT_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 
-local frame, timelinesPanel, settingsPanel, audioPanel, aboutPanel, generatePanel, trackingPanel, priorityPanel, emptyHint
+local frame, timelinesPanel, settingsPanel, audioPanel, aboutPanel, generatePanel, cooldownsPanel, emptyHint
 ---@type Frame
 local rightPanel
 -- The track's view: its width follows the window; zooming in makes the content
@@ -1277,7 +1277,11 @@ end
 
 --- `seconds`: 0 = no countdown, nil = the default from the settings.
 local function SetWarn(entry, seconds)
-	local countdown = seconds or ns.db.display.warnTime or 0
+	local own = entry.warn
+	entry.warn = nil
+	local usual = ns.WarnSeconds(entry) -- from the Cooldowns tab
+	entry.warn = own
+	local countdown = seconds or usual
 	if entry.early and countdown > 0 and entry.early <= countdown then
 		DetailError("The countdown must be shorter than the early warning (less than " .. entry.early .. " s).")
 	else
@@ -1363,10 +1367,10 @@ local function RefreshDetail()
 		end
 		local usual = ns.DefOrder(mine)
 		detail.mineLabel:SetText(mine == "offensive" and "Your cooldown for this Use CDs:" or "Your defensive for this event:")
-		detail.mineHint:SetText(#own > 0 and "These first, then your usual order (Preferences, CD priority). Right-click takes one away."
+		detail.mineHint:SetText(#own > 0 and "These first, then your usual order (the Cooldowns tab). Right-click takes one away."
 			or (#usual > 0 and ("Nothing chosen here: your usual order, first " .. (select(2, ns.DefDisplay(usual[1])) or "?")
-				.. " (Preferences, CD priority).")
-			or "Nothing chosen and nothing under Preferences, CD priority: you are shown the text."))
+				.. " (the Cooldowns tab).")
+			or "Nothing chosen and nothing on the Cooldowns tab: you are shown the text."))
 	end
 
 	Row(detail.timeRow, not auto, 22, 12)
@@ -1386,7 +1390,7 @@ local function RefreshDetail()
 	detail.warnBox:SetValue((entry.warn and entry.warn > 0) and tostring(entry.warn) or "")
 	detail.warnBox:SetShown(entry.warn ~= 0)
 	detail.warnHint:SetShown(entry.warn ~= 0)
-	detail.warnHint:SetText("s (empty = " .. (ns.db.display.warnTime or 0) .. ")")
+	detail.warnHint:SetText("s (empty = as on the Cooldowns tab)")
 	local hasError = detailError ~= nil and detailErrorEntry == entry
 	Row(detail.error, hasError, 28, 6)
 	if hasError then detail.error:SetText(detailError) end
@@ -1681,7 +1685,7 @@ local function BuildDetail(parent)
 			ns.PlaySoundKey(key)
 			detail.sound:Refresh()
 		end
-		root:CreateRadio("Default (" .. ns.GetSoundName(ns.db.sound.atZero) .. ")", function() return selectedEntry.sound == nil end,
+		root:CreateRadio("Default (as on the Cooldowns tab)", function() return selectedEntry.sound == nil end,
 			function() selectedEntry.sound = nil detail.sound:Refresh() end)
 		for _, sound in ipairs(ns.GetSounds()) do
 			root:CreateRadio(sound.name, isSel, set, sound.key)
@@ -2532,16 +2536,19 @@ local function BuildAboutPanel(parent)
 end
 
 local PREFS_TOP = 72 -- the sections' pages start under their row of small tabs
-local PREFS = { settings = true, audio = true, tracking = true, priority = true, about = true }
+local PREFS = { settings = true, audio = true, about = true }
 local shownTab
 
---- Pages: "my" and "note" (the editor, with the list on the left filtered), "generate"
---- (GenerateTab.lua) and the sections of Preferences: "settings", "audio", "about"
---- ("prefs" = the section last looked at).
+--- Pages: "cooldowns" (Cooldowns.lua), "my" and "note" (the editor, with the list on the
+--- left filtered), "generate" (GenerateTab.lua) and the sections of Preferences:
+--- "settings", "audio", "about" ("prefs" = the section last looked at).
 ShowTab = function(name)
-	if name == "prefs" then name = ns.db.editor.prefs or "settings" end
-	if name == "spells" then name = "tracking" end -- (Spell combos is gone)
+	if name == "prefs" then
+		-- (A section that is gone, such as the ones that became the Cooldowns tab: the first.)
+		name = PREFS[ns.db.editor.prefs] and ns.db.editor.prefs or "settings"
+	end
 	if PREFS[name] then ns.db.editor.prefs = name end
+	if name == "cooldowns" or name == "my" or name == "note" then ns.db.editor.opened = name end
 	local editor = name == "my" or name == "note"
 	if editor and name ~= sidebarMode then
 		-- Each of the two tabs remembers what was selected in it.
@@ -2564,10 +2571,10 @@ ShowTab = function(name)
 	timelinesPanel:SetShown(editor)
 	settingsPanel:SetShown(name == "settings")
 	audioPanel:SetShown(name == "audio")
-	trackingPanel:SetShown(name == "tracking")
-	priorityPanel:SetShown(name == "priority")
+	cooldownsPanel:SetShown(name == "cooldowns")
 	aboutPanel:SetShown(name == "about")
 	generatePanel:SetShown(name == "generate")
+	frame.tabCooldowns.line:SetShown(name == "cooldowns")
 	frame.tabMy.line:SetShown(name == "my")
 	frame.tabNote.line:SetShown(name == "note")
 	frame.tabGen.line:SetShown(name == "generate")
@@ -2577,8 +2584,7 @@ ShowTab = function(name)
 		button:SetSelected(key == name)
 	end
 	if editor then Editor:Refresh() end
-	if name == "tracking" then ns.AutoTrack:Refresh() end
-	if name == "priority" then ns.DefPriority_UI:Refresh() end
+	if name == "cooldowns" then ns.Cooldowns:Refresh() end
 	if name == "audio" then ns.Audio:Refresh() end
 	if name == "settings" then ns.Settings:Refresh() end
 	if name == "generate" then ns.GenerateTab:Refresh() end
@@ -2690,8 +2696,11 @@ local function Build()
 		tab.line:SetColorTexture(W.C.accent[1], W.C.accent[2], W.C.accent[3], 1)
 		return tab
 	end
+	frame.tabCooldowns = Tab("Cooldowns", 90, "cooldowns")
+	frame.tabCooldowns:SetPoint("LEFT", frame.titleBar, "LEFT", 130, 0)
+	Tip(frame.tabCooldowns, "Cooldowns", "Your offensive cooldowns, big defensives and defensives for this spec, in your own order, and how each spell is shown and read out. The offensive ones are tracked: you are reminded when they come back. The lists also decide which spell you are shown when a raid note calls Use CDs, Big defensive or Defensive.")
 	frame.tabMy = Tab("My Timeline", 100, "my")
-	frame.tabMy:SetPoint("LEFT", frame.titleBar, "LEFT", 130, 0)
+	frame.tabMy:SetPoint("LEFT", frame.tabCooldowns, "RIGHT", 4, 0)
 	Tip(frame.tabMy, "My Timeline", "Your own reminders: target dummy, custom and boss timelines. Only you see them; nothing here is sent to anyone.")
 	frame.tabNote = Tab("Raid Note", 90, "note")
 	frame.tabNote:SetPoint("LEFT", frame.tabMy, "RIGHT", 4, 0)
@@ -2701,11 +2710,11 @@ local function Build()
 	Tip(frame.tabGen, "Generate Note", "For the raid leader: a first draft of a raid note for a boss, planned from how ordinary raids that killed it place their healing and raid cooldowns. You choose the players and, where the raid splits up, who is in which group.")
 	frame.tabPrefs = Tab("Preferences", 100, "prefs")
 	frame.tabPrefs:SetPoint("LEFT", frame.tabGen, "RIGHT", 4, 0)
-	Tip(frame.tabPrefs, "Preferences", "How reminders look and sound, the spells you track automatically, your order of spells for the raid's calls, and about the addon.")
+	Tip(frame.tabPrefs, "Preferences", "How reminders look on screen, the voices and their loudness, and about the addon.")
 	-- The sections of Preferences: a row of small tabs under the title bar while it is open.
 	frame.prefButtons = {}
 	local before
-	for _, def in ipairs({ { "settings", "Appearance", 100 }, { "audio", "Audio", 70 }, { "tracking", "Auto tracking", 110 }, { "priority", "CD priority", 100 }, { "about", "About", 70 } }) do
+	for _, def in ipairs({ { "settings", "Appearance", 100 }, { "audio", "Audio", 70 }, { "about", "About", 70 } }) do
 		local button = W.Button(frame, def[2], def[3], 22, function() ShowTab(def[1]) end)
 		if before then
 			button:SetPoint("LEFT", before, "RIGHT", 4, 0)
@@ -2715,8 +2724,6 @@ local function Build()
 		frame.prefButtons[def[1]] = button
 		before = button
 	end
-	Tip(frame.prefButtons.tracking, "Auto tracking", "The spells you want to use every time they are ready, and where you want to be reminded of them: open world, and each dungeon and raid difficulty.")
-	Tip(frame.prefButtons.priority, "CD priority", "Which of your spells you are shown when a raid note calls Big defensive, Defensive or Use CDs, in your own order of preference. Set once for your spec.")
 
 	local showControl = W.Button(frame, "", 140, 22, function()
 		ns.Control:SetShown(not ns.Control:IsShown())
@@ -2805,12 +2812,9 @@ local function Build()
 	settingsPanel = ns.Settings:Build(frame)
 	settingsPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
 	settingsPanel:SetPoint("BOTTOMRIGHT", -10, 10)
-	priorityPanel = ns.DefPriority_UI:Build(frame)
-	priorityPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
-	priorityPanel:SetPoint("BOTTOMRIGHT", -10, 10)
-	trackingPanel = ns.AutoTrack:Build(frame)
-	trackingPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
-	trackingPanel:SetPoint("BOTTOMRIGHT", -10, 10)
+	cooldownsPanel = ns.Cooldowns:Build(frame)
+	cooldownsPanel:SetPoint("TOPLEFT", 10, -40)
+	cooldownsPanel:SetPoint("BOTTOMRIGHT", -10, 10)
 	audioPanel = ns.Audio:Build(frame)
 	audioPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
 	audioPanel:SetPoint("BOTTOMRIGHT", -10, 10)
@@ -2836,15 +2840,17 @@ local function Build()
 	Tip(header.export, "Export", "Shows the timeline as text to copy, for somebody to paste into Import from text. A raid note comes in the format raid planners and raid note addons read, with the addon's own format one click away.")
 	Tip(header.delete, "Delete", "Deletes this timeline or note for good, after a question.")
 	Tip(header.spec, "Spec", "The spec this timeline is for. It runs only while you are in that spec; \"All specs\" runs always.")
-	Tip(header.noteButtons[3], "Raid event", "A call for the whole raid, a role or one player: Defensive, Big defensive, Use CDs or \"Don't use 2 min CDs\". Each player is shown their own spell for it, by their order under Preferences, CD priority.")
+	Tip(header.noteButtons[3], "Raid event", "A call for the whole raid, a role or one player: Defensive, Big defensive, Use CDs or \"Don't use 2 min CDs\". Each player is shown their own spell for it, by their order on the Cooldowns tab.")
 	Tip(header.noteButtons[4], "Note text", "A free text shown at a time, to everyone, a role or one player.")
 	Tip(header.noteButtons[5], "Players", "The players of this note (sent with it): add them from a raid roster, set spec and talents that change a cooldown, or swap one player for another.")
 	Tip(phaseBar.add, "Add a phase", "Splits the fight after the phase on screen. Each phase has its own clock from 0:00 and starts when the boss mod reports the next stage.")
 	Tip(phaseBar.remove, "Remove the phase", "Removes the phase on screen and what is planned in it, after a question.")
 
-	-- The tab that was open last time.
+	-- The tab that was open last time; Cooldowns the first time.
 	sidebarMode = ns.db.editor.tab == "note" and "note" or "my"
+	local opened = ns.db.editor.opened or "cooldowns"
 	ShowTab(sidebarMode)
+	if opened == "cooldowns" then ShowTab("cooldowns") end
 end
 
 --------------------------------------------------------------------------------

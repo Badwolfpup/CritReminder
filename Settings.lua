@@ -50,7 +50,6 @@ function Settings:Build(parent)
 	col1:SetPoint("TOPLEFT", 10, -6)
 
 	local rows = {
-		Stepper(panel, "Countdown, default (s)", "warnTime", 1, 60, 1),
 		Stepper(panel, "Text size", "fontSize", 8, 40, 1),
 		Stepper(panel, "Countdown size", "countdownSize", 8, 48, 1),
 		Stepper(panel, "Line spacing", "spacing", 0, 30, 1),

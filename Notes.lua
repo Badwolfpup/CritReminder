@@ -294,6 +294,9 @@ function Notes.BuildView(note, myName, myRole)
 			local v = { id = e.id, time = e.time, phase = e.phase, fromNote = true }
 			if e.kind == "cd" then
 				v.kind, v.spellID = "spell", e.spellID
+				-- Read out before anything else: a raid cooldown or an external (ns.Speech).
+				local data = ns.GameData.cooldowns and ns.GameData.cooldowns[e.spellID]
+				if data and (data.kind == "raid" or data.kind == "external") then v.rank = 1 end
 				if e.target then
 					v.label = (C_Spell.GetSpellName(e.spellID) or "Spell") .. " on " .. Notes.ShortName(e.target)
 				end
@@ -313,6 +316,7 @@ function Notes.BuildView(note, myName, myRole)
 				-- own Defensive moment). Use CDs with none ready is the plain "Use CDs".
 				local order = Notes.EventOrder(note, e)
 				v.kind, v.role, v.defList, v.spellID = "spell", "def", order, order[1]
+				v.rank = e.event == "big" and 2 or (e.event == "defensive" and 4 or 3)
 				if e.event == "offensive" then
 					v.noneText, v.noneWord = Notes.GetEvent(e.event).label, "ev_offensive"
 					v.useCDs = true -- the player's tracked spells are saved for it (Tracker)
@@ -324,6 +328,7 @@ function Notes.BuildView(note, myName, myRole)
 					v.kind, v.text = "text", (e.text and e.text ~= "") and e.text or (event and event.label or "?")
 					v.color = { 1, 1, 1 }
 					if event and (not e.text or e.text == "") then v.word = "ev_" .. event.key end
+					v.rank = e.event == "big" and 2 or (e.event == "defensive" and 4 or 3)
 					if e.event == "offensive" then v.useCDs = true end
 				end
 				CopyWarnings(e, v)

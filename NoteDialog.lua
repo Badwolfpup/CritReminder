@@ -478,7 +478,7 @@ local function Build()
 		table.insert(holdRow.buttons, b)
 		last = b
 	end
-	local evHint = W.Label(eventFrame, "Defensive, Big defensive and Use CDs show each player's own spell (Preferences > CD priority). A player's automatically tracked spells that would not be back in time are saved for a Use CDs.\n\"Don't use ... CDs\" is text only, from 5 s before, for about 10 s.", "GameFontDisableSmall")
+	local evHint = W.Label(eventFrame, "Defensive, Big defensive and Use CDs show each player's own spell (their Cooldowns tab). A player's automatically tracked spells that would not be back in time are saved for a Use CDs.\n\"Don't use ... CDs\" is text only, from 5 s before, for about 10 s.", "GameFontDisableSmall")
 	evHint:SetPoint("TOPLEFT", evTextLabel, "BOTTOMLEFT", 0, -46)
 	evHint:SetWidth(500)
 

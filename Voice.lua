@@ -114,13 +114,8 @@ Voice.PHRASES = {
 	{ key = "use", name = "Use ..." },
 	{ key = "name", name = "Only the name" },
 }
-local PREFIX_TEXT = { cast = "Cast", use = "Use" }
+local PREFIX_TEXT = { cast = "Cast", use = "Use", zero = "Zero" }
 
---- When the name is said: before the countdown or at its end.
-Voice.ORDERS = {
-	{ key = "before", name = "Name, then the countdown, then Cast / Use" },
-	{ key = "after", name = "Countdown, then Cast + the name" },
-}
 local NAME_GAP = 0.3 -- seconds between the end of the name and the first number
 local NAMED_FOR = 30 -- seconds a name said ahead counts for the reminder that follows
 -- [entry] = GetTime() when its name was said ahead of its countdown
@@ -152,6 +147,8 @@ end
 --- The recorded voice for `entry` (its own, else the default), or nil when there are none.
 function Voice.RecordedVoice(entry)
 	if entry and entry.voice and Voice.IsRecordedVoice(entry.voice) then return entry.voice end
+	local own = entry and ns.Look(entry).voice
+	if own and Voice.IsRecordedVoice(own) then return own end
 	local chosen = ns.db.voice.recVoice
 	if Voice.IsRecordedVoice(chosen) then return chosen end
 	local first = Voice.GetRecordedVoices()[1]
@@ -214,32 +211,41 @@ function Voice.WordFor(entry)
 	return nil
 end
 
---- "cast", "use" or nil: the word before the name of `entry` at its time.
-function Voice.PrefixFor(entry)
+--- The word of a part of the entry's look ("prefix": before the name, "suffix": at its
+--- time) when it is read out: "cast", "use", "zero" or nil. An entry's own phrase
+--- (`entry.phrase`: "cast" / "use" / "name") comes before the look's word.
+local function PartWord(entry, part)
 	if entry.kind ~= "spell" and entry.kind ~= "item" then return nil end
 	if ns.IsDefensive(entry) and (ns.picked[entry] == false or not (ns.picked[entry] or entry.spellID)) then
 		return nil -- "No defensive ready" / "Defensive"
 	end
-	local phrase = entry.phrase or ns.db.voice.phrase or "auto"
-	if phrase == "name" then return nil end
-	if phrase == "auto" then
-		local isItem = entry.kind == "item" or (ns.IsDefensive(entry) and ns.DefItem(ns.picked[entry] or entry.spellID) ~= nil)
-		return isItem and "use" or "cast"
-	end
-	return PREFIX_TEXT[phrase] and phrase or nil
+	if entry.phrase == "name" then return nil end
+	if not ns.Look(entry)[part].say then return nil end
+	local word = ns.LookWord(entry, part)
+	if word and (entry.phrase == "cast" or entry.phrase == "use") then word = entry.phrase end
+	return word
 end
 
---- "cast", "use" or nil: the short word at zero when the name was said before the
---- countdown. "Only the name" as the phrase leaves it out.
+--- "cast", "use" or nil: the word before the name when the whole phrase is said at the
+--- entry's time (no countdown): the look's word before the name, else its word at the end.
+function Voice.PrefixFor(entry)
+	local word = PartWord(entry, "prefix") or PartWord(entry, "suffix")
+	return word ~= "zero" and word or nil
+end
+
+--- The short word at zero when the name was said before the countdown, or nil.
 function Voice.ActionFor(entry)
-	if (entry.phrase or ns.db.voice.phrase or "auto") == "name" then return nil end
-	return Voice.PrefixFor(entry)
+	return PartWord(entry, "suffix")
 end
 
 --- Where the name of `entry` comes from: "recorded", "tts" or "off".
 function Voice.NameSource(entry)
 	if entry and entry.voice == "tts" then return "tts" end
 	if entry and entry.voice and Voice.IsRecordedVoice(entry.voice) then return "recorded" end
+	-- The look: read out, or a sound effect or nothing instead.
+	local look = entry and ns.Look(entry)
+	if look and look.sound ~= "voice" then return "off" end
+	if look and look.voice == "tts" then return "tts" end
 	local names = ns.db.voice.names
 	if names == "recorded" and #Voice.GetRecordedVoices() == 0 then return "tts" end
 	return names or "recorded"
@@ -284,16 +290,10 @@ local function PlayPlan(plan)
 	Voice.Speak(text)
 end
 
---- The word before a name that is said ahead of the countdown: only when "Cast ..." or
---- "Use ..." was chosen outright; "Automatic" keeps it for zero.
+--- The word before a name that is said ahead of the countdown.
 local function AheadPrefix(entry)
-	local phrase = entry.phrase or ns.db.voice.phrase or "auto"
-	if phrase ~= "cast" and phrase ~= "use" then return nil end
-	return Voice.PrefixFor(entry)
-end
-
-local function NameFirst()
-	return (ns.db.voice.order or "before") == "before"
+	local word = PartWord(entry, "prefix")
+	return word ~= "zero" and word or nil
 end
 
 --- Say one countdown number with the configured source. `entry`: whose countdown it is.
@@ -331,7 +331,8 @@ function Voice.Tick(spoken, upcoming)
 	local entry = upcoming.entry
 	local from = v.mode == "off" and 0 or (upcoming.from or v.from)
 	local now = GetTime()
-	if NameFirst() and not (named[entry] and now - named[entry] < NAMED_FOR) then
+	local look = ns.Look(entry)
+	if look.name.say and not (named[entry] and now - named[entry] < NAMED_FOR) then
 		local who = entry
 		local plan = NamePlan(who, AheadPrefix(who))
 		if plan and upcoming.remaining <= from + plan.length + NAME_GAP + Voice.Lead(who) then
@@ -340,7 +341,7 @@ function Voice.Tick(spoken, upcoming)
 			quietUntil = now + plan.length
 		end
 	end
-	if v.mode == "off" then return end
+	if v.mode == "off" or not look.count.say or Voice.NameSource(entry) == "off" then return end
 	local n = Voice.NextNumber(spoken[entry], upcoming.remaining, upcoming.from or v.from)
 	if n then
 		spoken[entry] = n
@@ -351,7 +352,7 @@ end
 --- Early heads-up: "Combustion in 10".
 function Voice.OnEarly(entry, remaining)
 	local source = Voice.NameSource(entry)
-	if source == "off" then return end
+	if source == "off" or not ns.Look(entry).name.say then return end
 	local seconds = math.floor(remaining + 0.5)
 	if source == "recorded" then
 		local word = Voice.WordFor(entry)
@@ -381,6 +382,14 @@ function Voice.OnFire(entry)
 		Voice.Speak(PREFIX_TEXT[action])
 		return
 	end
+	if not ns.Look(entry).name.say then
+		-- The name is text only: just the word at its time, if any.
+		local action = Voice.ActionFor(entry)
+		if not action then return end
+		if source == "recorded" and Voice.PlayWords(Voice.RecordedVoice(entry), { action }) then return end
+		Voice.Speak(PREFIX_TEXT[action])
+		return
+	end
 	local prefix = Voice.PrefixFor(entry)
 	if source == "recorded" then
 		local word = Voice.WordFor(entry)
@@ -393,12 +402,117 @@ function Voice.OnFire(entry)
 	Voice.Speak(prefix and (PREFIX_TEXT[prefix] .. " " .. name) or name)
 end
 
+--------------------------------------------------------------------------------
+-- Who is read out when two come close (the user's rule, 2026-12-15: two things were read
+-- out on top of each other, a defensive's countdown and then at once an offensive
+-- cooldown). Two readings never overlap, and there is at least GRACE seconds between
+-- them. Of two that would, the one of higher rank is read and the other is text only:
+--   1 raid cooldowns and externals of a raid note (somebody dies without them)
+--   2 Big defensive
+--   3 offensive and healing cooldowns, and everything else
+--   4 Defensive
+-- Within a rank the one planned at a fixed time comes before a tracked spell, tracked
+-- spells in the player's order, and else the earlier one. It is decided when a reading is
+-- about to begin, by looking ahead at what is known to come; a reading that has begun is
+-- never cut off, so one that could not be foreseen is text only whatever its rank.
+
+local Speech = {}
+ns.Speech = Speech
+local GRACE = 1
+local offers = {} -- [entry] = { at = GetTime() of its time, order, seen }
+local decided = {} -- [entry] = { speak, at }
+
+function Speech.Rank(entry)
+	if entry.rank then return entry.rank end
+	if ns.IsDefensive(entry) then return 4 end
+	return 3
+end
+
+--- From when to when the entry is read out, given its time: the name ahead of the
+--- countdown, the numbers, and the word at its time.
+function Speech.Span(entry, at)
+	local lead = 0
+	if entry.auto and not ns.Tracker.Length(entry.spellID) then
+		return at, at + 1.5 -- told the moment it is ready
+	end
+	local look = ns.Look(entry)
+	local count = math.min(ns.db.voice.from or 5, ns.WarnSeconds(entry))
+	lead = count
+	if look.name.say then
+		local plan = NamePlan(entry, AheadPrefix(entry))
+		lead = lead + (plan and plan.length or 1) + NAME_GAP
+	end
+	return at - lead, at + 0.8
+end
+
+function Speech.Voiced(entry)
+	return Voice.NameSource(entry) ~= "off"
+end
+
+--- What is known to come: called every tick for an entry that has not had its time yet.
+--- `order`: 0 for one at a fixed time, the place in the list for a tracked spell.
+function Speech.Offer(entry, at, order)
+	local offer = offers[entry]
+	if not offer then
+		offer = {}
+		offers[entry] = offer
+	end
+	offer.at, offer.order, offer.seen = at, order or 0, GetTime()
+end
+
+--- May the entry, whose time is `at`, be read out? True until its reading is about to
+--- begin; decided then, once.
+function Speech.MaySpeak(entry, at)
+	local now = GetTime()
+	local known = decided[entry]
+	if known and math.abs(known.at - at) < 3 then return known.speak end
+	local from, to = Speech.Span(entry, at)
+	if now < from - 0.15 then return true end
+	local speak = true
+	local rank = Speech.Rank(entry)
+	local order = offers[entry] and offers[entry].order or 0
+	for other, offer in pairs(offers) do
+		if other ~= entry and now - offer.seen < 1.5 and Speech.Voiced(other) then
+			local otherFrom, otherTo = Speech.Span(other, offer.at)
+			if otherFrom < to + GRACE and from < otherTo + GRACE then
+				local theirs = decided[other]
+				if theirs and math.abs(theirs.at - offer.at) < 3 then
+					-- Already being read (or already silenced, which cannot be in the way).
+					if theirs.speak then speak = false end
+				else
+					local otherRank = Speech.Rank(other)
+					if otherRank < rank or (otherRank == rank and (offer.order < order
+						or (offer.order == order and offer.at < at))) then
+						speak = false
+					end
+				end
+			end
+		end
+	end
+	decided[entry] = { speak = speak, at = at }
+	return speak
+end
+
+--- The entry is not read out this time, by a rule of its own (a tracked spell with a spell
+--- above it): it is then in nobody's way.
+function Speech.Mute(entry, at)
+	decided[entry] = { speak = false, at = at }
+end
+
+function Speech.Forget(entry)
+	offers[entry], decided[entry] = nil, nil
+end
+
+function Speech.Reset()
+	offers, decided = {}, {}
+end
+
 --- Settings test: a whole reminder as it sounds with the chosen order.
 function Voice.Test()
 	local entry = { kind = "spell", spellID = 365350 } -- Arcane Surge
 	local from = ns.db.voice.mode == "off" and 0 or ns.db.voice.from
 	local start = 0
-	if NameFirst() then
+	if ns.Look(entry).name.say then
 		local plan = NamePlan(entry, AheadPrefix(entry))
 		if plan then
 			named[entry] = GetTime()

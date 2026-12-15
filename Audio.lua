@@ -104,32 +104,9 @@ function Audio:Build(parent)
 		end
 	end)
 
-	local phraseLabel = Menu("Before the name:", namesLabel, nil, function()
-		return NameOf(ns.Voice.PHRASES, v.phrase or "auto")
-	end, function(_, root)
-		for _, phrase in ipairs(ns.Voice.PHRASES) do
-			root:CreateRadio(phrase.name, function(key) return (v.phrase or "auto") == key end, function(key)
-				v.phrase = key
-				Audio:Refresh()
-			end, phrase.key)
-		end
-	end, 300)
-
-	local orderLabel = Menu("Order:", phraseLabel, nil, function()
-		return NameOf(ns.Voice.ORDERS, v.order or "before")
-	end, function(_, root)
-		for _, order in ipairs(ns.Voice.ORDERS) do
-			root:CreateRadio(order.name, function(key) return (v.order or "before") == key end, function(key)
-				v.order = key
-				Audio:Refresh()
-				ns.Voice.Test() -- hear it at once
-			end, order.key)
-		end
-	end, 300)
-
 	-- The recorded voice: which one and how loud. Choosing plays it.
 	local recHeader = W.Label(panel, "Recorded voice", "GameFontNormalLarge")
-	recHeader:SetPoint("TOPLEFT", orderLabel, "BOTTOMLEFT", 0, -24)
+	recHeader:SetPoint("TOPLEFT", namesLabel, "BOTTOMLEFT", 0, -24)
 	local function Sample()
 		ns.Voice.PlayWords(ns.Voice.RecordedVoice(), { "n3", "n2", "n1" })
 	end
@@ -221,10 +198,8 @@ function Audio:Build(parent)
 			end
 		end))
 	end
-	local zero = SoundMenu("At zero:", "atZero", soundHeader, -14)
-	local warn = SoundMenu("When the text shows:", "atWarn", zero)
-	local hold = SoundMenu("\"Don't use\" warning:", "atHold", warn)
-	Note("The \"Don't use\" and \"Save for\" warnings of tracked spells are never read out: this sound is all you hear. They come 5 seconds before the spell is ready.", hold, 380)
+	local hold = SoundMenu("\"Don't use\" warning:", "atHold", soundHeader, -14)
+	Note("Which spell is read out and which gets a sound effect instead is chosen per spell on the Cooldowns tab. The \"Don't use\" and \"Save for\" warnings of tracked spells are never read out: this sound is all you hear. They come 5 seconds before the spell is ready.", hold, 380)
 
 	-- The BigWigs voice is only chosen when BigWigs counts.
 	local refresher = {}
