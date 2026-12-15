@@ -396,6 +396,8 @@ local function BuildBox(anchorX)
 		Cooldowns:Refresh()
 	end)
 	box.hear = W.Button(box, "Hear it", 70, 22, function() Cooldowns.Hear() end)
+	box.test = W.Button(box, "Test it", 80, 22, function() Cooldowns.Test() end)
+	Tip(box.test, "Test it", "Shows this reminder on screen from start to end as in a fight: the text, the countdown and the sound. \"Stop test\" takes it away at once. Not while a timeline is running.")
 	Tip(box.up, "Earlier in the order", "Moves the spell one place towards the first. The first spell of a list that is ready is the one you are shown for a call, and of two that would be read out at the same time the one earlier in the list is.")
 	Tip(box.down, "Later in the order", "Moves the spell one place towards the last.")
 	Tip(box.remove, "Take off the list", "Takes the spell off this list. An offensive spell is then no longer tracked. Its settings here are kept, should you add it again.")
@@ -420,6 +422,45 @@ function Cooldowns.Hear()
 		ns.Voice.Test(entry)
 	end
 end
+
+--- Show the selected look on screen from start to end, as in a fight: a timeline of one
+--- entry run by the engine itself, so it is exactly what a fight gives. A second press
+--- ("Stop test") takes everything away at once.
+local testing
+function Cooldowns.Testing()
+	return testing ~= nil
+end
+
+function Cooldowns.Test()
+	if testing then
+		ns.Engine:Stop("test")
+		return
+	end
+	if ns.Engine:IsRunning() then
+		ns.Print("A timeline is running: stop it before you test a reminder.")
+		return
+	end
+	local id = selected.id
+	local entry
+	if id and id < 0 then
+		entry = { id = 1, kind = "item", itemID = -id }
+	else
+		entry = { id = 1, kind = "spell", spellID = id or 365350 }
+	end
+	-- Time for the name before the countdown begins.
+	entry.time = ns.WarnSeconds(entry) + 4
+	testing = { id = "cooldowns-test", kind = "custom", name = "Test", length = entry.time + 5, entries = { entry } }
+	ns.Engine:Start(testing, "custom")
+	Cooldowns:Refresh()
+end
+
+ns:OnInit(function()
+	ns:Listen("RUN_STOPPED", function(timeline)
+		if timeline ~= testing then return end
+		testing = nil
+		if panel and panel:IsShown() then Cooldowns:Refresh() end
+	end)
+end)
 
 function Cooldowns:Build(parent)
 	local W = ns.W
@@ -452,7 +493,8 @@ function Cooldowns:Build(parent)
 	local where = W.Caption(panel, "REMIND ME OF MY OFFENSIVE CDS WHEN THEY ARE READY, IN")
 	where:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -16)
 	panel.checks = {}
-	local y, group, x = 4, nil, 0
+	-- (The first row, without a group, starts under the caption.)
+	local y, group, x = 4, false, 0
 	for _, context in ipairs(ns.Tracker.CONTEXTS) do
 		if context.group ~= group then
 			group = context.group
@@ -570,7 +612,11 @@ function Cooldowns:Refresh()
 	box.hear:ClearAllPoints()
 	box.hear:SetPoint("TOPLEFT", 0, y - 6)
 	box.reset:ClearAllPoints()
-	box.reset:SetPoint("LEFT", box.hear, "RIGHT", 6, 0)
+	box.test:ClearAllPoints()
+	box.test:SetPoint("LEFT", box.hear, "RIGHT", 6, 0)
+	box.test:SetText(testing and "Stop test" or "Test it")
+	box.test:SetSelected(testing ~= nil)
+	box.reset:SetPoint("LEFT", box.test, "RIGHT", 6, 0)
 	box.up:ClearAllPoints()
 	box.up:SetPoint("LEFT", box.reset, "RIGHT", 16, 0)
 	box.down:ClearAllPoints()

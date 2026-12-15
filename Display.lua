@@ -413,6 +413,9 @@ function Display:SetLocked(locked, silent)
 		a.hint:SetShown(not locked)
 	end
 	SizeAnchors()
+	-- Locking takes the examples away again (the user, 2026-12-15: nothing is left on
+	-- screen that one no longer wants to look at).
+	if locked and not ns.Engine:IsRunning() then self:ClearReminders() end
 	if not locked then
 		self:ShowPreview()
 		if not silent then

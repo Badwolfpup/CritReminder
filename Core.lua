@@ -596,8 +596,7 @@ end
 --- The look a spell gets when it has none of its own (the "Default" row).
 function ns.DefaultLook()
 	if not ns.db.look then
-		ns.db.look = FreshLook()
-		ns.db.look.count.seconds = ns.db.display.warnTime or 5
+		ns.db.look = FreshLook() -- (countdown 5 s: the user, 2026-12-15)
 	end
 	return FillLook(ns.db.look)
 end
