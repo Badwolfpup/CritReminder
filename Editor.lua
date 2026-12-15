@@ -262,12 +262,15 @@ local function BossRow(index, boss)
 end
 
 --- Difficulty for new raid timelines/notes: the one last used.
-local function NewDifficulty()
-	return ns.db.editor.difficulty or 15
+--- A raid note is made for Heroic or Mythic only (the user, 2026-12-15).
+local function NewDifficulty(kind)
+	local last = ns.db.editor.difficulty or 15
+	if kind == "note" and last ~= 15 and last ~= 16 then return 15 end
+	return last
 end
 
 local function CreateForBoss(kind)
-	local tl = ns.CreateTimeline(kind, expandedBoss, NewDifficulty())
+	local tl = ns.CreateTimeline(kind, expandedBoss, NewDifficulty(kind))
 	ns:Send("TIMELINES_CHANGED")
 	Editor:SelectTimeline(tl)
 end
@@ -906,8 +909,8 @@ local function DamageBar_OnEnter(bar)
 	if #w.abilities > 0 then
 		GameTooltip:AddLine((w.caused and "From: " or "The boss casts: ") .. table.concat(w.abilities, ", "), 0.949, 0.722, 0.294, true)
 	end
-	GameTooltip:AddLine(string.format("Damage the whole raid takes and cannot avoid: about %.1f health bars per player in six seconds in the logged kills. Worth a %s.",
-		w.bars or 0, w.level == "extreme" and "Big defensive" or "Defensive"), W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
+	GameTooltip:AddLine(string.format("Damage the whole raid takes and cannot avoid: about %.1f health bars per player in four seconds in the logged kills (%.1f with nothing to soften it). Worth a %s.",
+		w.bars or 0, w.raw or w.bars or 0, w.level == "extreme" and "Big defensive" or "Defensive"), W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
 	if w.approx then
 		GameTooltip:AddLine("The time moves with the phase changes of this boss.", W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
 	end
@@ -2097,11 +2100,24 @@ local function BuildHeader(parent)
 		seg.difficultyID = d.id
 		segments[i] = seg
 	end
+	-- A raid note has Heroic and Mythic only: nobody plans a raid for LFR or Normal.
 	function header.difficulty:Refresh()
+		local isNote = selectedTimeline ~= nil and selectedTimeline.kind == "note"
+		local shown = 0
 		for _, seg in ipairs(segments) do
+			local offered = not isNote or seg.difficultyID == 15 or seg.difficultyID == 16
+			seg:SetShown(offered)
+			if offered then
+				seg:ClearAllPoints()
+				seg:SetPoint("LEFT", shown * SEG_W, 0)
+				shown = shown + 1
+			end
 			seg:SetSelected(selectedTimeline ~= nil and selectedTimeline.difficultyID == seg.difficultyID)
 		end
+		self:SetWidth(SEG_W * shown)
 	end
+	header.difficulty.segments = segments
+	Editor.difficulty = header.difficulty -- for the UI smoke test
 	header.difficulty:SetPoint("LEFT", header.name, "RIGHT", 10, 0)
 
 	header.enabled = W.Checkbox(parent, "Active", function()

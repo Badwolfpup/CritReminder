@@ -929,7 +929,7 @@ function ns.DamageWindows(timeline, phaseIndex)
 				end
 			end
 			local offset = perPhase and 0 or starts[w.phase].at
-			table.insert(list, { time = offset + w.start, stop = offset + w.stop, level = w.level, bars = w.bars,
+			table.insert(list, { time = offset + w.start, stop = offset + w.stop, level = w.level, bars = w.bars, raw = w.raw,
 				abilities = names, caused = caused, approx = (not perPhase and starts[w.phase].approx) or nil, phase = w.phase })
 		end
 	end
