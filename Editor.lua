@@ -2651,6 +2651,10 @@ local function BuildAboutPanel(parent)
 		body:SetSpacing(3)
 		previous = body
 	end
+	-- The guided tour a new player gets, again.
+	panel.tour = W.Button(panel, "Take the tour", 130, 24, function() ns.Tour:Start() end)
+	panel.tour:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -22)
+	Tip(panel.tour, "Take the tour", "A short guided walk through the addon's pages, read out by a voice: what each page is for. It is shown by itself the first time the addon is opened.")
 	return panel
 end
 
@@ -3074,6 +3078,13 @@ function Editor:Toggle()
 	end
 	frame:Show()
 	self:Refresh()
+	ns.Tour.Offer() -- the first time only
+end
+
+--- Shows a tab of the window by its name ("cooldowns", "my", "note", "generate",
+--- "settings", "audio", "about"); for the tour.
+function Editor.ShowTab(name)
+	if frame then ShowTab(name) end
 end
 
 ns:OnInit(function()

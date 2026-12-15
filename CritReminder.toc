@@ -35,6 +35,8 @@ HealerSwap.lua
 Backup.lua
 BattleRes.lua
 Help.lua
+TourData.lua
+Tour.lua
 GenerateTab.lua
 GeneratePreview.lua
 Comms.lua
