@@ -727,6 +727,63 @@ function ns.GetBoss(encounterID)
 	end
 end
 
+-- The dungeon journal's text of a boss ability for one difficulty (the user, 2026-12-15:
+-- the game's spell tooltip has not the Mythic figures outside the raid, and a plan is made
+-- outside it). The journal gives the text of the difficulty it is set to, anywhere: it is
+-- set for a moment, read, and set back. Kept for the session per boss and difficulty.
+local journalTexts = {}
+
+local function ReadJournal(journalID, difficultyID)
+	if not (EJ_GetEncounterInfo and EJ_SetDifficulty and C_EncounterJournal and C_EncounterJournal.GetSectionInfo) then return nil end
+	local texts = { spells = {}, names = {}, count = 0 }
+	local before = EJ_GetDifficulty and EJ_GetDifficulty() or nil
+	local ok = pcall(function()
+		local _, _, _, root, _, instanceID = EJ_GetEncounterInfo(journalID)
+		-- A difficulty is taken only for the instance the journal has selected.
+		if instanceID and EJ_SelectInstance then EJ_SelectInstance(instanceID) end
+		EJ_SetDifficulty(difficultyID)
+		local pending, seen = { root }, 0
+		while #pending > 0 and seen < 400 do
+			local id = table.remove(pending)
+			local info = id and C_EncounterJournal.GetSectionInfo(id)
+			seen = seen + 1
+			if info then
+				if info.siblingSectionID then table.insert(pending, info.siblingSectionID) end
+				if not info.filteredByDifficulty then
+					if info.firstChildSectionID then table.insert(pending, info.firstChildSectionID) end
+					local text = info.description
+					if text and text ~= "" then
+						text = text:gsub("%$bullet;", "- ")
+						if info.spellID and info.spellID > 0 then texts.spells[info.spellID] = text end
+						if info.title then texts.names[info.title:lower()] = text end
+						texts.count = texts.count + 1
+					end
+				end
+			end
+		end
+	end)
+	if before and before ~= difficultyID then pcall(EJ_SetDifficulty, before) end
+	return ok and texts.count > 0 and texts or nil
+end
+
+--- The journal's description of `spellID` (or of the ability called `name`) on this boss
+--- and difficulty, or nil when the journal has none (then the game's spell tooltip is shown).
+function ns.JournalText(encounterID, difficultyID, spellID, name)
+	local boss = ns.GetBoss(encounterID)
+	if not boss or not boss.journalID or not difficultyID then return nil end
+	local key = boss.journalID .. ":" .. difficultyID
+	if journalTexts[key] == nil then
+		journalTexts[key] = ReadJournal(boss.journalID, difficultyID) or false
+		-- (Nothing read: the journal's data may not be loaded yet. Try again next time.)
+		if not journalTexts[key] then
+			journalTexts[key] = nil
+			return nil
+		end
+	end
+	local texts = journalTexts[key]
+	return texts and (texts.spells[spellID] or (name and texts.names[name:lower()])) or nil
+end
+
 function ns.PlayerName()
 	return (UnitName("player"))
 end

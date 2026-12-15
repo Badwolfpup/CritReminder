@@ -774,8 +774,17 @@ end
 local function BossMark_OnEnter(mark)
 	local a = mark.ability
 	GameTooltip:SetOwner(mark, "ANCHOR_TOP")
-	-- The game's own description of the spell, where it has one.
-	if GameTooltip.SetSpellByID then GameTooltip:SetSpellByID(a.spellID) end
+	-- The dungeon journal's text for the timeline's difficulty (the figures of Heroic or
+	-- Mythic, also outside the raid); else the game's own description of the spell.
+	local tl = selectedTimeline
+	local text = tl and ns.JournalText(tl.encounterID, tl.difficultyID, a.spellID, a.name)
+	if text then
+		GameTooltip:SetText(a.name, 1, 1, 1)
+		GameTooltip:AddLine(text, 1, 0.82, 0, true)
+		GameTooltip:AddLine(ns.GetDifficulty(tl.difficultyID).name .. ", from the dungeon journal", W.C.muted[1], W.C.muted[2], W.C.muted[3])
+	elseif GameTooltip.SetSpellByID then
+		GameTooltip:SetSpellByID(a.spellID)
+	end
 	GameTooltip:AddLine(" ")
 	GameTooltip:AddLine((a.approx and "About " or "") .. ns.FormatTime(a.time + Offset()) .. "  " .. a.name, 0.949, 0.722, 0.294)
 	GameTooltip:AddLine("Cast by " .. a.source, W.C.muted[1], W.C.muted[2], W.C.muted[3])
