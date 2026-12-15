@@ -1140,6 +1140,9 @@ local function BuildDialog()
 	local function ShowPaste()
 		dialog.generated, dialog.onSaved = nil, nil
 		if dialog.copy then dialog.copy:Hide() end
+		if dialog.formats then
+			for _, button in ipairs(dialog.formats) do button:Hide() end
+		end
 		dialog:SetHeight(dialog.baseHeight)
 		choose:Hide()
 		choose.timeline, choose.target = nil, nil
@@ -1220,9 +1223,34 @@ local function BuildDialog()
 	end, "primary")
 	dialog.copy:SetPoint("BOTTOMRIGHT", -14, 12)
 	dialog.copy:Hide()
+
+	-- A raid note can be exported in two formats: the one raid planners and raid note
+	-- addons read (rows of time, phase, player and spell), or the addon's own, which
+	-- carries everything (players' talents, authors, phases).
+	local planner = W.Button(dialog, "Raid planner", 110, 22, function() dialog.SetFormat("planner") end)
+	planner:SetPoint("BOTTOMLEFT", 14, 12)
+	planner.format = "planner"
+	local own = W.Button(dialog, "Crit Reminder", 110, 22, function() dialog.SetFormat("own") end)
+	own:SetPoint("LEFT", planner, "RIGHT", 6, 0)
+	own.format = "own"
+	ns.Editor.Tip(planner, "Raid planner format", "Rows as raid planners such as Viserio and raid note addons such as Northern Sky read them: time, phase, player and spell. Paste it there. What only this addon knows (talents, authors) is not in it.")
+	ns.Editor.Tip(own, "Crit Reminder format", "The addon's own text with everything in the note, for somebody to paste into Import from text in this addon.")
+	dialog.formats = { planner, own }
+	for _, button in ipairs(dialog.formats) do button:Hide() end
+	function dialog.SetFormat(format)
+		local timeline = dialog.exportTimeline
+		if not timeline then return end
+		dialog.format = format
+		for _, button in ipairs(dialog.formats) do button:SetSelected(button.format == format) end
+		dialog.exportText = format == "planner" and IE.ExportPlanner(timeline) or IE.Export(timeline)
+		box:SetText(dialog.exportText)
+		box:SetFocus()
+		box:HighlightText()
+	end
 end
 
---- Shows the export window with `text` (default: the timeline in the addon's own format).
+--- Shows the export window with `text` (default: a raid note in the planner's format with
+--- a choice of the addon's own, any other timeline in the addon's own format).
 function IE.ShowExport(timeline, text, info)
 	if not dialog then BuildDialog() end
 	dialog.mode = "export"
@@ -1237,6 +1265,13 @@ function IE.ShowExport(timeline, text, info)
 	dialog.box:SetText(dialog.exportText)
 	dialog.box:SetFocus()
 	dialog.box:HighlightText()
+	-- A raid note: the planner's format first, the addon's own one click away.
+	dialog.exportTimeline = nil
+	if not text and timeline.kind == "note" and timeline.encounterID then
+		dialog.exportTimeline = timeline
+		for _, button in ipairs(dialog.formats) do button:Show() end
+		dialog.SetFormat("planner")
+	end
 end
 
 --- A note from the Generate tab: the same question as for a plan from a raid planner
