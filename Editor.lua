@@ -1373,6 +1373,20 @@ local function RefreshDetail()
 			or "Nothing chosen and nothing on the Cooldowns tab: you are shown the text."))
 	end
 
+	-- A row of a raid note that applies to this player: a time of their own for it (never
+	-- sent with the note). It stays open in a locked note.
+	local ownRow = isNote and ns.Notes.IsMine(entry)
+	Row(detail.ownTimeRow, ownRow, 62, 12)
+	if ownRow then
+		detail.ownTimeRow:SetFrameLevel(detail.frame:GetFrameLevel() + 70) -- above the lock's cover
+		local own = ns.Notes.OwnTime(selectedTimeline, entry)
+		detail.ownTime:SetValue(own and ns.FormatTime(own + Offset()) or "")
+		detail.ownTimeReset:SetEnabled(own ~= nil)
+		detail.ownTimeHint:SetText((own and ("The note says " .. ns.FormatTime(entry.time + Offset()) .. ". ") or "Empty: the note's time. ")
+			.. (entry.kind == "cd" and "Only you are reminded at your time; the note's authors are told at the next ready check."
+				or "Only you see it: it is never sent."))
+	end
+
 	Row(detail.timeRow, not auto, 22, 12)
 	if not auto then detail.time:SetValue(ns.FormatTime(entry.time + Offset())) end
 	Row(detail.autoInfo, auto, 54, 12)
@@ -1603,6 +1617,29 @@ local function BuildDetail(parent)
 	local defHint = W.Label(detail.defRow, "If none is ready you are told \"" .. ns.NO_DEFENSIVE_TEXT .. "\".", "GameFontDisableSmall")
 	defHint:SetPoint("TOPLEFT", 0, -64)
 	defHint:SetWidth(DETAIL_W)
+
+	detail.ownTimeRow = RowFrame(62)
+	local ownTimeLabel = W.Label(detail.ownTimeRow, "Your own time (m:ss):")
+	ownTimeLabel:SetPoint("TOPLEFT", 0, -4)
+	detail.ownTime = W.EditBox(detail.ownTimeRow, 60, function(text)
+		if selectedEntry and selectedTimeline then
+			local t = ns.ParseTime(text)
+			ns.Notes.SetOwnTime(selectedTimeline, selectedEntry, t and ns.Clamp(t - Offset(), 0, ViewLength()) or nil)
+		end
+		Editor:Refresh()
+	end)
+	detail.ownTime:SetPoint("LEFT", ownTimeLabel, "RIGHT", 12, 0)
+	detail.ownTimeReset = W.Button(detail.ownTimeRow, "Reset", 60, 22, function()
+		if selectedEntry and selectedTimeline then ns.Notes.SetOwnTime(selectedTimeline, selectedEntry, nil) end
+		Editor:Refresh()
+	end)
+	detail.ownTimeReset:SetPoint("LEFT", detail.ownTime, "RIGHT", 8, 0)
+	detail.ownTimeHint = W.Label(detail.ownTimeRow, "", "GameFontDisableSmall")
+	detail.ownTimeHint:SetPoint("TOPLEFT", 0, -30)
+	detail.ownTimeHint:SetWidth(DETAIL_W)
+	detail.ownTimeHint:SetJustifyH("LEFT")
+	Tip(detail.ownTime, "Your own time", "When YOU want to be reminded of this row, if the note has it a little off for how you play. It changes nothing in the note and is kept when the note is updated, until its author moves the row. A call (Defensive, Use CDs, a text) is yours alone. A cooldown planned for you matters to the plan: the note's authors are told of your time at the next ready check and can take it into the note or keep theirs.")
+	Tip(detail.ownTimeReset, "Reset", "Takes your own time away: you are reminded at the note's time again.")
 
 	detail.timeRow = RowFrame(22)
 	local timeLabel = W.Label(detail.timeRow, "Time (m:ss):")

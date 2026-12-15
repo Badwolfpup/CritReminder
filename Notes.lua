@@ -281,6 +281,58 @@ end
 -- View: the entries of a note that apply to this player, as spell/text entries
 --
 
+--------------------------------------------------------------------------------
+-- A player's own time for a row of a note (the user, 2026-12-10 and 2026-12-15: the
+-- author placed it a few seconds off for how this player plays). It is the player's own:
+-- saved apart from the note (`ns.db.moves[note key][entry id] = { time, from }`), never
+-- sent with it and kept when the note is updated, as long as the author has not moved
+-- that row since (`from` is the note's time when the player set theirs). A call
+-- (Defensive, Use CDs, a text) is nobody else's business. A cooldown planned for the
+-- player matters to the plan, so its move is told to the note's authors at the next
+-- ready check (Comms.lua), who take it into the note, keep the note's time, or let it be.
+
+--- Does the row apply to this player, so that they may have a time of their own for it?
+function Notes.IsMine(entry)
+	if entry.kind == "event" and entry.event == "hold" then return false end
+	return Notes.AppliesTo(entry, ns.PlayerName(), Notes.MyRole())
+end
+
+function Notes.OwnTime(note, entry)
+	local byNote = ns.db.moves and ns.db.moves[note.key or ""]
+	local move = byNote and byNote[entry.id]
+	if not move then return nil end
+	if move.from ~= entry.time or move.time == entry.time then
+		byNote[entry.id] = nil -- the author moved the row since, or to where the player had it
+		return nil
+	end
+	return move.time
+end
+
+--- `time`: seconds from the start of the row's phase; nil takes the own time away.
+function Notes.SetOwnTime(note, entry, time)
+	ns.db.moves = ns.db.moves or {}
+	local key = note.key or ""
+	ns.db.moves[key] = ns.db.moves[key] or {}
+	if time == nil or math.abs(time - entry.time) < 0.5 then
+		ns.db.moves[key][entry.id] = nil
+	else
+		ns.db.moves[key][entry.id] = { time = time, from = entry.time }
+	end
+	ns:Send("TIMELINES_CHANGED")
+end
+
+--- The player's moved cooldowns in a note: { { entry, time } }, to tell its authors.
+function Notes.MovedCooldowns(note)
+	local list = {}
+	for _, e in ipairs(note.entries) do
+		if e.kind == "cd" then
+			local own = Notes.IsMine(e) and Notes.OwnTime(note, e)
+			if own then table.insert(list, { entry = e, time = own }) end
+		end
+	end
+	return list
+end
+
 local function CopyWarnings(from, to)
 	to.warn, to.early, to.sound = from.warn, from.early, from.sound
 end
@@ -289,9 +341,13 @@ function Notes.BuildView(note, myName, myRole)
 	myName = myName or ns.PlayerName()
 	myRole = myRole or Notes.MyRole()
 	local entries = {}
+	local me = Notes.ShortName(myName) == Notes.ShortName(ns.PlayerName())
 	for _, e in ipairs(note.entries) do
 		if Notes.AppliesTo(e, myName, myRole) then
 			local v = { id = e.id, time = e.time, phase = e.phase, fromNote = true }
+			-- The player's own time for the row, if they set one.
+			local own = me and not (e.kind == "event" and e.event == "hold") and Notes.OwnTime(note, e)
+			if own then v.time = own end
 			if e.kind == "cd" then
 				v.kind, v.spellID = "spell", e.spellID
 				-- Read out before anything else: a raid cooldown or an external (ns.Speech).

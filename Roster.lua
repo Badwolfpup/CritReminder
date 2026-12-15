@@ -657,6 +657,23 @@ function Roster.AskRestore(note, onChoice)
 	ask:Show()
 end
 
+--- Is a question open (so that another one waits)?
+function Roster.Asking()
+	return ask ~= nil and ask:IsShown() and askPending ~= nil
+end
+
+--- A player moved a cooldown the note plans for them: ask the author what to do.
+--- onChoice("accept" / "keep"), or nil when ignored or closed.
+function Roster.AskMove(note, text, onChoice)
+	AskWindow()
+	ask.title:SetText("A player moved a cooldown")
+	ask.text:SetText(text .. "\n\n\"Use theirs\" changes the note and sends it to everyone. \"Keep the note's\" takes the player's own time away. Skip leaves both as they are; you are asked again only if the player changes it once more.")
+	AskButton(1, "Use theirs", "accept")
+	AskButton(2, "Keep the note's", "keep")
+	askPending = onChoice
+	ask:Show()
+end
+
 --- Ask whether one of `candidates` should take over `name`'s entries in `note`.
 --- onChoice(player) runs with the chosen candidate, or nil when skipped or closed.
 function Roster.AskSwap(note, name, detail, candidates, onChoice)

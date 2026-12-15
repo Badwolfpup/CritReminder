@@ -17,6 +17,8 @@ local DEFAULTS = {
 	rosters = {},
 	activeRoster = 1,
 	choices = {}, -- [noteKey][entryId] = spellID chosen for a raid-note event
+	moves = {}, -- [noteKey][entryId] = { time, from }: the player's own time for a row of a note (Notes.OwnTime)
+	movesIgnored = {}, -- [noteKey][entryId .. ":" .. player] = the time an author chose to ignore
 	choiceDefaults = {}, -- [classToken][category] = spellID
 	hiddenSpells = {}, -- [classToken][spellID] = true: hidden from the spell picker by the player
 	hiddenItems = {}, -- [itemID] = true: hidden from the utility picker by the player

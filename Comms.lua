@@ -511,8 +511,12 @@ function Comms.ReportProblems(notes)
 	end
 end
 
+local ReportMoves, GatherAnswers
+
 local function OnReadyCheck()
 	Comms.ReportProblems()
+	ReportMoves()
+	GatherAnswers()
 	-- The raid leader and each note's author also hear about assigned players who are gone.
 	local me, mine = ns.PlayerName(), {}
 	for _, note in ipairs(NotesToCheck()) do
@@ -548,6 +552,234 @@ local function OnTracking(rest, sender)
 end
 
 --------------------------------------------------------------------------------
+-- A player's own time for a cooldown the note plans for them (Notes.OwnTime) is told to
+-- the note's authors on a ready check: "M:<note key>:<entry id>:<seconds>". The owner is
+-- asked when in the group, else every author there. Three answers (the user, 2026-12-15):
+-- take it into the note and send the note to everyone; keep the note's time and take the
+-- player's own away ("U:<note key>:<entry id>:<player>"); or leave both, and then not be
+-- asked again until the player changes it once more.
+
+local function NoteByKey(key)
+	for _, tl in ipairs(ns.db.timelines) do
+		if tl.kind == "note" and tl.key == key then return tl end
+	end
+end
+
+local function EntryById(note, id)
+	for _, e in ipairs(note.entries) do
+		if tostring(e.id) == tostring(id) then return e end
+	end
+end
+
+local function InGroup(name)
+	local short = ns.Notes.ShortName(name)
+	for _, m in ipairs(ns.Roster.GroupMembers()) do
+		if ns.Notes.ShortName(m.name) == short then return true end
+	end
+	return false
+end
+
+ReportMoves = function(notes)
+	local channel = GroupChannel()
+	if not channel then return end
+	for _, note in ipairs(notes or NotesToCheck()) do
+		for _, move in ipairs(ns.Notes.MovedCooldowns(note)) do
+			Queue(channel, string.format("M:%s:%s:%d", note.key or "", tostring(move.entry.id), math.floor(move.time + 0.5)))
+		end
+	end
+end
+
+local moveQueue = {}
+local NextMove
+
+local function AnswerMove(item, choice)
+	local note, entry, player = item.note, item.entry, item.player
+	local ignored = ns.db.movesIgnored
+	ignored[note.key] = ignored[note.key] or {}
+	local slot = tostring(entry.id) .. ":" .. player
+	if choice == "accept" then
+		entry.time = item.time
+		ns.SortEntries(note)
+		ns:Send("TIMELINES_CHANGED")
+		ignored[note.key][slot] = nil
+		Comms:SendNote(note, true)
+	elseif choice == "keep" then
+		ignored[note.key][slot] = nil
+		local channel = GroupChannel()
+		if channel then Queue(channel, string.format("U:%s:%s:%s", note.key, tostring(entry.id), player)) end
+	else
+		ignored[note.key][slot] = item.time
+	end
+	NextMove()
+end
+
+NextMove = function()
+	if ns.Roster.Asking() then
+		C_Timer.After(1, NextMove) -- another question is open: after it
+		return
+	end
+	local item = table.remove(moveQueue, 1)
+	if not item then return end
+	local name = SpellName(item.entry.spellID)
+	ns.Roster.AskMove(item.note, string.format("%s moved %s in \"%s\" from %s to %s.", item.player, name, item.note.name,
+		ns.FormatPhaseTime(item.note, item.entry.phase, item.entry.time), ns.FormatPhaseTime(item.note, item.entry.phase, item.time)),
+		function(choice) AnswerMove(item, choice) end)
+end
+
+local function OnMove(rest, sender)
+	if IsMe(sender) then return end
+	local key, id, seconds = rest:match("^([^:]*):([^:]*):(%d+)$")
+	local note = key and NoteByKey(key)
+	local entry = note and EntryById(note, id)
+	local me = ns.PlayerName()
+	if not entry or entry.kind ~= "cd" or not ns.Notes.IsAuthor(note, me) then return end
+	-- The owner decides when in the group; else every author who is.
+	if not ns.Notes.IsOwner(note, me) and note.author and InGroup(note.author) then return end
+	local player, time = ShortSender(sender), tonumber(seconds)
+	if ns.Notes.ShortName(entry.who) ~= player or math.abs(time - entry.time) < 0.5 then return end
+	local ignored = ns.db.movesIgnored[key]
+	if ignored and ignored[tostring(entry.id) .. ":" .. player] == time then return end
+	for _, item in ipairs(moveQueue) do
+		if item.entry == entry and item.player == player then item.time = time return end
+	end
+	ns.Print(string.format("|cffff6060Ready check:|r %s moved %s in \"%s\" from %s to %s.", player, SpellName(entry.spellID), note.name,
+		ns.FormatPhaseTime(note, entry.phase, entry.time), ns.FormatPhaseTime(note, entry.phase, time)))
+	table.insert(moveQueue, { note = note, entry = entry, player = player, time = time })
+	if #moveQueue == 1 then C_Timer.After(0.5, NextMove) end
+end
+
+--- An author keeps the note's time: this player's own time for the row is taken away.
+local function OnUnmove(rest, sender)
+	local key, id, player = rest:match("^([^:]*):([^:]*):(.+)$")
+	local note = key and NoteByKey(key)
+	local entry = note and EntryById(note, id)
+	if not entry or player ~= ns.Notes.ShortName(ns.PlayerName()) then return end
+	if not ns.Notes.IsAuthor(note, ShortSender(sender)) then return end
+	if not ns.Notes.OwnTime(note, entry) then return end
+	ns.Notes.SetOwnTime(note, entry, nil)
+	ns.Print(string.format("|cffff6060Raid note:|r %s keeps %s at %s in \"%s\": your own time for it was taken away.", DisplayName(sender),
+		SpellName(entry.spellID), ns.FormatPhaseTime(note, entry.phase, entry.time), note.name))
+end
+
+--------------------------------------------------------------------------------
+-- Who has the addon, the note and the newest version (the user, 2026-12-10 and
+-- 2026-12-12). On a ready check every player's addon answers "V:<version>:<keys of its
+-- active notes, comma separated>". The raid leader and the owner of an active note gather
+-- the answers for a few seconds and are then told, in chat: who did not answer (no addon,
+-- or switched off), who does not have a note active, and who has an older version than
+-- the newest in the group. Someone whose own version is the old one is told just that.
+
+Comms.ANSWER_WAIT = 4
+local answers -- [short name] = { version, keys = { [key] = true } } while gathering
+
+function Comms.Version()
+	local version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata("CritReminder", "Version")
+	return version or "0"
+end
+
+--- Is version `a` older than `b`? ("0.9.0" against "0.10.1": by its numbers.)
+function Comms.Older(a, b)
+	local function Parts(v)
+		local list = {}
+		for n in tostring(v):gmatch("%d+") do table.insert(list, tonumber(n)) end
+		return list
+	end
+	local x, y = Parts(a), Parts(b)
+	for i = 1, math.max(#x, #y) do
+		local p, q = x[i] or 0, y[i] or 0
+		if p ~= q then return p < q end
+	end
+	return false
+end
+
+local function MyAnswer()
+	local keys = {}
+	for _, note in ipairs(NotesToCheck()) do
+		if note.key then table.insert(keys, note.key) end
+	end
+	return Comms.Version(), keys
+end
+
+--- What the gathered answers say, as lines for chat. `mine`: the notes this player is
+--- told about (all active ones for the raid leader, else their own).
+function Comms.AnswerLines(gathered, mine)
+	local lines = {}
+	local me = ns.Notes.ShortName(ns.PlayerName())
+	local silent, newest, newestBy = {}, Comms.Version(), nil
+	local members = ns.Roster.GroupMembers()
+	for _, m in ipairs(members) do
+		local short = ns.Notes.ShortName(m.name)
+		local answer = gathered[short]
+		if short ~= me then
+			if not answer then
+				table.insert(silent, short)
+			elseif Comms.Older(newest, answer.version) then
+				newest, newestBy = answer.version, short
+			end
+		end
+	end
+	if #silent > 0 then
+		table.insert(lines, "No answer from Crit Reminder (not installed, or switched off): " .. table.concat(silent, ", ") .. ".")
+	end
+	for _, note in ipairs(mine) do
+		local without = {}
+		for _, m in ipairs(members) do
+			local short = ns.Notes.ShortName(m.name)
+			local answer = gathered[short]
+			if short ~= me and answer and not answer.keys[note.key or ""] then table.insert(without, short) end
+		end
+		if #without > 0 then
+			table.insert(lines, string.format("Don't have \"%s\" active: %s. Send it again.", note.name, table.concat(without, ", ")))
+		end
+	end
+	if newestBy then
+		table.insert(lines, string.format("YOUR Crit Reminder is version %s; %s has %s. It is you who must update.", Comms.Version(), newestBy, newest))
+	end
+	local old = {}
+	for _, m in ipairs(members) do
+		local short = ns.Notes.ShortName(m.name)
+		local answer = gathered[short]
+		if short ~= me and answer and Comms.Older(answer.version, newest) then
+			table.insert(old, short .. " (" .. answer.version .. ")")
+		end
+	end
+	if #old > 0 then
+		table.insert(lines, string.format("An older version than %s: %s.", newest, table.concat(old, ", ")))
+	end
+	return lines
+end
+
+GatherAnswers = function()
+	local channel = GroupChannel()
+	if not channel then return end
+	local version, keys = MyAnswer()
+	Queue(channel, "V:" .. version .. ":" .. table.concat(keys, ","))
+	-- Only the raid leader and the owner of an active note are told.
+	local me, mine = ns.PlayerName(), {}
+	for _, note in ipairs(NotesToCheck()) do
+		if UnitIsGroupLeader("player") or ns.Notes.IsOwner(note, me) then table.insert(mine, note) end
+	end
+	if #mine == 0 and not UnitIsGroupLeader("player") then return end
+	answers = {}
+	local gathered = answers
+	C_Timer.After(Comms.ANSWER_WAIT, function()
+		if answers == gathered then answers = nil end
+		for _, line in ipairs(Comms.AnswerLines(gathered, mine)) do
+			ns.Print("|cffff6060Ready check:|r " .. line)
+		end
+	end)
+end
+
+local function OnAnswer(rest, sender)
+	if not answers or IsMe(sender) then return end
+	local version, list = rest:match("^([^:]*):(.*)$")
+	if not version then return end
+	local keys = {}
+	for key in list:gmatch("[^,]+") do keys[key] = true end
+	answers[ShortSender(sender)] = { version = version, keys = keys }
+end
+
+--------------------------------------------------------------------------------
 -- Events
 --
 
@@ -560,6 +792,12 @@ function Comms.OnMessage(prefix, text, _, sender)
 		OnProblem(rest, sender)
 	elseif kind == "T" then
 		OnTracking(rest, sender)
+	elseif kind == "M" then
+		OnMove(rest, sender)
+	elseif kind == "U" then
+		OnUnmove(rest, sender)
+	elseif kind == "V" then
+		OnAnswer(rest, sender)
 	end
 end
 
