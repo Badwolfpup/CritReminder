@@ -273,8 +273,20 @@ end
 
 local function SwapMenu(player, root)
 	local candidates = ns.Notes.SwapCandidates(editNote, player, SwapPool())
+	-- A healer of another class or spec: its own window with proposals (HealerSwap.lua).
+	local healers = ns.HealerSwap.Candidates(editNote, player, SwapPool())
+	local function Healers()
+		if #healers == 0 then return end
+		root:CreateTitle("A healer of another class or spec")
+		for _, candidate in ipairs(healers) do
+			root:CreateButton(ns.ClassColored(candidate.class, ns.Notes.ShortName(candidate.name)) .. "...", function()
+				ns.HealerSwap:Open(editNote, player.name, candidate)
+			end)
+		end
+	end
 	if #candidates == 0 then
 		root:CreateTitle("Nobody of the same class who can take them over")
+		Healers()
 		return
 	end
 	root:CreateTitle("Give " .. ns.Notes.ShortName(player.name) .. "'s entries to")
@@ -287,6 +299,7 @@ local function SwapMenu(player, root)
 			Roster:Refresh()
 		end)
 	end
+	Healers()
 end
 
 local function GetRow(index)

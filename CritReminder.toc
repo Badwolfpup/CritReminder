@@ -30,6 +30,7 @@ ImportExport.lua
 NoteTools.lua
 Groups.lua
 Cover.lua
+HealerSwap.lua
 BattleRes.lua
 Help.lua
 GenerateTab.lua
