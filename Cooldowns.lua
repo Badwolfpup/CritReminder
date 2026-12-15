@@ -323,7 +323,7 @@ local function BuildBox(anchorX)
 	box.parts.suffix = PartRow(box, "suffix", "Word at its time", -178, true)
 	box.parts.suffix.menu = WordMenu(box.parts.suffix, "suffix", SUFFIX_WORDS)
 	Tip(box.parts.name.say, "Name", "The name is always shown. \"Text + sound\": it is also read out, just before the countdown so that you know what the numbers are for (\"Arcane Surge, in 5, 4, 3...\"), and the text comes on screen as it is said (with a sound effect instead of the voice: the effect is played when the text first shows). \"Text only\": not read out.")
-	Tip(box.parts.count.say, "Countdown", "\"Text + sound\": the numbers are shown and read out (the last five at most, see \"Count from\" under Preferences, Audio). \"Text only\": shown, not read out. Without the tick there is no countdown: the reminder comes at its time.")
+	Tip(box.parts.count.say, "Countdown", "\"Text + sound\": the numbers are shown and read out (from the number set as \"Count from\" under Preferences, Audio, 5 from the start, or from the countdown's own length when that is shorter). \"Text only\": shown, not read out. Without the tick there is no countdown: the reminder comes at its time.")
 	Tip(box.parts.suffix.say, "Word at its time", "What is shown, and with \"Text + sound\" said, when the countdown reaches its end: Cast, Use or 0. With a sound effect instead of the voice the effect is played here.")
 
 	-- Only for a spell that is tracked.

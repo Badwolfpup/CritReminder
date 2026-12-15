@@ -340,10 +340,13 @@ local function GetRow(index)
 		MenuUtil.CreateContextMenu(self, function(_, root) CooldownMenu(row.player, root) end)
 	end)
 	row.cds:SetPoint("LEFT", row.spec, "RIGHT", 4, 0)
-	-- Notes only: hand this player's entries to someone else of the same class.
+	ns.Editor.Tip(row.cds, "Cooldowns", "Tick the talents this player has taken that shorten a cooldown: the plan then counts that cooldown as that much shorter.")
+	-- Notes only: hand this player's entries to someone else (a healer's also to a healer
+	-- of another class or spec, in a window of its own).
 	row.swap = W.Button(row, "Swap...", 70, 22, function(self)
 		MenuUtil.CreateContextMenu(self, function(_, root) SwapMenu(row.player, root) end)
 	end)
+	ns.Editor.Tip(row.swap, "Swap", "Gives this player's rows to someone else of the same class. For a healer it also lists healers of another class or spec: choosing one opens a window with Straight swap, Re-arrange, Generate new plan and By hand, and nothing is saved until you choose.")
 	row.swap:SetPoint("LEFT", row.cds, "RIGHT", 4, 0)
 	row.remove = W.Button(row, "x", 24, 22, nil, "danger")
 	row.remove:SetScript("OnClick", function()

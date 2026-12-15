@@ -122,6 +122,14 @@ local function Queue(channel, text, onSent)
 	Pump(nil, 0)
 end
 
+--- A short message to the group (sent when the game allows it: after the fight).
+function Comms.Tell(text)
+	local channel = GroupChannel()
+	if not channel then return false end
+	Queue(channel, text)
+	return true
+end
+
 --------------------------------------------------------------------------------
 -- Sending a note
 --
@@ -846,6 +854,8 @@ function Comms.OnMessage(prefix, text, _, sender)
 		OnUnmove(rest, sender)
 	elseif kind == "V" then
 		OnAnswer(rest, sender)
+	elseif kind == "B" then
+		ns.Backup.OnReport(rest, sender)
 	end
 end
 

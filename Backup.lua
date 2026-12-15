@@ -19,6 +19,14 @@
 --   have; the changed plan stays.
 -- * Dead at the pull counts as dead. Nothing of it is saved: after the fight the note is
 --   as it was.
+-- * Do all addons agree? (The user, 2026-12-15: if they do not, the feature cannot be
+--   used; the raid leader needs figures to decide on.) After every fight in which the
+--   note ran with this on, each addon sends the group a fingerprint of the plan it ended
+--   with ("B:<note key>:<fingerprint>:<rows changed>:<steps>"; "0" = nothing changed) and
+--   keeps its own plan and everyone's fingerprints in `db.backupLog` (the last 40
+--   fights; written to the saved variables file at logout or /reload). The raid leader
+--   and the note's authors are told in chat how many came to the same plan and who did
+--   not; `/cr backuplog` prints the fights kept.
 -- Known limit: two players' clocks can differ by a moment, and on a boss whose phases
 -- follow its health a player without a boss mod is seconds off, so two addons can
 -- disagree about a row close to the death or to a change of phase.
@@ -169,6 +177,139 @@ function Backup.Regain(note, entries, name, now)
 end
 
 --------------------------------------------------------------------------------
+-- Do all addons agree: a fingerprint of the plan, kept and sent after the fight
+--
+
+Backup.KEEP = 40 -- fights kept in db.backupLog
+Backup.SUMMARY_WAIT = 15 -- seconds after the fight before the leader is told
+
+--- What differs between the plan as it stands and the note, as sorted lines, and a
+--- fingerprint of them ("0" when nothing differs).
+function Backup.Fingerprint(note, entries)
+	local lines, kept = {}, {}
+	for _, e in ipairs(entries) do
+		if e.backup then
+			table.insert(lines, ("%s %d:%d %s"):format(e.kind == "text" and "warn" or "call", e.phase or 1, e.time, e.text or e.event or ""))
+		elseif e.wasEvent then
+			table.insert(lines, ("big %d:%d"):format(e.phase or 1, e.time))
+		elseif e.kind == "cd" and (e.new or e.movedFrom) then
+			table.insert(lines, ("%s %s %d %d:%d"):format(e.new and "new" or "moved", Short(e.who or "?"), e.spellID, e.phase or 1, e.time))
+		end
+		if e.id then kept[e.id] = true end
+	end
+	for _, e in ipairs(note.entries) do
+		if not kept[e.id] then
+			table.insert(lines, ("gone %s %d %d:%d"):format(Short(e.who or "?"), e.spellID or 0, e.phase or 1, e.time))
+		end
+	end
+	if #lines == 0 then return "0", lines end
+	table.sort(lines)
+	local hash = 5381
+	for i = 1, #lines do
+		local line = lines[i]
+		for c = 1, #line do hash = (hash * 33 + line:byte(c)) % 4294967296 end
+		hash = (hash * 33 + 10) % 4294967296
+	end
+	return ("%08x"):format(hash), lines
+end
+
+local function Log()
+	ns.db.backupLog = ns.db.backupLog or {}
+	return ns.db.backupLog
+end
+
+--- The record of the fight that just ended for this note (made when it is first needed:
+--- by this addon's own end of the fight, or by another player's report).
+local function Fight(key, name)
+	local log = Log()
+	local last = log[#log]
+	if last and last.key == key and time() - last.time < 300 then return last end
+	local fight = { key = key, note = name, time = time(), at = date("%Y-%m-%d %H:%M"), reports = {} }
+	table.insert(log, fight)
+	while #log > Backup.KEEP do table.remove(log, 1) end
+	return fight
+end
+
+--- How the addons' plans of a fight compare: { total, same (the largest group), groups =
+--- { { fingerprint, names } }, changed (did any plan change at all) }.
+function Backup.Compare(fight)
+	local by, groups, total, changed = {}, {}, 0, false
+	for name, report in pairs(fight.reports) do
+		total = total + 1
+		if report.fingerprint ~= "0" then changed = true end
+		if not by[report.fingerprint] then
+			by[report.fingerprint] = { fingerprint = report.fingerprint, names = {} }
+			table.insert(groups, by[report.fingerprint])
+		end
+		table.insert(by[report.fingerprint].names, name)
+	end
+	for _, group in ipairs(groups) do table.sort(group.names) end
+	table.sort(groups, function(a, b)
+		if #a.names ~= #b.names then return #a.names > #b.names end
+		return a.fingerprint < b.fingerprint
+	end)
+	return { total = total, same = groups[1] and #groups[1].names or 0, groups = groups, changed = changed }
+end
+
+--- One line about a fight, or nil when no plan changed in it.
+function Backup.SummaryText(fight)
+	local result = Backup.Compare(fight)
+	if not result.changed then return nil end
+	local text = ("%s, \"%s\": %d of %d addons came to the same plan."):format(fight.at, fight.note or "?", result.same, result.total)
+	for i = 2, #result.groups do
+		local group = result.groups[i]
+		text = text .. (" %s: %s."):format(group.fingerprint == "0" and "No change at all" or "Another plan", table.concat(group.names, ", "))
+	end
+	return text
+end
+
+function Backup.OnReport(rest, sender)
+	local key, fingerprint, rows, steps = rest:match("^([^:]*):(%x+):(%d+):(.*)$")
+	if not key then return end
+	local note
+	for _, tl in ipairs(ns.db.timelines) do
+		if tl.kind == "note" and tl.key == key then note = tl end
+	end
+	if not note then return end
+	Fight(key, note.name).reports[Short(sender)] = { fingerprint = fingerprint, rows = tonumber(rows), steps = steps }
+end
+
+--- The fight is over: this addon's plan is kept and its fingerprint sent, and a little
+--- later the raid leader and the note's authors are told how the addons compare.
+local function Report(state)
+	local note = state.note
+	local fingerprint, lines = Backup.Fingerprint(note, state.entries)
+	local steps = table.concat(state.steps, ",")
+	local fight = Fight(note.key or "", note.name)
+	fight.mine = { fingerprint = fingerprint, steps = steps, lines = lines }
+	fight.reports[Short(ns.PlayerName())] = { fingerprint = fingerprint, rows = #lines, steps = steps }
+	ns.Comms.Tell(("B:%s:%s:%d:%s"):format(note.key or "", fingerprint, #lines, steps:sub(1, 150)))
+	if UnitIsGroupLeader("player") or ns.Notes.IsAuthor(note) then
+		C_Timer.After(Backup.SUMMARY_WAIT, function()
+			local text = Backup.SummaryText(fight)
+			if text then ns.Print("|cffff6060Healer backup:|r " .. text .. " /cr backuplog shows the fights kept.") end
+		end)
+	end
+end
+
+--- /cr backuplog: the fights kept, newest last.
+function Backup.PrintLog()
+	local any = false
+	for _, fight in ipairs(Log()) do
+		local text = Backup.SummaryText(fight)
+		if text then
+			any = true
+			ns.Print(text)
+		end
+	end
+	if not any then
+		ns.Print("Healer backup: no fight yet in which a plan was worked out again (" .. #Log() .. " fights kept).")
+	else
+		ns.Print("Every addon's own plan is in the saved variables file (CritReminder.lua, \"backupLog\"), written at logout or /reload.")
+	end
+end
+
+--------------------------------------------------------------------------------
 -- In the fight
 --
 
@@ -261,11 +402,13 @@ function Backup.Poll()
 			if dead[short] and not running.out[short] then
 				local charges, known = Charges()
 				if Backup.Due(note, running.entries, short, now, charges, NextCharge(run, known)) then
+					table.insert(running.steps, ("%d-%s"):format(math.floor(now or 0), short))
 					running.out[short] = true
 					Backup.Lose(note, running.entries, short, now, running.out)
 					changed = true
 				end
 			elseif not dead[short] and running.out[short] then
+				table.insert(running.steps, ("%d+%s"):format(math.floor(now or 0), short))
 				running.out[short] = nil
 				Backup.Regain(note, running.entries, short, now)
 				changed = true
@@ -276,7 +419,7 @@ function Backup.Poll()
 end
 
 function Backup.Start(note)
-	running = { note = note, entries = CopyAll(note.entries), out = {}, told = {} }
+	running = { note = note, entries = CopyAll(note.entries), out = {}, told = {}, steps = {} }
 	local since = POLL -- (the first look at once: dead at the pull)
 	frame:SetScript("OnUpdate", function(_, elapsed)
 		since = since + elapsed
@@ -287,7 +430,9 @@ function Backup.Start(note)
 end
 
 function Backup.Stop()
+	local state = running
 	running = nil
+	if state then Report(state) end
 	frame:SetScript("OnUpdate", nil)
 	ns.Display:RemoveReminder(line)
 end

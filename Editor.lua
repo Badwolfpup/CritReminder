@@ -1936,7 +1936,7 @@ local function Phase_OnEnter(tab)
 	GameTooltip:AddLine("Expected start " .. ns.FormatTime(ns.PhaseStart(tl, tab.index))
 		.. ", length " .. ns.FormatTime(p.length), 0.8, 0.8, 0.8)
 	GameTooltip:AddLine("Times in this tab count from the start of the phase. In the fight, BigWigs or DBM "
-		.. "starts the next phase; without them the expected start is used.", 0.7, 0.7, 0.7, true)
+		.. "starts the next phase; without them the expected start is used. A phase on a timer starts by the fight's clock.", 0.7, 0.7, 0.7, true)
 	GameTooltip:Show()
 end
 
@@ -2305,7 +2305,7 @@ local function BuildViewBar(parent)
 		end
 		Editor:Refresh()
 	end)
-	Tip(viewBar.boss, "Boss abilities", "Shows or hides the row with what the boss casts and when (from logged kills). Remembered apart for raid notes, where it starts shown, and for your own timelines, where it starts hidden.")
+	Tip(viewBar.boss, "Boss abilities", "Shows or hides the row with what the boss casts and when (from logged kills). Remembered apart for raid notes and for your own timelines; it starts shown in both.")
 	viewBar.bossHidden = W.Button(bar, "", 114, 20, function()
 		showHiddenBoss = not showHiddenBoss
 		Editor:Refresh()
@@ -2959,10 +2959,10 @@ local function Build()
 	Tip(header.export, "Export", "Shows the timeline as text to copy, for somebody to paste into Import from text. A raid note comes in the format raid planners and raid note addons read, with the addon's own format one click away.")
 	Tip(header.delete, "Delete", "Deletes this timeline or note for good, after a question.")
 	Tip(header.spec, "Spec", "The spec this timeline is for. It runs only while you are in that spec; \"All specs\" runs always.")
-	Tip(header.noteButtons[3], "Raid event", "A call for the whole raid, a role or one player: Defensive, Big defensive, Use CDs or \"Don't use 2 min CDs\". Each player is shown their own spell for it, by their order on the Cooldowns tab.")
+	Tip(header.noteButtons[3], "Raid event", "A call for the whole raid, a role or one player: Defensive, Big defensive, Use CDs, Healthstone, Health potion or \"Don't use ... CDs\" (1.5, 2 or 3 minutes). Each player is shown their own spell for it, by their order on the Cooldowns tab (Healthstone and Health potion are fixed).")
 	Tip(header.noteButtons[4], "Note text", "A free text shown at a time, to everyone, a role or one player.")
 	Tip(header.noteButtons[5], "Players", "The players of this note (sent with it): add them from a raid roster, set spec and talents that change a cooldown, or swap one player for another.")
-	Tip(phaseBar.add, "Add a phase", "Splits the fight after the phase on screen. Each phase has its own clock from 0:00 and starts when the boss mod reports the next stage.")
+	Tip(phaseBar.add, "Add a phase", "Splits the fight after the phase on screen. Each phase has its own clock from 0:00 and starts when the boss mod reports the next stage (a phase on a timer starts by the fight's clock instead).")
 	Tip(phaseBar.remove, "Remove the phase", "Removes the phase on screen and what is planned in it, after a question.")
 
 	-- The tab that was open last time; Cooldowns the first time.

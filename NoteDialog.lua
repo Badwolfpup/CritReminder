@@ -486,6 +486,9 @@ local function Build()
 				.. ". The choice is fixed: a player's own order does not apply. If it is used they are shown the "
 				.. (e.key == "potion" and "healthstone" or "health potion") .. " instead, and if both are used the first of their defensives that is ready. A player's health potions are the potions in their Defensive list.")
 		end
+		if e.key == "hold" then
+			ns.Editor.Tip(b, "Don't use ... CDs", "Text only: tells the raid not to use cooldowns of this length now. Choose 1.5, 2 or 3 minutes below. It never stops or chooses a spell.")
+		end
 		table.insert(eventButtons, b)
 		prev = b
 	end
