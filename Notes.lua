@@ -709,6 +709,8 @@ end
 --- abilities }. A window counts as covered when a Defensive or Big defensive for everyone
 --- is planned from 5 s before it to its end. With `all`: every window, those that are
 --- covered too, each with `covered` = the events that cover it (empty when none).
+Notes.CALL_LEAD = 1 -- seconds before a hit begins that its call is placed
+
 function Notes.DamageCalls(note, all)
 	local list = {}
 	for phase = 1, #ns.GetPhases(note) do
@@ -734,9 +736,8 @@ end
 --- and the call that would be added.
 function Notes.DamageCallLabel(note, call, plain)
 	local from = ns.FormatPhaseTime(note, call.phase, call.time)
-	local to = ns.FormatTime(call.stop + ns.PhaseOffset(note, call.phase))
 	local what = #call.abilities > 0 and table.concat(call.abilities, ", ") or "no cast at a fixed time"
-	return string.format(plain and "%s to %s  %s damage (%s): \"%s\"" or "%s to %s  %s damage (%s): add \"%s\"", from, to,
+	return string.format(plain and "%s  %s damage (%s): \"%s\"" or "%s  %s damage (%s): add \"%s\"", from,
 		call.level == "extreme" and "|cffff6060Extreme|r" or "|cfff2b84bLarge|r", what,
 		call.event == "big" and "Big defensive" or "Defensive")
 end
@@ -768,7 +769,8 @@ end
 --- Add the raid call of a window from Notes.DamageCalls to the note (for everyone, at the
 --- start of the window). The entry has no id yet when the note is not saved.
 function Notes.AddDamageCall(note, call)
-	local entry = { kind = "event", event = call.event, who = "all", time = call.time }
+	-- One second before the hit begins (the user, 2026-12-15): the call is "now".
+	local entry = { kind = "event", event = call.event, who = "all", time = math.max(0, call.time - Notes.CALL_LEAD) }
 	if #ns.GetPhases(note) > 1 then entry.phase = call.phase end
 	table.insert(note.entries, entry) -- (sorted when the note is saved: no ids before that)
 	return entry

@@ -175,8 +175,8 @@ local function Draw()
 			band:SetSize(bar:GetWidth(), state.height - y - ROW_H)
 			band:SetPoint("TOPLEFT", win.track, "TOPLEFT", x, -y - ROW_H)
 			band.fill:SetColorTexture(colour[1], colour[2], colour[3], 0.13)
-			bar.tipTitle = (extreme and "Extreme damage " or "Large damage ") .. ns.FormatTime(from) .. " to " .. ns.FormatTime(to)
-			bar.tipBody = string.format("A player takes about %.1f health bars here. Raid event for everyone: %s. Healers in the logged kills use about %d healing cooldowns here.",
+			bar.tipTitle = (extreme and "Extreme damage begins " or "Large damage begins ") .. ns.FormatTime(from)
+			bar.tipBody = string.format("Damage the whole raid takes and cannot avoid: about %.1f health bars per player in six seconds. Raid event for everyone: %s. Healers in the logged kills use about %d healing cooldowns here.",
 				w.bars, extreme and "Big defensive" or "Defensive", w.count)
 		end
 	end

@@ -861,12 +861,12 @@ local DAMAGE_H = 12
 local function DamageBar_OnEnter(bar)
 	local w = bar.window
 	GameTooltip:SetOwner(bar, "ANCHOR_TOP")
-	GameTooltip:AddLine((w.level == "extreme" and "Extreme damage  " or "Large damage  ") .. (w.approx and "about " or "")
-		.. ns.FormatTime(w.time + Offset()) .. " to " .. ns.FormatTime(w.stop + Offset()), 1, 1, 1)
+	GameTooltip:AddLine((w.level == "extreme" and "Extreme damage  " or "Large damage  ") .. "begins " .. (w.approx and "about " or "")
+		.. ns.FormatTime(w.time + Offset()), 1, 1, 1)
 	if #w.abilities > 0 then
-		GameTooltip:AddLine("The boss casts: " .. table.concat(w.abilities, ", "), 0.949, 0.722, 0.294, true)
+		GameTooltip:AddLine((w.caused and "From: " or "The boss casts: ") .. table.concat(w.abilities, ", "), 0.949, 0.722, 0.294, true)
 	end
-	GameTooltip:AddLine(string.format("A player takes about %.1f health bars here in the logged kills. Worth a %s.",
+	GameTooltip:AddLine(string.format("Damage the whole raid takes and cannot avoid: about %.1f health bars per player in six seconds in the logged kills. Worth a %s.",
 		w.bars or 0, w.level == "extreme" and "Big defensive" or "Defensive"), W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
 	if w.approx then
 		GameTooltip:AddLine("The time moves with the phase changes of this boss.", W.C.muted[1], W.C.muted[2], W.C.muted[3], true)

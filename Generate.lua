@@ -129,7 +129,7 @@ function Generate.Plan(encounterID, difficultyID, players, groups, groupCount)
 				left = w.load, heals = 0, placed = 0, who = {}, group = split and group or nil,
 				most = math.max(1, math.floor(w.count / parts + 0.5)) })
 		end
-		table.insert(events, { phase = w.phase, time = w.start, event = EVENT[w.level] or "defensive" })
+		table.insert(events, { phase = w.phase, time = math.max(0, w.start - ns.Notes.CALL_LEAD), event = EVENT[w.level] or "defensive" })
 	end
 
 	local uses = {}

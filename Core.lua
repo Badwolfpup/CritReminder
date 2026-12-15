@@ -774,7 +774,16 @@ function ns.DamageWindows(timeline, phaseIndex)
 	for _, w in ipairs(plan.windows) do
 		if not perPhase or w.phase == (phaseIndex or 1) then
 			local names, seen = {}, {}
-			for _, a in ipairs(boss and boss.abilities or {}) do
+			-- What does the damage (the logs say which abilities), else what is cast there.
+			for _, spellID in ipairs(w.causes or {}) do
+				local name = C_Spell.GetSpellName(spellID)
+				if name and not seen[name] then
+					seen[name] = true
+					table.insert(names, name)
+				end
+			end
+			local caused = #names > 0
+			for _, a in ipairs(not caused and boss and boss.abilities or {}) do
 				-- What is cast in the window, or up to 3 s before it (the cast that causes it).
 				if a.phase == w.phase and a.time >= w.start - 3 and a.time <= w.stop and not seen[a.name] then
 					seen[a.name] = true
@@ -783,7 +792,7 @@ function ns.DamageWindows(timeline, phaseIndex)
 			end
 			local offset = perPhase and 0 or starts[w.phase].at
 			table.insert(list, { time = offset + w.start, stop = offset + w.stop, level = w.level, bars = w.bars,
-				abilities = names, approx = (not perPhase and starts[w.phase].approx) or nil, phase = w.phase })
+				abilities = names, caused = caused, approx = (not perPhase and starts[w.phase].approx) or nil, phase = w.phase })
 		end
 	end
 	table.sort(list, function(a, b) return a.time < b.time end)
