@@ -96,6 +96,7 @@ local function TickRun(run, fightTime)
 			local remaining = base + entry.time - fightTime
 			local phase = ns.EntryPhase(entry, remaining)
 			local expires = run.start + base + entry.time
+			ns.TargetGlow.Offer(entry, remaining, expires)
 			-- Speech is sent a moment early (Voice.Lead), so it is heard on time. What is
 			-- shown on screen and the sound effects stay exactly on time.
 			local lead = ns.Voice.Lead(entry)
@@ -334,6 +335,7 @@ function Engine:Pause()
 	Engine.counting = false
 	ticker:SetScript("OnUpdate", nil)
 	ns.Display:ClearReminders()
+	ns.TargetGlow.StopAll()
 	ns.Speech.Reset()
 	for _, run in ipairs(runs) do
 		for _, entry in ipairs(run.entries) do
@@ -363,6 +365,7 @@ function Engine:Stop(reason)
 	Engine.counting = false
 	ticker:SetScript("OnUpdate", nil)
 	ns.Display:ClearReminders()
+	ns.TargetGlow.StopAll()
 	for entry in pairs(ns.picked) do ns.picked[entry] = nil end
 	if #runs == 0 then ns.Speech.Reset() end
 	for _, run in ipairs(stopped) do
@@ -383,6 +386,7 @@ function Engine:Replace(timeline, noteLike)
 					table.insert(list, old)
 				elseif run.state[old.id] ~= "fired" then
 					ns.Display:RemoveReminder(old)
+					ns.TargetGlow.Stop(old)
 					ns.Speech.Forget(old)
 					ns.picked[old] = nil
 					run.state[old.id] = nil
@@ -422,11 +426,13 @@ function Engine:NextPhase()
 					-- The phase ended before this came up.
 					run.state[entry.id] = "fired"
 					ns.Display:RemoveReminder(entry)
+					ns.TargetGlow.Stop(entry)
 				elseif p >= newPhase and (state == "early" or state == "countdown") then
 					-- Shown with the old timing: let the next tick add it again.
 					run.state[entry.id] = nil
 					if run.said then run.said.name[entry.id], run.said.early[entry.id] = nil, nil end
 					ns.Display:RemoveReminder(entry)
+					ns.TargetGlow.Stop(entry)
 				end
 			end
 		end

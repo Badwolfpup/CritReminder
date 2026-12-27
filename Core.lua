@@ -42,6 +42,7 @@ local DEFAULTS = {
 		nowText = "NOW!",
 		flashOnNow = true,
 		showIcon = true, -- spell/item icon in front of the text line
+		targetGlow = true, -- the raid frame of an external's target lights up for its caster (TargetGlow.lua)
 	},
 	sound = {
 		atZero = "RAID_WARNING",
@@ -1192,6 +1193,8 @@ SlashCmdList.CRITREMINDER = function(input)
 		ns.Display:SetLocked(cmd == "lock")
 	elseif cmd == "test" then
 		ns.Display:ShowPreview()
+	elseif cmd == "glow" then
+		ns.TargetGlow.Test(arg ~= "" and arg or nil)
 	elseif cmd == "control" then
 		ns.Control:SetShown(true)
 	elseif cmd == "stop" then
@@ -1233,6 +1236,7 @@ SlashCmdList.CRITREMINDER = function(input)
 		ns.Print("/cr - open the editor")
 		ns.Print("/cr unlock | lock - move the text, queue and control frame")
 		ns.Print("/cr test - show example text and queue")
+		ns.Print("/cr glow <name> - test: light up a player's raid frame, as when an external is meant for them")
 		ns.Print("/cr control - show the small box with Open, and the controls of a custom timeline")
 		ns.Print("/cr stop - stop the running timeline")
 		ns.Print("/cr phase - start the next phase now (normally BigWigs or DBM does this)")

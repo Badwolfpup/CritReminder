@@ -85,6 +85,14 @@ function Settings:Build(parent)
 	showIcon:SetPoint("LEFT", flash, "LEFT", 170, 0)
 	table.insert(controls, showIcon)
 
+	local glow = W.Checkbox(panel, "Light up the raid frame of my external's target", function() return d.targetGlow end,
+		function(v)
+			d.targetGlow = v
+			if not v then ns.TargetGlow.StopAll() end
+		end)
+	glow:SetPoint("TOPLEFT", flash, "BOTTOMLEFT", 0, -4)
+	table.insert(controls, glow)
+
 	-- Right column: font, colors, queue, position
 	local col2 = W.Label(panel, "Font & color", "GameFontNormalLarge")
 	col2:SetPoint("TOPLEFT", 420, -6)

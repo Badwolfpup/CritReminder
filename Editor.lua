@@ -2534,7 +2534,7 @@ local function BuildTimelinesPanel(parent)
 		button:HookScript("OnLeave", GameTooltip_Hide)
 	end
 	Tip(addCd, "Cooldown", "A healing or raid cooldown of one of the note's players.")
-	Tip(addSupport, "External / Utility", "An external (one player casts it on another: Ironbark on the tank) or a utility spell (Stampeding Roar), for one of the note's players. They get a row of their own.")
+	Tip(addSupport, "External / Utility", "An external (one player casts it on another: Ironbark on the tank) or a utility spell (Stampeding Roar), for one of the note's players. They get a row of their own. The target's raid frame lights up for the caster 3 seconds before.")
 	local addEvent = W.Button(center, "+ Raid event", 100, 22, function()
 		ns.NoteDialog:Open(selectedTimeline, "event", nil, NextFreeTime())
 	end)

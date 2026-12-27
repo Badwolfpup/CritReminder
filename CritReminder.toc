@@ -21,6 +21,7 @@ VoiceData.lua
 Voice.lua
 Engine.lua
 Display.lua
+TargetGlow.lua
 Tracker.lua
 Control.lua
 Widgets.lua

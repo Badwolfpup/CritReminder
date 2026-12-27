@@ -448,6 +448,7 @@ function Notes.BuildView(note, myName, myRole)
 				if data and (data.kind == "raid" or data.kind == "external") then v.rank = 1 end
 				if e.target then
 					v.label = (C_Spell.GetSpellName(e.spellID) or "Spell") .. " on " .. Notes.ShortName(e.target)
+					v.target = e.target -- their raid frame lights up (TargetGlow.lua)
 				end
 				CopyWarnings(e, v)
 			elseif e.kind == "event" and e.event == "hold" then
