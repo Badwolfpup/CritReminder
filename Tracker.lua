@@ -77,6 +77,11 @@ function Tracker.IsOnCooldown(spellID)
 	return running
 end
 
+--- GetTime() of your latest cast of the spell this session, or nil.
+function Tracker.LastCast(spellID)
+	return lastCast[spellID]
+end
+
 --- Does the spell have more than one charge? (Readable in combat too.)
 function Tracker.HasCharges(spellID)
 	local ok, result = pcall(function()

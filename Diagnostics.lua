@@ -3,6 +3,8 @@
 --   /cr cdtest          - can we tell in combat whether a cooldown is running?
 --   /cr deathtest       - in a boss fight: can we see that somebody died, came back to
 --                         life, and how many battle resurrections are left?
+--   /cr recaptest       - when you die: which parts of the game's death recap can the addon
+--                         read while the boss is alive, and which after the pull?
 --   /cr seqtest [KEY]   - a clickable /castsequence button built from a timeline,
 --                         optionally bound to KEY (e.g. /cr seqtest F)
 local _, ns = ...
@@ -437,6 +439,247 @@ function Diag:ToggleDeathTest()
 	ns.Print("Every change is printed. Type /cr deathtest again after the fight for the result.")
 end
 Diag.DeathPoll = function() if deathTest then DeathPoll() end end
+
+--------------------------------------------------------------------------------
+-- /cr recaptest
+--
+-- Is on until it is typed again, also after /reload and a restart (db.recapTest.on). Every
+-- look at the recap is saved in db.recapTest.log; only what is new is printed.
+
+local RECAP_LOOKS = { 0, 0.3, 1, 3, 6 } -- seconds after the death, and after the pull's end
+local RECAP_FIELDS = { "event", "spellId", "spellName", "amount", "overkill", "absorbed", "currentHP", "timestamp",
+	"sourceName", "hideCaster", "school", "avoidable", "deadly", "environmentalType" }
+-- What the death window needs, in words.
+local RECAP_NEEDS = { { "spellId", "which spell" }, { "amount", "how much" }, { "currentHP", "your health" },
+	{ "timestamp", "when" }, { "avoidable", "the game's avoidable mark" } }
+
+local recapDied = false -- you died in the pull that runs (or just ended)
+
+local function RecapLog(line)
+	local log = ns.db.recapTest.log
+	if #log < 300 then table.insert(log, date("%H:%M:%S") .. " " .. line) end
+end
+
+--- "yes", "hidden" or "missing" for a value.
+local function Readable(value)
+	if Secret(value) then return "hidden" end
+	return value == nil and "missing" or "yes"
+end
+
+--- Which of the game's restrictions on addons are on, as a list of names.
+local function Restrictions()
+	local on = {}
+	if C_RestrictedActions and C_RestrictedActions.IsAddOnRestrictionActive and Enum.AddOnRestrictionType then
+		for name, value in pairs(Enum.AddOnRestrictionType) do
+			local ok, active = pcall(C_RestrictedActions.IsAddOnRestrictionActive, value)
+			if ok and not Secret(active) and active then table.insert(on, name) end
+		end
+	end
+	table.sort(on)
+	return #on > 0 and table.concat(on, " + ") or "none"
+end
+
+--- One look at the recap. Returns { state, count, fields = { [field] = "yes" / ... of the
+--- killing blow }, all = every hit's needed fields could be read }.
+local function LookAtRecap()
+	local look = { fields = {}, count = 0 }
+	if not C_DeathRecap then
+		look.state = "no such function"
+		return look
+	end
+	local id = ns.Deaths.NewestRecapID()
+	look.id = id
+	local ok, events = pcall(C_DeathRecap.GetRecapEvents, id)
+	if not ok then
+		look.state = "error: " .. tostring(events)
+	elseif Secret(events) then
+		look.state = "the whole list is hidden"
+	elseif events == nil then
+		look.state = "no recap"
+	else
+		local read, err = pcall(function()
+			look.all = true
+			for i, event in ipairs(events) do
+				look.count = i
+				local values = {}
+				for _, field in ipairs(RECAP_FIELDS) do
+					local value = event[field]
+					local answer = Readable(value)
+					if i == 1 then look.fields[field] = answer end
+					table.insert(values, field .. "=" .. (answer == "yes" and tostring(value) or answer))
+				end
+				for _, need in ipairs(RECAP_NEEDS) do
+					if Secret(event[need[1]]) then look.all = false end
+				end
+				look[i] = table.concat(values, " ")
+			end
+		end)
+		look.state = not read and "error: " .. tostring(err) or look.count == 0 and "an empty recap" or "recap"
+	end
+	local okMax, max = pcall(C_DeathRecap.GetRecapMaxHealth, id)
+	look.maxHealth = okMax and Readable(max) or "error"
+	if look.maxHealth == "yes" then look.max = max end
+	return look
+end
+
+local function RecapSummary(look)
+	if look.state ~= "recap" then return look.state end
+	local parts = {}
+	for _, need in ipairs(RECAP_NEEDS) do
+		local answer = look.fields[need[1]]
+		table.insert(parts, need[2] .. " " .. (answer == "yes" and "|cff60ff60yes|r"
+			or answer == "hidden" and "|cffff6060HIDDEN|r" or "|cffff9900missing|r"))
+	end
+	table.insert(parts, "full health " .. (look.maxHealth == "yes" and "|cff60ff60yes|r" or "|cffff6060" .. look.maxHealth .. "|r"))
+	return look.count .. " hits: " .. table.concat(parts, ", ")
+end
+
+local function RecapLook(when)
+	local test = ns.db.recapTest
+	if not (test and test.on) then return end
+	local where = DeathWhere()
+	local look = LookAtRecap()
+	local summary = RecapSummary(look)
+	RecapLog(("%s | %s | combat %s | restrictions: %s | recap %s | full health %s"):format(when, where,
+		tostring(InCombatLockdown()), Restrictions(), tostring(look.id), tostring(look.max or look.maxHealth)))
+	RecapLog("  " .. look.state)
+	for i = 1, look.count do RecapLog("  " .. i .. ": " .. tostring(look[i])) end
+	if summary ~= test.last or where ~= test.lastWhere then
+		ns.Print(WHERE_COLOR[where] .. " " .. when .. ": " .. summary)
+		test.last, test.lastWhere = summary, where
+	end
+	if look.state == "recap" then
+		local result = test.result
+		if where == "boss" then
+			result.boss = result.boss or look.all
+			if not look.all and result.boss == nil then result.boss = false end
+		else
+			result.after = result.after or look.all
+		end
+	end
+end
+
+--- The defensives and the healthstone, as the addon saw them at the death.
+local function RecapDefensives(death)
+	local parts = {}
+	for _, def in ipairs(death.defensives) do
+		local _, name = ns.DefDisplay(def.id)
+		table.insert(parts, tostring(name) .. " " .. (def.state == "unknown" and "|cffff6060HIDDEN|r" or def.state))
+	end
+	local line = #parts > 0 and table.concat(parts, ", ") or "none found"
+	ns.Print("Your defensives when you died: " .. line)
+	RecapLog("defensives: " .. line)
+end
+
+--- Can the healthstone and the potions in the bags be read: how many, and their cooldown?
+local function RecapItems(when)
+	local parts = {}
+	for _, id in ipairs(ns.DefensiveItems()) do
+		local itemID = ns.DefItem(id)
+		local okCount, count = pcall(C_Item.GetItemCount, itemID)
+		local okCooldown, start = pcall(C_Container.GetItemCooldown, itemID)
+		local _, name = ns.DefDisplay(id)
+		table.insert(parts, ("%s: how many %s, cooldown %s"):format(tostring(name), okCount and Readable(count) or "error",
+			okCooldown and Readable(start) or "error"))
+		if #parts == 3 then break end -- (they all answer alike)
+	end
+	local line = when .. ": " .. table.concat(parts, "; ")
+	ns.Print(line)
+	RecapLog(line)
+end
+
+--- Does the game's damage meter tell who died when, and the avoidable damage you took?
+local function RecapMeter(when)
+	local function Session(kind)
+		local ok, session = pcall(C_DamageMeter.GetCombatSessionFromType, Enum.DamageMeterSessionType.Current, kind)
+		if not ok or Secret(session) or type(session) ~= "table" or Secret(session.combatSources) then return nil end
+		return session.combatSources
+	end
+	if not C_DamageMeter then return end
+	local deaths, avoidable = "nothing", "nothing"
+	pcall(function()
+		local all, read = 0, 0
+		for _, source in ipairs(Session(Enum.DamageMeterType.Deaths) or {}) do
+			all = all + 1
+			if Readable(source.deathTimeSeconds) == "yes" then read = read + 1 end
+			RecapLog(("  meter death %d: %s s, you %s, recap %s"):format(all, Readable(source.deathTimeSeconds) == "yes"
+				and tostring(source.deathTimeSeconds) or "hidden", tostring(source.isLocalPlayer), tostring(source.deathRecapID)))
+		end
+		deaths = all .. " deaths, the time of " .. read
+	end)
+	pcall(function()
+		for _, source in ipairs(Session(Enum.DamageMeterType.AvoidableDamageTaken) or {}) do
+			if source.isLocalPlayer then
+				avoidable = Readable(source.totalAmount) == "yes" and tostring(source.totalAmount) or "hidden"
+			end
+		end
+	end)
+	local line = when .. ", the game's damage meter: " .. deaths .. "; avoidable damage you took: " .. avoidable
+	ns.Print(line)
+	RecapLog(line)
+end
+
+local function RecapAnswer(value)
+	if value == nil then return "|cff888888not seen yet|r" end
+	return YesNoGood(value)
+end
+
+local function RecapResult()
+	local result = ns.db.recapTest.result
+	ns.Print("Death recap test: could every hit be read?")
+	ns.Print("  While the boss was alive: " .. RecapAnswer(result.boss))
+	ns.Print("  When the fight was over: " .. RecapAnswer(result.after))
+end
+
+function Diag:ToggleRecapTest()
+	local test = ns.db.recapTest
+	if test and test.on then
+		test.on = false
+		RecapResult()
+		ns.Print("Death recap test is off. What it saw is saved when you log out or /reload.")
+		return
+	end
+	ns.db.recapTest = { on = true, log = {}, result = {} }
+	ns.Print("Death recap test is on, also after /reload. Die once in a boss fight and stay until the pull is over.")
+	ns.Print("What could be read is printed here. Type /cr recaptest again for the result and to turn it off.")
+end
+
+ns:OnInit(function()
+	local function Looks(when, last)
+		for _, seconds in ipairs(RECAP_LOOKS) do
+			C_Timer.After(seconds, function()
+				RecapLook(("%s +%.1f s"):format(when, seconds))
+				if last and seconds == RECAP_LOOKS[#RECAP_LOOKS] then last() end
+			end)
+		end
+	end
+	local function On() return ns.db.recapTest and ns.db.recapTest.on end
+	ns:Listen("DEATH", function(death)
+		if not On() then return end
+		recapDied = true
+		ns.db.recapTest.last = nil
+		RecapLog("--- died: " .. (death.boss or "no boss"))
+		RecapDefensives(death)
+		RecapItems("At the death")
+		Looks("after the death")
+	end)
+	ns:On("ENCOUNTER_END", function()
+		if not (On() and recapDied) then return end
+		recapDied = false
+		Looks("after the pull", function()
+			RecapItems("After the pull")
+			RecapMeter("After the pull")
+			RecapResult()
+		end)
+	end)
+	ns:On("PLAYER_REGEN_ENABLED", function()
+		if On() and recapDied then RecapLook("left combat") end
+	end)
+	-- What the addon makes of it, to judge the words.
+	ns:Listen("DEATH_PULL_OVER", function(death)
+		if On() then ns.Deaths.Print(death) end
+	end)
+end)
 
 --------------------------------------------------------------------------------
 -- /cr seqtest

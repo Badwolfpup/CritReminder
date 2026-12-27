@@ -77,6 +77,10 @@ local DEFAULTS = {
 		hide = false,
 		minimapPos = 215,
 	},
+	-- Your deaths (Deaths.lua): [character] = { log = newest first, pull = the latest pull }.
+	-- reopen: open the window again when the pull is over, with the whole pull counted.
+	-- point: where you dragged the window.
+	deaths = { reopen = true, characters = {} },
 	-- Cooldown lengths the tracker measured itself: [specID][spellID] = { length, samples }.
 	learned = {},
 }
@@ -305,28 +309,40 @@ function ns.DefDisplay(id)
 	return ns.GetEntryDisplay({ kind = "spell", spellID = id })
 end
 
---- Can the item be used now: in the bags and not on cooldown? What the game does not
---- say (hidden in combat) counts as ready. Any healthstone will do for a healthstone.
-function ns.ItemReady(itemID)
+--- An item to use: "ready", "cooldown", "none" (not in the bags) or "unknown" (the game
+--- does not say, hidden in combat). Any healthstone will do for a healthstone.
+function ns.ItemState(itemID)
 	local ids = { itemID }
 	if ns.HEALTHSTONES[itemID] then
 		ids = {}
 		for id in pairs(ns.HEALTHSTONES) do table.insert(ids, id) end
 	end
-	local ok, ready = pcall(function()
+	local ok, state = pcall(function()
+		local worst = "none"
 		for _, id in ipairs(ids) do
 			local count = C_Item.GetItemCount(id)
-			if count == nil or issecretvalue(count) then return true end
-			if count > 0 then
+			if count == nil or issecretvalue(count) then
+				worst = "unknown"
+			elseif count > 0 then
 				local start, duration = C_Container.GetItemCooldown(id)
-				if start == nil or issecretvalue(start) or issecretvalue(duration) then return true end
-				if not (start > 0 and (duration or 0) > 1.5) then return true end
+				if start == nil or issecretvalue(start) or issecretvalue(duration) then
+					worst = "unknown"
+				elseif not (start > 0 and (duration or 0) > 1.5) then
+					return "ready"
+				elseif worst == "none" then
+					worst = "cooldown"
+				end
 			end
 		end
-		return false
+		return worst
 	end)
-	if not ok then return true end
-	return ready
+	return ok and state or "unknown"
+end
+
+--- Can the item be used now? What the game does not say counts as ready.
+function ns.ItemReady(itemID)
+	local state = ns.ItemState(itemID)
+	return state == "ready" or state == "unknown"
 end
 
 --- The healthstone and the potions in the bags, as numbers for a defensive's list.
@@ -1213,6 +1229,15 @@ SlashCmdList.CRITREMINDER = function(input)
 		ns.Diagnostics:ToggleCooldownTest()
 	elseif cmd == "deathtest" then
 		ns.Diagnostics:ToggleDeathTest()
+	elseif cmd == "recaptest" then
+		ns.Diagnostics:ToggleRecapTest()
+	elseif cmd == "death" then
+		ns.Deaths.Open(arg:lower() == "last")
+	elseif cmd == "deathmacro" then
+		if ns.Deaths.CreateMacro() then
+			ns.Deaths.PickupMacro()
+			ns.Print("The macro is on your cursor: drop it on an action bar. It opens your latest death.")
+		end
 	elseif cmd == "backuplog" then
 		ns.Backup.PrintLog()
 	elseif cmd == "healerdead" then
@@ -1239,11 +1264,14 @@ SlashCmdList.CRITREMINDER = function(input)
 		ns.Print("/cr glow <name> - test: light up a player's raid frame, as when an external is meant for them")
 		ns.Print("/cr control - show the small box with Open, and the controls of a custom timeline")
 		ns.Print("/cr stop - stop the running timeline")
+		ns.Print("/cr death - your death in the latest pull (/cr death last - your latest death, whichever pull)")
+		ns.Print("/cr deathmacro - make a macro of it for an action bar")
 		ns.Print("/cr phase - start the next phase now (normally BigWigs or DBM does this)")
 		ns.Print("/cr spelltest - test: are your casts and cooldowns visible in combat?")
 		ns.Print("/cr tracklog - print what the cooldown tracker sees and decides")
 		ns.Print("/cr cdtest - test: can a cooldown be seen as running or ready in combat?")
 		ns.Print("/cr deathtest - test: in a boss fight, are deaths, resurrections and battle res charges visible?")
+		ns.Print("/cr recaptest - test: when you die, can the addon read what killed you while the boss is alive?")
 		ns.Print("/cr backuplog - Healer backup: how many addons came to the same plan, fight by fight")
 		ns.Print("/cr healerdead <name> - test: take a healer as dead while a note with Healer backup runs (again = alive)")
 		ns.Print("/cr grouptest - test: in a raid, can the addon move players between the raid's groups? Moves a few at random.")

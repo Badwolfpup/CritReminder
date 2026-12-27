@@ -106,6 +106,23 @@ Help.PAGES = {
 		{ "What you are shown for a raid note's calls",
 			"- Use CDs: the first of your Offensive CDs that is ready, or the plain text \"Use CDs\" when the list is empty or nothing is ready.\n- Big defensive: the first of your big ones that is ready. If all are on cooldown, the first of your Defensive list.\n- Defensive: the first of your Defensive list that is ready. If none is, your big ones starting from the last.\n\nThe choice follows your cooldowns until the moment comes. If nothing is ready for a defensive call you see \"No defensive ready\". A \"+ Defensive\" moment in your own timeline that has no spells of its own uses your Defensive order too.\n\nFor one event of one raid note you can set another order: click the event in the note, and the panel on the right has a row with up to three spells. They come first, then your usual order. It is yours alone and is never sent." },
 	},
+	death = {
+		title = "Your death",
+		{ "What this is",
+			"When you die, a window opens at once and shows what killed you, how long you had to do something about it and which of your defensives were left. It is only for you: nothing of it is sent to anyone.\n\nIt closes by itself if you are resurrected while the boss is still fighting. Drag it to where you want it and it opens there from then on. \"Show an example\" opens it on a made-up death." },
+		{ "What it says",
+			"The words follow how you died:\n\n- Avoidable damage: one ability that can be avoided did it. You see how many times it hit you and how long it went on.\n- One big hit: you see how many seconds you had to use a defensive before it, and how much less damage would have saved you.\n- Bled out: many smaller hits. You see which defensives were ready and would have kept you alive a little longer.\n\nThe seconds decide how it is put: from 2 seconds you had time, from 1 to 2 seconds you had to be quick, and under 1 second nobody has time to react, so nothing is said about what you should have used." },
+		{ "Avoidable: who says so",
+			"Two sources are used, and the window always names the one it went by: Crit Reminder's own list, where every ability has been gone through, and the game's own mark. The own list comes first. Point at a hit to see which of the two it is." },
+		{ "Your defensives",
+			"The defensives on your lists on the Cooldowns tab, and a healthstone and health potion if you had one. Each is Ready, back in so many minutes, or used so long before the death. A \"?\" means that the game did not tell: then nothing is claimed.\n\n\"Would have saved you\" is only said about a healthstone, and only when it can be worked out: it heals more than what killed you by, and you had 2 seconds or more." },
+		{ "The hits",
+			"The last hits you took, the oldest first and the killing blow last. The game gives at most ten, and no healing. The bar shows the health the hit took (red) and what was left (green). Between two hits you may have been healed, or lost health to something that is not among the ten." },
+		{ "When the pull is over",
+			"Then the game also tells how much avoidable damage you took in the whole pull and how many died before you, and that is added at the bottom. A window that is still open is updated where it is. If you had closed it, it opens again; the tick box here turns that off, and only that. With \"Earlier death\" and \"Later death\" you look through the deaths that are saved." },
+		{ "Opening it yourself",
+			"\"Create macro\" makes a macro to drag to an action bar. It opens your death in the latest pull, or says that you didn't die, with a button to the latest death there was. /cr death does the same, and /cr death last always opens the latest death. The game's own Recap button, in the box you get when you die, leads to this window too." },
+	},
 }
 
 function Help.Has(page)

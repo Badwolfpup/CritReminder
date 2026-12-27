@@ -14,6 +14,7 @@ Data.lua
 GameData.lua
 RankData.lua
 BossData.lua
+AvoidableData.lua
 Notes.lua
 PlanData.lua
 Generate.lua
@@ -23,6 +24,7 @@ Engine.lua
 Display.lua
 TargetGlow.lua
 Tracker.lua
+Deaths.lua
 Control.lua
 Widgets.lua
 Pickers.lua
@@ -47,5 +49,6 @@ Editor.lua
 Settings.lua
 Audio.lua
 Cooldowns.lua
+DeathWindow.lua
 Diagnostics.lua
 Minimap.lua

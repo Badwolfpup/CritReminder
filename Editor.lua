@@ -31,7 +31,7 @@ local RULER_H = 16
 local LIST_ROW_H = 22
 local TEXT_ICON = "Interface\\Icons\\INV_Misc_Note_01"
 
-local frame, timelinesPanel, settingsPanel, audioPanel, aboutPanel, generatePanel, cooldownsPanel, emptyHint
+local frame, timelinesPanel, settingsPanel, audioPanel, deathPanel, aboutPanel, generatePanel, cooldownsPanel, emptyHint
 ---@type Frame
 local rightPanel
 -- The track's view: its width follows the window; zooming in makes the content
@@ -2659,12 +2659,12 @@ local function BuildAboutPanel(parent)
 end
 
 local PREFS_TOP = 72 -- the sections' pages start under their row of small tabs
-local PREFS = { settings = true, audio = true, about = true }
+local PREFS = { settings = true, audio = true, death = true, about = true }
 local shownTab
 
 --- Pages: "cooldowns" (Cooldowns.lua), "my" and "note" (the editor, with the list on the
 --- left filtered), "generate" (GenerateTab.lua) and the sections of Preferences:
---- "settings", "audio", "about" ("prefs" = the section last looked at).
+--- "settings", "audio", "death", "about" ("prefs" = the section last looked at).
 ShowTab = function(name)
 	if name == "prefs" then
 		-- (A section that is gone, such as the ones that became the Cooldowns tab: the first.)
@@ -2694,6 +2694,7 @@ ShowTab = function(name)
 	timelinesPanel:SetShown(editor)
 	settingsPanel:SetShown(name == "settings")
 	audioPanel:SetShown(name == "audio")
+	deathPanel:SetShown(name == "death")
 	cooldownsPanel:SetShown(name == "cooldowns")
 	aboutPanel:SetShown(name == "about")
 	generatePanel:SetShown(name == "generate")
@@ -2710,6 +2711,7 @@ ShowTab = function(name)
 	if name == "cooldowns" then ns.Cooldowns:Refresh() end
 	if name == "audio" then ns.Audio:Refresh() end
 	if name == "settings" then ns.Settings:Refresh() end
+	if name == "death" then deathPanel:Refresh() end
 	if name == "generate" then ns.GenerateTab:Refresh() end
 end
 
@@ -2833,11 +2835,11 @@ local function Build()
 	Tip(frame.tabGen, "Generate Note", "For the raid leader: a first draft of a raid note for a boss, planned from how ordinary raids that killed it place their healing and raid cooldowns. You choose the players and, where the raid splits up, who is in which group.")
 	frame.tabPrefs = Tab("Preferences", 100, "prefs")
 	frame.tabPrefs:SetPoint("LEFT", frame.tabGen, "RIGHT", 4, 0)
-	Tip(frame.tabPrefs, "Preferences", "How reminders look on screen, the voices and their loudness, and about the addon.")
+	Tip(frame.tabPrefs, "Preferences", "How reminders look on screen, the voices and their loudness, the window that opens when you die, and about the addon.")
 	-- The sections of Preferences: a row of small tabs under the title bar while it is open.
 	frame.prefButtons = {}
 	local before
-	for _, def in ipairs({ { "settings", "Appearance", 100 }, { "audio", "Audio", 70 }, { "about", "About", 70 } }) do
+	for _, def in ipairs({ { "settings", "Appearance", 100 }, { "audio", "Audio", 70 }, { "death", "Your death", 90 }, { "about", "About", 70 } }) do
 		local button = W.Button(frame, def[2], def[3], 22, function() ShowTab(def[1]) end)
 		if before then
 			button:SetPoint("LEFT", before, "RIGHT", 4, 0)
@@ -2942,6 +2944,9 @@ local function Build()
 	audioPanel = ns.Audio:Build(frame)
 	audioPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
 	audioPanel:SetPoint("BOTTOMRIGHT", -10, 10)
+	deathPanel = ns.DeathWindow:BuildPreferences(frame)
+	deathPanel:SetPoint("TOPLEFT", 10, -PREFS_TOP)
+	deathPanel:SetPoint("BOTTOMRIGHT", -10, 10)
 	generatePanel = ns.GenerateTab:Build(frame)
 	generatePanel:SetPoint("TOPLEFT", 10, -40)
 	generatePanel:SetPoint("BOTTOMRIGHT", -10, 10)
