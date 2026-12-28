@@ -288,13 +288,9 @@ function Tab:Build(parent)
 	end)
 	panel.boss:SetPoint("TOPLEFT", bossCaption, "BOTTOMLEFT", 0, -4)
 	Tip(panel.boss, "Boss", "Only bosses whose kills have been analysed can be chosen. More are added as they are analysed.")
-	panel.data = W.Label(panel, "", "GameFontDisableSmall")
-	panel.data:SetPoint("TOPLEFT", panel.boss, "BOTTOMLEFT", 0, -4)
-	panel.data:SetWidth(LEFT_W - 10)
-	panel.data:SetJustifyH("LEFT")
 
 	local playersCaption = W.Caption(panel, "PLAYERS")
-	playersCaption:SetPoint("TOPLEFT", panel.data, "BOTTOMLEFT", 0, -14)
+	playersCaption:SetPoint("TOPLEFT", panel.boss, "BOTTOMLEFT", 0, -14)
 	panel.source = W.MenuButton(panel, LEFT_W - 20, function()
 		local source = DB().source or "group"
 		return source == "group" and "My raid group" or ("Roster: " .. source)
@@ -395,7 +391,6 @@ function Tab:Refresh()
 
 	panel.boss:Refresh()
 	panel.source:Refresh()
-	panel.data:SetText(data and string.format("From %d ordinary kills on Warcraft Logs, read %s.", data.placing, ns.PlanData.date or "?") or "")
 	local included = Included()
 	local healers, kit = 0, data and ns.Generate.Kit(data, included) or {}
 	for _, player in ipairs(included) do
