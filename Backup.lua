@@ -25,7 +25,7 @@
 --   with ("B:<note key>:<fingerprint>:<rows changed>:<steps>"; "0" = nothing changed) and
 --   keeps its own plan and everyone's fingerprints in `db.backupLog` (the last 40
 --   fights; written to the saved variables file at logout or /reload). The fingerprint
---   is an addon message: no player sees it. The note's authors and Backup.WATCHER get a
+--   is an addon message: no player sees it. The note's authors get a
 --   line in their own chat frame (printed by their own addon, not sent) about how many
 --   came to the same plan and who did not; `/cr backuplog` prints the fights kept.
 -- Known limit: two players' clocks can differ by a moment, and on a boss whose phases
@@ -46,7 +46,6 @@ local COLOR = { 1, 0.3, 0.3 }
 local frame = CreateFrame("Frame")
 local running -- { note, entries (the plan as it stands), out = { [short] = true }, told = {} }
 local line = { id = "backupplan", kind = "text", time = 0, noNumber = true, showFor = 8, color = COLOR, hold = true }
-Backup.pretend = {} -- /cr healerdead <name>: taken as dead, to try it without a death
 
 local function Short(name) return ns.Notes.ShortName(name) end
 local function Secret(value) return issecretvalue ~= nil and issecretvalue(value) end
@@ -183,10 +182,8 @@ end
 
 Backup.KEEP = 40 -- fights kept in db.backupLog
 Backup.SUMMARY_WAIT = 15 -- seconds after the fight before the line is shown
--- Who gets the line in chat about how the addons compare: the note's authors, and the
--- addon's maker while it is being tried out (the user, 2026-12-15: the rest of the raid
--- need not know; a raid leader who is not an author is not told either).
-Backup.WATCHER = "Badwolfpup"
+-- The line in chat about how the addons compare is for the note's authors only (the rest of
+-- the raid need not know; a raid leader who is not an author is not told either).
 
 --- What differs between the plan as it stands and the note, as sorted lines, and a
 --- fingerprint of them ("0" when nothing differs).
@@ -289,12 +286,16 @@ local function Report(state)
 	fight.mine = { fingerprint = fingerprint, steps = steps, lines = lines }
 	fight.reports[Short(ns.PlayerName())] = { fingerprint = fingerprint, rows = #lines, steps = steps }
 	ns.Comms.Tell(("B:%s:%s:%d:%s"):format(note.key or "", fingerprint, #lines, steps:sub(1, 150)))
-	if Short(ns.PlayerName()) == Backup.WATCHER or ns.Notes.IsAuthor(note) then
-		C_Timer.After(Backup.SUMMARY_WAIT, function()
-			local text = Backup.SummaryText(fight)
-			if text then ns.Print("|cffff6060Healer backup:|r " .. text .. " /cr backuplog shows the fights kept.") end
-		end)
-	end
+	C_Timer.After(Backup.SUMMARY_WAIT, function()
+		if ns.Notes.IsAuthor(note) then Backup.Tell(fight) end
+		ns:Send("BACKUP_COMPARED", fight, note)
+	end)
+end
+
+--- The line about how the addons' plans of a fight compare, in this player's chat.
+function Backup.Tell(fight)
+	local text = Backup.SummaryText(fight)
+	if text then ns.Print("|cffff6060Healer backup:|r " .. text .. " /cr backuplog shows the fights kept.") end
 end
 
 --- /cr backuplog: the fights kept, newest last.
@@ -309,8 +310,6 @@ function Backup.PrintLog()
 	end
 	if not any then
 		ns.Print("Healer backup: no fight yet in which a plan was worked out again (" .. #Log() .. " fights kept).")
-	else
-		ns.Print("Every addon's own plan is in the saved variables file (CritReminder.lua, \"backupLog\"), written at logout or /reload.")
 	end
 end
 
@@ -351,7 +350,8 @@ local function Clock(note)
 	return nil, nil
 end
 
-local function DeadNow()
+--- Who in the group is dead: { [short name] = true / false }; a name the game does not tell of is left out.
+function Backup.DeadNow()
 	local dead = {}
 	local units = { "player" }
 	if IsInRaid() then
@@ -364,12 +364,6 @@ local function DeadNow()
 		if okName and type(name) == "string" and not Secret(name) and UnitExists(unit) then
 			local ok, isDead = pcall(UnitIsDeadOrGhost, unit)
 			if ok and isDead ~= nil and not Secret(isDead) then dead[Short(name)] = isDead and true or false end
-		end
-	end
-	-- (/cr healerdead: the name as it was typed, whatever its case)
-	for name in pairs(Backup.pretend) do
-		for _, player in ipairs(running and running.note.players or {}) do
-			if Short(player.name):lower() == name:lower() then dead[Short(player.name)] = true end
 		end
 	end
 	return dead
@@ -399,7 +393,7 @@ function Backup.Poll()
 	local note = running.note
 	local run, now = Clock(note)
 	if not run then return end
-	local dead = DeadNow()
+	local dead = Backup.DeadNow()
 	local changed = false
 	for _, player in ipairs(note.players or {}) do
 		local short = Short(player.name)

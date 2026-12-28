@@ -50,5 +50,4 @@ Settings.lua
 Audio.lua
 Cooldowns.lua
 DeathWindow.lua
-Diagnostics.lua
 Minimap.lua

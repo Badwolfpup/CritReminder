@@ -9,7 +9,7 @@
 -- plan at a fixed time holds the tracked spell back ("Don't use").
 -- (Until 2026-12-11 the list was kept per timeline, `timeline.autos`: moved over at login.)
 --
--- What the game allows in combat (tested in game with /cr cdtest):
+-- What the game allows in combat (tested in game):
 --   * our own casts are visible (UNIT_SPELLCAST_SUCCEEDED),
 --   * whether a cooldown is running is readable (isActive and isOnGCD of
 --     C_Spell.GetSpellCooldown), also for charge spells, where it means "no charge left",
@@ -42,21 +42,17 @@ local HOLD_LEAD = 5 -- seconds before the spell is ready that the warning comes 
 local HOLD_COLOR = { 1, 0.45, 0.3 }
 local PAIR_WINDOW = 30 -- seconds a spell is saved for a Use CDs while its own length is not measured
 local sincePoll = 0
-local logging = false -- /cr tracklog: say in chat what the tracker sees and decides
 
+--- Tells whoever listens (`Tracker.onLog`) what the tracker sees and decides.
 local function Log(spellID, text)
-	if not logging then return end
-	ns.Print(string.format("|cff888888track|r %s: %s", C_Spell.GetSpellName(spellID) or tostring(spellID), text))
+	if Tracker.onLog then Tracker.onLog(spellID, text) end
 end
 
-function Tracker.ToggleLog()
-	logging = not logging
-	ns.Print(logging and "Tracker log on: casts and decisions for tracked cooldowns are printed. /cr tracklog again turns it off."
-		or "Tracker log off.")
-	if not logging then return end
-	local names = {}
-	for id in pairs(active) do table.insert(names, C_Spell.GetSpellName(id) or tostring(id)) end
-	ns.Print("Reminded of right now: " .. (#names > 0 and table.concat(names, ", ") or "nothing (out of combat, tracking switched off here, or no offensive cooldowns on the Cooldowns tab)"))
+--- The spells that are reminded of right now, as a list of ids.
+function Tracker.ActiveSpells()
+	local ids = {}
+	for id in pairs(active) do table.insert(ids, id) end
+	return ids
 end
 
 --------------------------------------------------------------------------------

@@ -2,7 +2,7 @@
 local ADDON, ns = ...
 
 ns.name = ADDON
-_G.CritReminder = ns -- exposed for /dump debugging
+_G.CritReminder = ns -- exposed for other addons (ns.commands below) and /dump
 
 --------------------------------------------------------------------------------
 -- Defaults
@@ -1200,6 +1200,8 @@ end
 SLASH_CRITREMINDER1 = "/cr"
 SLASH_CRITREMINDER2 = "/critreminder"
 SLASH_CRITREMINDER3 = "/mr" -- old name, kept so muscle memory still works
+-- Commands another addon adds to /cr: [word] = { run = function(arg), help = "what it does" }.
+ns.commands = {}
 SlashCmdList.CRITREMINDER = function(input)
 	local cmd, arg = (input or ""):match("^%s*(%S*)%s*(.-)%s*$")
 	cmd = (cmd or ""):lower()
@@ -1221,16 +1223,6 @@ SlashCmdList.CRITREMINDER = function(input)
 		else
 			ns.Print("Nothing is running.")
 		end
-	elseif cmd == "spelltest" then
-		ns.Diagnostics:ToggleSpellTest()
-	elseif cmd == "tracklog" then
-		ns.Tracker.ToggleLog()
-	elseif cmd == "cdtest" then
-		ns.Diagnostics:ToggleCooldownTest()
-	elseif cmd == "deathtest" then
-		ns.Diagnostics:ToggleDeathTest()
-	elseif cmd == "recaptest" then
-		ns.Diagnostics:ToggleRecapTest()
 	elseif cmd == "death" then
 		ns.Deaths.Open(arg:lower() == "last")
 	elseif cmd == "deathmacro" then
@@ -1240,41 +1232,22 @@ SlashCmdList.CRITREMINDER = function(input)
 		end
 	elseif cmd == "backuplog" then
 		ns.Backup.PrintLog()
-	elseif cmd == "healerdead" then
-		-- To try Healer backup without a death: a healer is taken as dead until typed again.
-		local name = arg ~= "" and ns.Notes.ShortName(arg) or nil
-		if not name then
-			ns.Backup.pretend = {}
-			ns.Print("Healer backup test: nobody is taken as dead now. /cr healerdead <name> takes a healer as dead.")
-		elseif ns.Backup.pretend[name] then
-			ns.Backup.pretend[name] = nil
-			ns.Print("Healer backup test: " .. name .. " is alive again.")
-		else
-			ns.Backup.pretend[name] = true
-			ns.Print("Healer backup test: " .. name .. " is taken as dead while a note with Healer backup runs. Type it again to bring them back.")
-		end
-	elseif cmd == "grouptest" then
-		ns.Diagnostics:GroupTest()
-	elseif cmd == "seqtest" then
-		ns.Diagnostics:ToggleSeqTest(arg ~= "" and arg or nil)
+	elseif ns.commands[cmd] then
+		ns.commands[cmd].run(arg)
 	else
 		ns.Print("/cr - open the editor")
 		ns.Print("/cr unlock | lock - move the text, queue and control frame")
 		ns.Print("/cr test - show example text and queue")
-		ns.Print("/cr glow <name> - test: light up a player's raid frame, as when an external is meant for them")
+		ns.Print("/cr glow <name> - light up a player's raid frame, to see what it looks like when an external is meant for them")
 		ns.Print("/cr control - show the small box with Open, and the controls of a custom timeline")
 		ns.Print("/cr stop - stop the running timeline")
 		ns.Print("/cr death - your death in the latest pull (/cr death last - your latest death, whichever pull)")
 		ns.Print("/cr deathmacro - make a macro of it for an action bar")
 		ns.Print("/cr phase - start the next phase now (normally BigWigs or DBM does this)")
-		ns.Print("/cr spelltest - test: are your casts and cooldowns visible in combat?")
-		ns.Print("/cr tracklog - print what the cooldown tracker sees and decides")
-		ns.Print("/cr cdtest - test: can a cooldown be seen as running or ready in combat?")
-		ns.Print("/cr deathtest - test: in a boss fight, are deaths, resurrections and battle res charges visible?")
-		ns.Print("/cr recaptest - test: when you die, can the addon read what killed you while the boss is alive?")
 		ns.Print("/cr backuplog - Healer backup: how many addons came to the same plan, fight by fight")
-		ns.Print("/cr healerdead <name> - test: take a healer as dead while a note with Healer backup runs (again = alive)")
-		ns.Print("/cr grouptest - test: in a raid, can the addon move players between the raid's groups? Moves a few at random.")
-		ns.Print("/cr seqtest [key] - test: /castsequence button from the selected timeline")
+		local more = {}
+		for word, command in pairs(ns.commands) do table.insert(more, "/cr " .. word .. " " .. command.help) end
+		table.sort(more)
+		for _, text in ipairs(more) do ns.Print(text) end
 	end
 end
