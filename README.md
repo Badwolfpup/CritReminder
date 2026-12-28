@@ -10,7 +10,7 @@ A World of Warcraft addon that tells you what to press, and when. It follows you
 - **Your own timeline:** plan spells, defensives, trinkets and potions at fixed times, per boss, next to what the boss casts. It is yours alone and is never sent to anyone.
 - **Raid notes:** the raid leader plans healing cooldowns, externals and calls to the raid, and sends the plan to the group. Each player sees only what concerns them.
 - **Simple calls:** on "Defensive", "Big defensive" or "Use CDs", each player is shown their own spell for it, the first one that is ready.
-- **A first draft:** a raid note made from where raids take damage and place their cooldowns in logged kills. For now there are such numbers for The Twin Fangs and Ula'tek on Mythic.
+- **A first draft:** a raid note made from where raids take damage and place their cooldowns. For now there are such numbers for The Twin Fangs and Ula'tek on Mythic.
 - **Ready check:** the raid leader is told who lacks the addon, the note, or a talent the plan counts on.
 - **Your death:** a window with what killed you, whether it could be avoided, and which defensives you had left.
 
@@ -54,6 +54,6 @@ The code is under the [MIT license](LICENSE.txt): use it, change it and share it
 
 - **Animal sounds, boing, cuckoo and scream** in `Media/sounds` are recordings from [freesound.org](https://freesound.org), released by their makers as [CC0](https://creativecommons.org/publicdomain/zero/1.0/): [Mrthenoronha](https://freesound.org/people/Mrthenoronha/sounds/420449/) (dog), [nathan-osman](https://freesound.org/people/nathan-osman/sounds/686775/) (cat), [Sheyvan](https://freesound.org/people/Sheyvan/sounds/476040/) (rooster), [Slothfully_So](https://freesound.org/people/Slothfully_So/sounds/685067/) (rubber duck), [satoristudios3](https://freesound.org/people/satoristudios3/sounds/677221/) (sheep), [saha213131](https://freesound.org/people/saha213131/sounds/691476/) (goat), [shadoWisp](https://freesound.org/people/shadoWisp/sounds/269571/) (horse), [qubodup](https://freesound.org/people/qubodup/sounds/813114/) (crow), [JarredGibb](https://freesound.org/people/JarredGibb/sounds/233177/) (pig), [donblaxter](https://freesound.org/people/donblaxter/sounds/686447/) (squeaky toy), [1bob](https://freesound.org/people/1bob/sounds/717769/) (boing), [el_boss](https://freesound.org/people/el_boss/sounds/751702/) (scream) and [Navadaux](https://freesound.org/people/Navadaux/sounds/337828/) (cuckoo). The other sound effects are made for the addon and are under MIT.
 - **The recorded voices**, in `Media/tour` and in the zip with sounds, are AI voices made with xAI's text-to-speech. [xAI's terms](https://x.ai/legal/terms-of-service-enterprise) apply to them.
-- **Names, numbers and texts from the game** belong to Blizzard Entertainment. When bosses cast and hit is worked out from kills on [Warcraft Logs](https://www.warcraftlogs.com).
+- **Names, numbers and texts from the game** belong to Blizzard Entertainment.
 
-Crit Reminder is a hobby project. The code is written by Claude, directed and tested by Adam Folke. It isn't made or endorsed by Blizzard Entertainment, CurseForge, BigWigs, DBM, Northern Sky, Viserio or Warcraft Logs.
+Crit Reminder is a hobby project. The code is written by Claude, directed and tested by Adam Folke. It isn't made or endorsed by Blizzard Entertainment, CurseForge, BigWigs, DBM, Northern Sky or Viserio.

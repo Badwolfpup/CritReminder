@@ -834,7 +834,7 @@ local function DrawBoss(list, top)
 		button:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")
 			GameTooltip:AddLine("Boss abilities", 1, 1, 1)
-			GameTooltip:AddLine("When the boss casts what, worked out from logged kills. Point at one to read what it does. Click to "
+			GameTooltip:AddLine("When the boss casts what. Point at one to read what it does. Click to "
 				.. (IsBossCollapsed() and "show this row." or "collapse this row."), W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
 			GameTooltip:Show()
 		end)
@@ -915,7 +915,7 @@ local function DamageBar_OnEnter(bar)
 	if #w.abilities > 0 then
 		GameTooltip:AddLine((w.caused and "From: " or "The boss casts: ") .. table.concat(w.abilities, ", "), 0.949, 0.722, 0.294, true)
 	end
-	GameTooltip:AddLine(string.format("Damage the whole raid takes and cannot avoid: about %.1f health bars per player in four seconds in the logged kills (%.1f with nothing to soften it). Worth a %s.",
+	GameTooltip:AddLine(string.format("Damage the whole raid takes and cannot avoid: about %.1f health bars per player in four seconds (%.1f with nothing to soften it). Worth a %s.",
 		w.bars or 0, w.raw or w.bars or 0, w.level == "extreme" and "Big defensive" or "Defensive"), W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
 	if w.approx then
 		GameTooltip:AddLine("The time moves with the phase changes of this boss.", W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
@@ -2305,7 +2305,7 @@ local function BuildViewBar(parent)
 		end
 		Editor:Refresh()
 	end)
-	Tip(viewBar.boss, "Boss abilities", "Shows or hides the row with what the boss casts and when (from logged kills). Remembered apart for raid notes and for your own timelines; it starts shown in both.")
+	Tip(viewBar.boss, "Boss abilities", "Shows or hides the row with what the boss casts and when. Remembered apart for raid notes and for your own timelines; it starts shown in both.")
 	viewBar.bossHidden = W.Button(bar, "", 114, 20, function()
 		showHiddenBoss = not showHiddenBoss
 		Editor:Refresh()
