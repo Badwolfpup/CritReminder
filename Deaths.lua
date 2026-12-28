@@ -804,16 +804,6 @@ function Deaths.Where(death, short)
 	return table.concat(parts, ", ")
 end
 
---- A death in the chat, line by line (/cr recaptest).
-function Deaths.Print(death)
-	local w = Deaths.Words(death)
-	local where = Deaths.Where(death)
-	ns.Print("|cffffd100" .. w.head .. "|r" .. (where and " (" .. where .. ")" or ""))
-	if w.sub then ns.Print(w.sub .. (w.source and " " .. w.source or "")) end
-	if w.also then ns.Print(w.also) end
-	if w.say then ns.Print((w.seconds and string.format("%.1f s ", w.seconds) or "") .. w.say) end
-end
-
 --- /cr death: the latest pull's death, or "You didn't die". `back`: the latest death,
 --- whichever pull.
 function Deaths.Open(back)
