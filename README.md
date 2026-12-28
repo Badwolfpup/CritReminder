@@ -18,6 +18,8 @@ Reminders are text without a background, so nothing covers your screen. They are
 
 ## Install
 
+**Coming soon to CurseForge.** It can't be downloaded yet. Once it is there:
+
 1. Download Crit Reminder from CurseForge.
 2. Start the game, or restart it if it was already running.
 3. Write `/cr` in chat, or click the minimap button. The first time, a short tour shows you around.
