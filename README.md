@@ -18,11 +18,19 @@ Reminders are text without a background, so nothing covers your screen. They are
 
 ## Install
 
-**Coming soon to CurseForge.** It can't be downloaded yet. Once it is there:
+1. Download these two files:
+   - [CritReminder.zip](https://github.com/Badwolfpup/CritReminder/releases/latest/download/CritReminder.zip): the addon itself.
+   - [CritReminder-sounds.zip](https://github.com/Badwolfpup/CritReminder/releases/download/sounds/CritReminder-sounds.zip): the recorded voices and the sound effects, about 55 MB.
+2. Close the game and open its folder for addons. It is usually `C:\Program Files (x86)\World of Warcraft\_retail_\Interface\AddOns`.
+3. Unpack `CritReminder.zip` into the `AddOns` folder. It makes the folder `CritReminder` there.
+4. Then unpack `CritReminder-sounds.zip` into the same `AddOns` folder. The sounds end up in their right place inside `CritReminder` by themselves.
+5. Start the game and write `/cr` in chat, or click the minimap button. The first time, a short tour shows you around.
 
-1. Download Crit Reminder from CurseForge.
-2. Start the game, or restart it if it was already running.
-3. Write `/cr` in chat, or click the minimap button. The first time, a short tour shows you around.
+If you use **Extract All** in Windows, it suggests a new folder named after the zip file. Choose the `AddOns` folder itself instead, both times. When it is right, there is a file `AddOns\CritReminder\CritReminder.toc`.
+
+### Update
+
+Download `CritReminder.zip` again, unpack it into `AddOns` as before, replace all the files and restart the game. Your settings are kept. The sounds are only needed again when the [release notes](https://github.com/Badwolfpup/CritReminder/releases/latest) say so.
 
 ## Good to know
 
@@ -31,6 +39,7 @@ Reminders are text without a background, so nothing covers your screen. They are
 - To get a raid note, a player needs the addon too. Send the note before the pull: the game doesn't let addons send anything during a boss fight.
 - Raid plans can be moved to and from raid planners that use the Northern Sky format, such as Viserio.
 - Every page of the addon with something to explain has a **?** that walks you through it.
+- It is planned for CurseForge too, but isn't there yet.
 - The addon is still being tested, and some of the newest parts haven't been tried in a real raid yet.
 
 Crit Reminder is a hobby project. The code is written by Claude, and the recorded voices are AI voices from xAI. It isn't made or endorsed by Blizzard Entertainment, CurseForge, BigWigs, DBM, Northern Sky or Viserio.
