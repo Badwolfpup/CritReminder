@@ -39,7 +39,21 @@ Download `CritReminder.zip` again, unpack it into `AddOns` as before, replace al
 - To get a raid note, a player needs the addon too. Send the note before the pull: the game doesn't let addons send anything during a boss fight.
 - Raid plans can be moved to and from raid planners that use the Northern Sky format, such as Viserio.
 - Every page of the addon with something to explain has a **?** that walks you through it.
-- It is planned for CurseForge too, but isn't there yet.
+- It is planned for CurseForge too, but isn't there yet. You will still be able to download it here.
 - The addon is still being tested, and some of the newest parts haven't been tried in a real raid yet.
 
-Crit Reminder is a hobby project. The code is written by Claude, and the recorded voices are AI voices from xAI. It isn't made or endorsed by Blizzard Entertainment, CurseForge, BigWigs, DBM, Northern Sky or Viserio.
+## The code
+
+The addon is written in Lua, and all of its code is here with its history. `Core.lua` holds the shared parts, `Engine.lua` runs a timeline in a fight, and `CritReminder.toc` lists the files in the order they load. No libraries are included.
+
+To play, use the zip files above, not the green **Code** button: the recorded voices are not in the repository.
+
+## License
+
+The code is under the [MIT license](LICENSE.txt): use it, change it and share it, as long as the copyright notice comes along. These parts are not covered by it:
+
+- **Animal sounds, boing, cuckoo and scream** in `Media/sounds` are recordings from [freesound.org](https://freesound.org), released by their makers as [CC0](https://creativecommons.org/publicdomain/zero/1.0/): [Mrthenoronha](https://freesound.org/people/Mrthenoronha/sounds/420449/) (dog), [nathan-osman](https://freesound.org/people/nathan-osman/sounds/686775/) (cat), [Sheyvan](https://freesound.org/people/Sheyvan/sounds/476040/) (rooster), [Slothfully_So](https://freesound.org/people/Slothfully_So/sounds/685067/) (rubber duck), [satoristudios3](https://freesound.org/people/satoristudios3/sounds/677221/) (sheep), [saha213131](https://freesound.org/people/saha213131/sounds/691476/) (goat), [shadoWisp](https://freesound.org/people/shadoWisp/sounds/269571/) (horse), [qubodup](https://freesound.org/people/qubodup/sounds/813114/) (crow), [JarredGibb](https://freesound.org/people/JarredGibb/sounds/233177/) (pig), [donblaxter](https://freesound.org/people/donblaxter/sounds/686447/) (squeaky toy), [1bob](https://freesound.org/people/1bob/sounds/717769/) (boing), [el_boss](https://freesound.org/people/el_boss/sounds/751702/) (scream) and [Navadaux](https://freesound.org/people/Navadaux/sounds/337828/) (cuckoo). The other sound effects are made for the addon and are under MIT.
+- **The recorded voices**, in `Media/tour` and in the zip with sounds, are AI voices made with xAI's text-to-speech. [xAI's terms](https://x.ai/legal/terms-of-service-enterprise) apply to them.
+- **Names, numbers and texts from the game** belong to Blizzard Entertainment. When bosses cast and hit is worked out from kills on [Warcraft Logs](https://www.warcraftlogs.com).
+
+Crit Reminder is a hobby project. The code is written by Claude, directed and tested by Adam Folke. It isn't made or endorsed by Blizzard Entertainment, CurseForge, BigWigs, DBM, Northern Sky, Viserio or Warcraft Logs.

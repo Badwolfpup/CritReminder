@@ -1,0 +1,54 @@
+## Interface: 120107
+## Title: Crit Reminder
+## Notes: Timeline reminders for every class, and raid notes the raid leader sends to the group.
+## Author: Adam
+## Version: 0.9.0
+## SavedVariables: CritReminderDB, MageReminderDB
+## IconTexture: Interface\AddOns\CritReminder\Media\icon
+## AddonCompartmentFunc: CritReminder_OnAddonCompartmentClick
+## OptionalDeps: BigWigs, DBM-Core
+
+Core.lua
+SoundData.lua
+Data.lua
+GameData.lua
+RankData.lua
+BossData.lua
+AvoidableData.lua
+Notes.lua
+PlanData.lua
+Generate.lua
+VoiceData.lua
+Voice.lua
+Engine.lua
+Display.lua
+TargetGlow.lua
+Tracker.lua
+Deaths.lua
+Control.lua
+Widgets.lua
+Pickers.lua
+EntryDialog.lua
+Roster.lua
+NoteDialog.lua
+ImportExport.lua
+NoteTools.lua
+Groups.lua
+Cover.lua
+HealerSwap.lua
+Backup.lua
+BattleRes.lua
+Help.lua
+TourData.lua
+Tour.lua
+GenerateTab.lua
+GeneratePreview.lua
+Comms.lua
+Choices.lua
+Editor.lua
+Settings.lua
+Audio.lua
+Cooldowns.lua
+DeathWindow.lua
+Diagnostics.lua
+Minimap.lua
