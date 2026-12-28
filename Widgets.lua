@@ -365,8 +365,47 @@ end
 
 local HEADER_H = 30
 
+-- Escape closes one of the addon's windows per press, the topmost. The game hides every
+-- frame named in UISpecialFrames at one press, so the windows are not in that list: one
+-- unseen frame is, shown as long as any window is open. When the game hides it, it closes
+-- the topmost window and shows itself again if more are open.
+local windows, opened = {}, 0
+local STRATA = { HIGH = 1, DIALOG = 2 }
+local escape = CreateFrame("Frame", "CritReminderEscape")
+escape:Hide()
+table.insert(UISpecialFrames, "CritReminderEscape")
+
+--- Whether window `a` lies over `b`: never one that is locked under another, then as drawn.
+local function IsAbove(a, b)
+	local lockedA, lockedB = (a.covers or 0) > 0, (b.covers or 0) > 0
+	if lockedA ~= lockedB then return lockedB end
+	local strataA, strataB = STRATA[a:GetFrameStrata()] or 0, STRATA[b:GetFrameStrata()] or 0
+	if strataA ~= strataB then return strataA > strataB end
+	if a:GetFrameLevel() ~= b:GetFrameLevel() then return a:GetFrameLevel() > b:GetFrameLevel() end
+	return a.opened > b.opened
+end
+
+local function Topmost()
+	local top
+	for _, window in ipairs(windows) do
+		if window:IsShown() and (not top or IsAbove(window, top)) then top = window end
+	end
+	return top
+end
+
+local function SyncEscape()
+	escape:SetShown(Topmost() ~= nil)
+end
+
+escape:SetScript("OnHide", function()
+	local top = Topmost()
+	if top then top:Hide() end
+	SyncEscape()
+end)
+
 --- Movable window in the design's style: dark body, darker title bar, "x" to close.
 --- Content starts below the title bar (about 32 px down).
+--- Callers add to OnShow and OnHide with HookScript: SetScript would take away what Escape needs.
 function W.Window(name, title, width, height)
 	local frame = CreateFrame("Frame", name, UIParent)
 	frame:SetSize(width, height)
@@ -377,7 +416,14 @@ function W.Window(name, title, width, height)
 	-- and would open behind a window in that layer.
 	frame:SetFrameStrata("HIGH")
 	frame:SetToplevel(true)
-	frame:SetScript("OnShow", frame.Raise)
+	frame.opened = 0
+	frame:SetScript("OnShow", function(self)
+		opened = opened + 1
+		self.opened = opened
+		self:Raise()
+		SyncEscape()
+	end)
+	frame:SetScript("OnHide", SyncEscape)
 	frame:SetClampedToScreen(true)
 	frame:SetMovable(true)
 	frame:EnableMouse(true)
@@ -408,16 +454,14 @@ function W.Window(name, title, width, height)
 	frame.close = close
 
 	frame:Hide()
-	if name then
-		table.insert(UISpecialFrames, name) -- close with Escape
-	end
+	table.insert(windows, frame)
 	return frame
 end
 
 -- Windows that open over another (pickers, the import window, the generated note's
 -- preview and what opens from it): while one is shown, the window under it cannot be
--- clicked, moved or closed, and Escape closes only the one on top. So they are closed in
--- the order they were opened, and the addon's window is not closed by mistake under them.
+-- clicked, moved or closed. So they are closed in the order they were opened, and the
+-- addon's window is not closed by mistake under them.
 local stack = {}
 
 local function Covered(under, change)
@@ -429,12 +473,6 @@ local function Covered(under, change)
 	end
 	under.cover:SetFrameLevel(under:GetFrameLevel() + 200)
 	under.cover:SetShown(under.covers > 0)
-	local name = under:GetName()
-	if not name then return end
-	for i = #UISpecialFrames, 1, -1 do
-		if UISpecialFrames[i] == name then table.remove(UISpecialFrames, i) end
-	end
-	if under.covers <= 0 then table.insert(UISpecialFrames, name) end -- Escape closes it again
 end
 
 --- Call once for a window that opens over the addon's other windows.
@@ -452,7 +490,8 @@ function W.Over(top)
 		end
 	end)
 	top:HookScript("OnHide", function(self)
-		if not self.stacked then return end
+		-- Still "shown" when the game's whole interface is hidden (Alt+Z): it comes back as it was.
+		if not self.stacked or self:IsShown() then return end
 		self.stacked = nil
 		for i = #stack, 1, -1 do
 			if stack[i] == self then table.remove(stack, i) end

@@ -2796,7 +2796,7 @@ local function Build()
 		ns.SavePoint(self, ns.db.editor.point)
 	end)
 	-- Closing mid-drag means the marker never gets OnMouseUp; end the drag here.
-	frame:SetScript("OnHide", function()
+	frame:HookScript("OnHide", function()
 		for _, m in ipairs(markers) do
 			m:SetScript("OnUpdate", nil)
 		end

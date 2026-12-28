@@ -637,7 +637,7 @@ local function AskWindow()
 		W.Footer(ask)
 		ask.skip = W.Button(ask, "Skip", 80, 24, function() AnswerAsk(nil) end)
 		ask.skip:SetPoint("BOTTOMRIGHT", -16, 14)
-		ask:SetScript("OnHide", function() AnswerAsk(nil) end) -- closed with x or Escape
+		ask:HookScript("OnHide", function() AnswerAsk(nil) end) -- closed with x or Escape
 	end
 	AnswerAsk(nil) -- a question still open is skipped
 	for _, b in ipairs(ask.buttons) do b:Hide() end
@@ -746,7 +746,7 @@ function Roster.AskMoves(note, player, lines, onDone)
 			moves.left:SetText(chosen == moves.count and "" or ("Choose for every cooldown (" .. (moves.count - chosen) .. " left)"))
 		end
 		ns.Editor.Tip(moves.ok, "OK", "Carries out what you chose for each cooldown. Every cooldown needs a choice first.")
-		moves:SetScript("OnHide", function() AnswerMoves(nil) end) -- closed with x or Escape: all skipped
+		moves:HookScript("OnHide", function() AnswerMoves(nil) end) -- closed with x or Escape: all skipped
 	end
 	AnswerMoves(nil)
 	moves.title:SetText(player .. " moved " .. #lines .. " cooldowns")
