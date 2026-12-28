@@ -1453,7 +1453,7 @@ local function RefreshDetail()
 	detail.warnBox:SetValue((entry.warn and entry.warn > 0) and tostring(entry.warn) or "")
 	detail.warnBox:SetShown(entry.warn ~= 0)
 	detail.warnHint:SetShown(entry.warn ~= 0)
-	detail.warnHint:SetText("s (empty = as on the Cooldowns tab)")
+	detail.warnHint:SetText("s, empty: default")
 	local hasError = detailError ~= nil and detailErrorEntry == entry
 	Row(detail.error, hasError, 28, 6)
 	if hasError then detail.error:SetText(detailError) end
@@ -1740,7 +1740,7 @@ local function BuildDetail(parent)
 		if on then SetWarn(selectedEntry, nil) else SetWarn(selectedEntry, 0) end
 	end)
 	detail.warnCheck:SetPoint("LEFT")
-	Tip(detail.warnCheck, "Countdown", "The last seconds before the time are counted down on screen and spoken.")
+	Tip(detail.warnCheck, "Countdown", "The last seconds before the time are counted down on screen and spoken. With the box empty it is as long as the spell's settings on the Cooldowns tab say (its own, or Default).")
 	detail.warnBox = W.EditBox(detail.warnRow, 40, function(text)
 		if not selectedEntry then return end
 		if text == "" then

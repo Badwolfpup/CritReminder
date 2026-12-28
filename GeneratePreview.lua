@@ -254,8 +254,11 @@ local function Build()
 	win:SetFrameStrata("DIALOG")
 	win.info = W.Label(win, "", "GameFontDisableSmall")
 	win.info:SetPoint("TOPLEFT", 14, -TOP + 8)
-	win.info:SetPoint("TOPRIGHT", -14, -TOP + 8)
 	win.info:SetJustifyH("LEFT")
+	-- On the line over the plan: under it the buttons take the whole width.
+	win.legend = W.Label(win, "Red: extreme damage, Big defensive. Gold: large damage, Defensive.", "GameFontDisableSmall")
+	win.legend:SetPoint("TOPRIGHT", -14, -TOP + 8)
+	win.info:SetPoint("RIGHT", win.legend, "LEFT", -16, 0)
 
 	win.labels = CreateFrame("Frame", nil, win)
 	win.labels:SetPoint("TOPLEFT", 14, -TOP - 14)
@@ -284,8 +287,6 @@ local function Build()
 		ns.Editor.Tip(button, "Show " .. minutes .. " min", "How much of the fight is in view at once. Fewer minutes spread the icons out.")
 		win.zooms[i] = button
 	end
-	win.legend = W.Label(win, "Red: extreme damage, Big defensive. Gold: large damage, Defensive.", "GameFontDisableSmall")
-	win.legend:SetPoint("LEFT", win.zooms[#ZOOMS], "RIGHT", 16, 0)
 
 	win.save = W.Button(win, "Save as raid note...", 150, 22, function()
 		ns.ImportExport.ShowGenerated(state.note, function() win:Hide() end)
