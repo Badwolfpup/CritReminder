@@ -149,6 +149,208 @@ function Groups.Read(timeline, value)
 end
 
 --------------------------------------------------------------------------------
+-- Sorting the raid's own groups by a split (the user, 2026-12-29): the button "Sort raid
+-- groups". Never by itself, only on a click by the raid leader or an assist, out of combat.
+--
+-- A raid group holds five, so with two groups in the note group 1 gets raid groups 1 and 3
+-- and group 2 gets 2 and 4; with three, 1 and 4, 2 and 5, 3 and 6; with four, 1 and 5 and so
+-- on. Only as many raid groups are used as the players present need, and never more than the
+-- difficulty plays with (Mythic 1 to 4, else 1 to 6): what does not fit in raid groups of its
+-- own shares the free places of the last ones. Players of the raid who are not in the note
+-- stay where they are, and are moved only when their place is needed. The place inside a
+-- raid group cannot be chosen: the game has no function for it.
+--
+
+local RAID_GROUPS, GROUP_SIZE = 8, 5
+
+--- Where everybody is to be. `raid` = { { name, group }, ... } as the raid is now.
+--- Returns { [name] = raid group }, { [note group] = { its raid groups } }, the names that
+--- found no room in a raid group of their own, and those in the raid but not in the note.
+function Groups.Layout(note, split, raid)
+	local wanted, own, shared, outside = {}, {}, {}, {}
+	local size, now, members, total = {}, {}, {}, 0
+	for r = 1, RAID_GROUPS do size[r] = 0 end
+	for g = 1, split.count do own[g], members[g] = {}, {} end
+	for _, m in ipairs(raid) do
+		now[m.name] = m.group
+		if ns.Notes.FindPlayer(note, m.name) then
+			table.insert(members[Groups.Of(split, m.name)], m.name)
+			total = total + 1
+		else
+			table.insert(outside, m.name)
+		end
+	end
+	local function Place(name, r)
+		wanted[name], size[r] = r, size[r] + 1
+	end
+
+	-- The raid groups are dealt out in turn; one that its group does not need goes to the
+	-- first group that is still short of room.
+	local limit = math.max(note.difficultyID == 16 and 4 or 6, math.ceil(total / GROUP_SIZE))
+	local taken = {}
+	local function Take(r, g)
+		if #members[g] <= #own[g] * GROUP_SIZE then return end
+		table.insert(own[g], r)
+		taken[r] = true
+	end
+	for r = 1, limit do Take(r, (r - 1) % split.count + 1) end
+	for r = split.count + 1, limit do
+		for g = 1, split.count do
+			if not taken[r] then Take(r, g) end
+		end
+	end
+
+	-- Each raid group is filled before the next; those already there first, so that as few
+	-- as possible are moved.
+	for g = 1, split.count do
+		for _, r in ipairs(own[g]) do
+			for pass = 1, 2 do
+				for _, name in ipairs(members[g]) do
+					if not wanted[name] and size[r] < GROUP_SIZE and (pass == 2 or now[name] == r) then Place(name, r) end
+				end
+			end
+		end
+	end
+	local function Free(name, last)
+		if now[name] <= last and size[now[name]] < GROUP_SIZE then return now[name] end
+		for r = 1, last do
+			if size[r] < GROUP_SIZE then return r end
+		end
+	end
+	for g = 1, split.count do
+		for _, name in ipairs(members[g]) do
+			if not wanted[name] then
+				Place(name, Free(name, limit))
+				table.insert(shared, name)
+			end
+		end
+	end
+	for _, name in ipairs(outside) do Place(name, Free(name, RAID_GROUPS)) end
+	return wanted, own, shared, outside
+end
+
+--- The next move towards `wanted`: index of a player, the raid group, and the index of the
+--- one to change places with when that group is full. nil = everybody is in place.
+function Groups.NextMove(raid, wanted)
+	local size = {}
+	for r = 1, RAID_GROUPS do size[r] = 0 end
+	for _, m in ipairs(raid) do size[m.group] = size[m.group] + 1 end
+	for i, m in ipairs(raid) do
+		local to = wanted[m.name]
+		if to and to ~= m.group then
+			if size[to] < GROUP_SIZE then return i, to end
+			local other
+			for j, o in ipairs(raid) do
+				if o.group == to and wanted[o.name] ~= to and (not other or wanted[o.name] == m.group) then other = j end
+			end
+			if other then return i, to, other end
+		end
+	end
+	return nil
+end
+
+local WAIT, TRIES = 1, 3 -- seconds before a move is looked at again; times it is asked for
+local job -- the sorting under way: { wanted, own, shared, outside, before, step, tries, name, to }
+
+local function ReadRaid()
+	local raid = {}
+	for i = 1, GetNumGroupMembers() do
+		local name, _, group = GetRaidRosterInfo(i)
+		-- (A player who is just joining can lack a name: the index must still be right.)
+		raid[i] = { name = name or ("raid" .. i), group = group or 1 }
+	end
+	return raid
+end
+
+--- Why the raid cannot be sorted now, or nil.
+local function Hindrance()
+	if not IsInRaid() then return "you are not in a raid" end
+	if not (UnitIsGroupLeader("player") or UnitIsGroupAssistant("player")) then return "only the raid leader and assists can move players" end
+	if InCombatLockdown() then return "you are in combat" end
+	return nil
+end
+
+local function Short(names)
+	local list = {}
+	for i, name in ipairs(names) do list[i] = ns.Notes.ShortName(name) end
+	return table.concat(list, ", ")
+end
+
+local function Finish(why)
+	local done = job
+	job = nil
+	Groups:Refresh()
+	if why then
+		ns.Print("The raid groups are not sorted: " .. why .. ".")
+		return
+	end
+	local parts = {}
+	for g, groups in ipairs(done.own) do
+		if #groups > 0 then table.insert(parts, ("group %d is in raid group %s"):format(g, table.concat(groups, " and "))) end
+	end
+	ns.Print("Raid groups sorted: " .. (#parts > 0 and table.concat(parts, ", ") or "nobody in the raid is in the note") .. ".")
+	if #done.shared > 0 then
+		ns.Print("No room in a raid group of their own, so they share one: " .. Short(done.shared) .. ".")
+	end
+	local moved = {}
+	for _, name in ipairs(done.outside) do
+		if done.wanted[name] ~= done.before[name] then table.insert(moved, name) end
+	end
+	if #moved > 0 then ns.Print("Not in the note, moved to make room: " .. Short(moved) .. ".") end
+end
+
+--- One move at a time: the next is asked for when the game has told of the last one, since
+--- a move can give the raid's players new indices.
+local function Step()
+	if not job then return end
+	local raid = ReadRaid()
+	if job.name then
+		for _, m in ipairs(raid) do
+			if m.name == job.name and m.group ~= job.to then return end -- not moved yet
+		end
+		job.name, job.tries = nil, 0
+	end
+	local why = Hindrance()
+	if why then return Finish(why) end
+	local i, to, other = Groups.NextMove(raid, job.wanted)
+	if not i then return Finish() end
+	for _, index in ipairs({ i, other }) do
+		if UnitAffectingCombat("raid" .. index) then return Finish(ns.Notes.ShortName(raid[index].name) .. " is in combat") end
+	end
+	local mine = job
+	job.name, job.to, job.step = raid[i].name, to, job.step + 1
+	local step = job.step
+	if other then SwapRaidSubgroup(i, other) else SetRaidSubgroup(i, to) end
+	C_Timer.After(WAIT, function()
+		if job ~= mine or job.step ~= step then return end
+		Step()
+		if job ~= mine or job.step ~= step then return end
+		-- Still not there: asked for again, a few times.
+		job.tries = job.tries + 1
+		if job.tries >= TRIES then return Finish("the game did not move " .. ns.Notes.ShortName(job.name)) end
+		job.name = nil
+		Step()
+	end)
+end
+
+--- Sorts the raid's groups by a split of a note.
+function Groups:SortRaid(forNote, split)
+	if job then return end
+	local why = Hindrance()
+	if why then
+		ns.Print("The raid groups are not sorted: " .. why .. ".")
+		return
+	end
+	local raid = ReadRaid()
+	local before = {}
+	for _, m in ipairs(raid) do before[m.name] = m.group end
+	local wanted, own, shared, outside = Groups.Layout(forNote, split, raid)
+	job = { wanted = wanted, own = own, shared = shared, outside = outside, before = before, step = 0, tries = 0 }
+	Groups:Refresh()
+	Step()
+end
+
+--------------------------------------------------------------------------------
 -- The window: the note's splits, changed by its authors.
 --
 
@@ -234,6 +436,8 @@ function Groups:Refresh()
 	win.apart:SetEnabled(author)
 	win.even:SetEnabled(author)
 	win.remove:SetEnabled(author)
+	win.sort:SetText(job and "Sorting..." or "Sort raid groups")
+	win.sort:SetEnabled(job == nil)
 	-- Group by group, and in a group tanks, healers, melee, ranged (the user, 2026-12-15).
 	local players = {}
 	for _, player in ipairs(note.players or {}) do table.insert(players, player) end
@@ -348,6 +552,10 @@ function Groups:Open(forNote)
 		end)
 		win.even:SetPoint("LEFT", prev, "RIGHT", 14, 0)
 		ns.Editor.Tip(win.even, "Split evenly", "Deals out tanks, healers, melee and ranged in turn, so the groups are alike. Then click a player's group button to move them.")
+		-- For the raid leader and assists, the note's authors or not; a click says why it cannot be done.
+		win.sort = W.Button(body, "Sort raid groups", 120, 22, function() Groups:SortRaid(note, Current()) end)
+		win.sort:SetPoint("TOPRIGHT", 0, -32)
+		ns.Editor.Tip(win.sort, "Sort raid groups", "Moves the players between the raid's own groups as this split has them. A raid group holds five, so with two groups, group 1 goes to raid groups 1 and 3 and group 2 to 2 and 4. Players who are not in the note stay where they are, unless their place is needed. For the raid leader and assists, out of combat.")
 		win.apart = W.Checkbox(body, "The groups cannot reach each other", function()
 			local split = Current()
 			return split and split.apart
@@ -373,6 +581,7 @@ function Groups:Open(forNote)
 end
 
 ns:OnInit(function()
+	ns:On("GROUP_ROSTER_UPDATE", Step)
 	ns:Listen("TIMELINES_CHANGED", function()
 		if win and win:IsShown() and note and not ns.GetTimelineById(note.id) then win:Hide() end
 	end)
