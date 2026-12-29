@@ -134,6 +134,15 @@ ns:OnInit(function()
 	frame:SetMovable(true)
 	frame:EnableMouse(true)
 	frame:SetPoint(c.point[1], UIParent, c.point[2], c.point[3], c.point[4])
+	-- Dragged with the mouse at any time, by any part that is not a button (the user, 2026-12-29).
+	local function StartDrag() frame:StartMoving() end
+	local function StopDrag()
+		frame:StopMovingOrSizing()
+		ns.SavePoint(frame, ns.db.control.point)
+	end
+	frame:RegisterForDrag("LeftButton")
+	frame:SetScript("OnDragStart", StartDrag)
+	frame:SetScript("OnDragStop", StopDrag)
 	W.Fill(frame, W.C.bg, 0.92)
 	W.Border(frame)
 
@@ -177,18 +186,15 @@ ns:OnInit(function()
 	name:SetJustifyH("LEFT")
 	name:SetWordWrap(false)
 
-	-- Unlock overlay: covers the whole frame (buttons too) so it can be grabbed
-	-- anywhere. Only shown while frames are unlocked, so it can't be moved by accident.
+	-- Unlock overlay: covers the whole frame (buttons too) while frames are unlocked, so
+	-- that it is seen as one of those that can be moved, and can be grabbed anywhere.
 	local overlay = CreateFrame("Frame", nil, frame)
 	overlay:SetAllPoints()
 	overlay:SetFrameLevel(frame:GetFrameLevel() + 20)
 	overlay:EnableMouse(true)
 	overlay:RegisterForDrag("LeftButton")
-	overlay:SetScript("OnDragStart", function() frame:StartMoving() end)
-	overlay:SetScript("OnDragStop", function()
-		frame:StopMovingOrSizing()
-		ns.SavePoint(frame, ns.db.control.point)
-	end)
+	overlay:SetScript("OnDragStart", StartDrag)
+	overlay:SetScript("OnDragStop", StopDrag)
 	local overlayBg = overlay:CreateTexture(nil, "BACKGROUND")
 	overlayBg:SetAllPoints()
 	overlayBg:SetColorTexture(0.2, 0.5, 1, 0.45)

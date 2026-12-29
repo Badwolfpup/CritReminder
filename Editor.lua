@@ -2955,7 +2955,7 @@ local function Build()
 	aboutPanel:SetPoint("BOTTOMRIGHT", -10, 10)
 
 	-- What the buttons are for.
-	Tip(showControl, "Minimize", "Hides this window and leaves a small box on screen with \"Open\", which brings the window back: to look at your screen without closing the addon. \"Unlock & move\" lets you drag the box where you want it.")
+	Tip(showControl, "Minimize", "Hides this window and leaves a small box on screen with \"Open\", which brings the window back: to look at your screen without closing the addon. Drag the box where you want it.")
 	Tip(frame.maximize, "Maximize", "Makes the window as large as the screen, so more of the fight fits on the track. Restore brings back its own size and place.")
 	Tip(lock, "Unlock & move", "Shows where the reminder text, the icon queue and the control frame are on screen, so you can drag them. This window steps aside meanwhile; \"Lock position\" in the small box that takes its place locks them and brings the window back.")
 	Tip(frame.hideList, "Boss list", "Hides the list on the left, so the track gets the whole width. Click again to show it.")
