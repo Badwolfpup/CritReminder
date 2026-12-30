@@ -25,7 +25,7 @@ Reminders are text without a background, so nothing covers your screen. They are
 
 2. Close the game and open its folder for addons. It is usually `C:\Program Files (x86)\World of Warcraft\_retail_\Interface\AddOns`.
 3. Unpack `CritReminder.zip` into the `AddOns` folder. It makes the folder `CritReminder` there.
-4. Then unpack `CritReminder-sounds.zip` into the same `AddOns` folder. The sounds end up in their right place inside `CritReminder` by themselves.
+4. Then unpack `CritReminder-sounds.zip` into the same `AddOns` folder. Do not unpack it into the `CritReminder` folder: the sounds end up there by themselves.
 5. Start the game and write `/cr` in chat, or click the minimap button. The first time, a short tour shows you around.
 
 If you use **Extract All** in Windows, it suggests a new folder named after the zip file. Choose the `AddOns` folder itself instead, both times. When it is right, there is a file `AddOns\CritReminder\CritReminder.toc`.
