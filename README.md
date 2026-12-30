@@ -18,9 +18,11 @@ Reminders are text without a background, so nothing covers your screen. They are
 
 ## Install
 
-1. Download these two files:
-   - [CritReminder.zip](https://github.com/Badwolfpup/CritReminder/releases/latest/download/CritReminder.zip): the addon itself.
-   - [CritReminder-sounds.zip](https://github.com/Badwolfpup/CritReminder/releases/download/sounds/CritReminder-sounds.zip): the recorded voices and the sound effects, about 55 MB.
+1. Download these two files: the addon itself, and its recorded voices and sound effects.
+
+   <a href="https://github.com/Badwolfpup/CritReminder/releases/latest/download/CritReminder.zip"><img src="button-addon.png" alt="Download the addon, CritReminder.zip" width="290"></a>
+   <a href="https://github.com/Badwolfpup/CritReminder/releases/download/sounds/CritReminder-sounds.zip"><img src="button-sounds.png" alt="Download the sounds, CritReminder-sounds.zip, about 55 MB" width="290"></a>
+
 2. Close the game and open its folder for addons. It is usually `C:\Program Files (x86)\World of Warcraft\_retail_\Interface\AddOns`.
 3. Unpack `CritReminder.zip` into the `AddOns` folder. It makes the folder `CritReminder` there.
 4. Then unpack `CritReminder-sounds.zip` into the same `AddOns` folder. The sounds end up in their right place inside `CritReminder` by themselves.
