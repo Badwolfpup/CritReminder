@@ -19,6 +19,7 @@
 --
 -- Messages:  N:<msgId>:<part>:<parts>:<text>      note part
 --            R:<author>:<spellID>:<talentID>:<cd>  ready-check problem (talentID 0 = the spell itself)
+--            D:<encounterID>:<n>:<defensives>      what you had left when you died (PullDeaths.lua)
 local _, ns = ...
 
 local Comms = {}
@@ -31,7 +32,7 @@ local PACE = 1.1       -- seconds between messages after the burst
 local BUFFER_TIMEOUT = 120 -- seconds before a half-received note is dropped
 local NEWLINE = "\030" -- newlines travel as ASCII record separators
 
-local outbox = {}      -- { channel, text, onSent }
+local outbox = {}      -- { channel, text, onSent, dropAt = GetTime() from which it is of no use }
 local tokens = BURST
 local sinceToken = 0
 local waitingNoted = false
@@ -90,8 +91,14 @@ local function Pump(_, elapsed)
 		if tokens >= BURST then pump:SetScript("OnUpdate", nil) end
 		return
 	end
+	for i = #outbox, 1, -1 do
+		local dropAt = outbox[i].dropAt
+		if dropAt and GetTime() > dropAt then table.remove(outbox, i) end
+	end
 	if Blocked() then
-		if not waitingNoted then
+		local note = false -- (only a note is worth telling about)
+		for _, msg in ipairs(outbox) do note = note or not msg.dropAt end
+		if note and not waitingNoted then
 			waitingNoted = true
 			ns.Print("Addon messages are blocked during the encounter. The note will be sent afterwards.")
 		end
@@ -108,7 +115,7 @@ local function Pump(_, elapsed)
 		end
 		table.remove(outbox, 1)
 		tokens = tokens - 1
-		if result ~= nil and result ~= R.Success then
+		if result ~= nil and result ~= R.Success and not msg.dropAt then
 			ns.Print("Could not send to the group (error " .. tostring(result) .. ").")
 		elseif msg.onSent then
 			msg.onSent()
@@ -116,17 +123,18 @@ local function Pump(_, elapsed)
 	end
 end
 
-local function Queue(channel, text, onSent)
-	table.insert(outbox, { channel = channel, text = text, onSent = onSent })
+local function Queue(channel, text, onSent, dropAt)
+	table.insert(outbox, { channel = channel, text = text, onSent = onSent, dropAt = dropAt })
 	pump:SetScript("OnUpdate", Pump)
 	Pump(nil, 0)
 end
 
---- A short message to the group (sent when the game allows it: after the fight).
-function Comms.Tell(text)
+--- A short message to the group (sent when the game allows it: after the fight). `within`:
+--- seconds after which it is no longer worth sending; nothing is said about waiting then.
+function Comms.Tell(text, within)
 	local channel = GroupChannel()
 	if not channel then return false end
-	Queue(channel, text)
+	Queue(channel, text, nil, within and GetTime() + within or nil)
 	return true
 end
 
@@ -842,6 +850,7 @@ end
 function Comms.OnMessage(prefix, text, _, sender)
 	if prefix ~= PREFIX or not text or not sender then return end
 	local kind, rest = text:match("^(%u):(.*)$")
+	ns.PullDeaths.Heard(sender)
 	if kind == "N" then
 		OnNotePart(rest, sender)
 	elseif kind == "R" then
@@ -856,6 +865,8 @@ function Comms.OnMessage(prefix, text, _, sender)
 		OnAnswer(rest, sender)
 	elseif kind == "B" then
 		ns.Backup.OnReport(rest, sender)
+	elseif kind == "D" then
+		ns.PullDeaths.OnReport(rest, sender)
 	end
 end
 

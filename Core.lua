@@ -77,10 +77,13 @@ local DEFAULTS = {
 		hide = false,
 		minimapPos = 215,
 	},
-	-- Your deaths (Deaths.lua): [character] = { log = newest first, pull = the latest pull }.
+	-- Your deaths (Deaths.lua): [character] = { log = newest first, pull = the latest pull,
+	-- everyone = the latest boss pull with everybody's deaths (PullDeaths.lua) }.
 	-- reopen: open the window again when the pull is over, with the whole pull counted.
 	-- point: where you dragged the window.
-	deaths = { reopen = true, characters = {} },
+	-- button: the button to everybody's deaths after a pull (DeathList.lua); buttonPoint: where
+	-- you dragged it; first: how many deaths the list shows (0 = all).
+	deaths = { reopen = true, button = false, first = 5, characters = {} },
 	-- Cooldown lengths the tracker measured itself: [specID][spellID] = { length, samples }.
 	learned = {},
 }
@@ -1225,6 +1228,8 @@ SlashCmdList.CRITREMINDER = function(input)
 		end
 	elseif cmd == "death" then
 		ns.Deaths.Open(arg:lower() == "last")
+	elseif cmd == "deaths" then
+		ns.DeathWindow:OpenPull()
 	elseif cmd == "deathmacro" then
 		if ns.Deaths.CreateMacro() then
 			ns.Deaths.PickupMacro()
@@ -1242,6 +1247,7 @@ SlashCmdList.CRITREMINDER = function(input)
 		ns.Print("/cr control - show the small box with Open, and the controls of a custom timeline")
 		ns.Print("/cr stop - stop the running timeline")
 		ns.Print("/cr death - your death in the latest pull (/cr death last - your latest death, whichever pull)")
+		ns.Print("/cr deaths - everybody's deaths in the latest boss pull")
 		ns.Print("/cr deathmacro - make a macro of it for an action bar")
 		ns.Print("/cr phase - start the next phase now (normally BigWigs or DBM does this)")
 		ns.Print("/cr backuplog - Healer backup: how many addons came to the same plan, fight by fight")

@@ -70,6 +70,7 @@ local function Ask(kind, fn, ...)
 	local ok, value = pcall(fn, ...)
 	return ok and Plain(value, kind) or nil
 end
+Deaths.Plain, Deaths.Ask = Plain, Ask
 
 --- The game's number for your latest death, out of its damage meter; nil when unknown.
 --- (It is the only thing of the meter that can be read in combat.)
@@ -397,14 +398,23 @@ end
 --------------------------------------------------------------------------------
 -- The words
 --
+-- Another player's death (death.player = the name) is told without "you", and without he
+-- or she: {name} is the player. Without the addon the player's defensives are not known
+-- (death.defensives = nil), and nothing is said of them.
+
+--- The sentence said to you, or the one about another player.
+local function Say(death, yours, theirs)
+	if not death.player then return yours end
+	return (theirs:gsub("{name}", function() return death.player end))
+end
 
 local ENVIRONMENT = {
-	FALLING = "You died from falling",
-	DROWNING = "You drowned",
-	FATIGUE = "You died from fatigue",
-	FIRE = "You burned to death",
-	LAVA = "You died in lava",
-	SLIME = "You died in slime",
+	FALLING = "died from falling",
+	DROWNING = "drowned",
+	FATIGUE = "died from fatigue",
+	FIRE = "burned to death",
+	LAVA = "died in lava",
+	SLIME = "died in slime",
 }
 
 -- Who says that it is avoidable (the user, 2026-12-27: always say whether it is the
@@ -448,46 +458,55 @@ local function Reaction(seconds, time, quick)
 	return seconds >= Deaths.QUICK and quick or "Too short to react to."
 end
 
+--- When the defensives are not known: hidden from you, or another player's who does not
+--- have the addon.
+local function Unread(death)
+	return death.player and "" or "Your defensives could not be read."
+end
+
 --- What a big hit left you time for.
 local function BigSay(death, v, left)
 	local hit = v.hit
-	local less = v.less and v.less .. "% less damage would have saved you" or nil
+	local less = v.less and v.less .. "% less damage would have saved " .. Say(death, "you", "{name}") or nil
 	if not v.danger then
 		local say = left
 		if #v.ready > 0 and hit.hp and hit.hp >= LOW * death.maxHealth then
-			say = "You were at " .. Percent(hit.hp, death.maxHealth) .. "% health, so a defensive had to be up before the hit. You had " .. #v.ready .. " ready."
+			say = Say(death, "You were at ", "At ") .. Percent(hit.hp, death.maxHealth) .. "% health, so a defensive had to be up before the hit. "
+				.. Say(death, "You had " .. #v.ready .. " ready.", #v.ready .. (#v.ready == 1 and " was" or " were") .. " ready.")
 		end
 		return say and (less and say .. " " .. less .. "." or say) or less and less .. "."
 	end
 	local again = v.from.spellID and v.from.spellID == hit.spellID
 	local say = again and "between the two hits of " .. Deaths.HitName(hit) .. ". "
-		or "from when your health was low enough for this hit to kill you. "
+		or Say(death, "from when your health was low enough for this hit to kill you. ", "from when health was low enough for this hit to kill {name}. ")
 	if #v.ready == 0 then
-		return say .. (left or "Your defensives could not be read.") .. (less and " " .. less .. "." or "")
+		return say .. (left or Unread(death)) .. (less and " " .. less .. "." or "")
 	end
 	if v.enough == "none" and v.danger >= Deaths.QUICK then
-		return say .. "Your defensives came back too late to be used."
+		return say .. Say(death, "Your", "The") .. " defensives came back too late to be used."
 	end
-	return say .. Reaction(v.hand, "You had time to use a defensive" .. (less and ", and " .. less or "") .. ".",
-		"If you had been really quick, you could have used a defensive.")
+	return say .. Reaction(v.hand, Say(death, "You had", "There was") .. " time to use a defensive" .. (less and ", and " .. less or "") .. ".",
+		Say(death, "If you had been really quick, you could have used a defensive.", "Only just enough time to use a defensive."))
 end
 
 --- The defensives while you bled out.
-local function SlowSay(v, left)
-	local under = v.danger > 0 and (v.longer and "or more below half health. " or "below half health. ") or "Your health was above half until the last hits. "
-	if #v.ready == 0 then return under .. (left or "Your defensives could not be read.") end
+local function SlowSay(death, v, left)
+	local under = v.danger > 0 and (v.longer and "or more below half health. " or "below half health. ") 
+		or Say(death, "Your health", "Health") .. " was above half until the last hits. "
+	if #v.ready == 0 then return under .. (left or Unread(death)) end
 	if v.enough == "none" then
-		return under .. (v.danger >= Deaths.QUICK and "Your defensives came back too late to be used." or "Too short to react to.")
+		return under .. (v.danger >= Deaths.QUICK and Say(death, "Your", "The") .. " defensives came back too late to be used." or "Too short to react to.")
 	end
 	local limit, ids = v.enough == "time" and Deaths.ENOUGH or Deaths.QUICK, {}
 	for _, def in ipairs(v.ready) do
 		if def.hand and def.hand >= limit then table.insert(ids, def.id) end
 	end
+	local alive = " would have kept " .. Say(death, "you", "{name}") .. " alive a little longer."
 	local which = #ids <= 3 and Names(ids) or Count(#ids)
 	if v.enough == "quick" then
-		return under .. "If you had been really quick, " .. which .. " would have kept you alive a little longer."
+		return under .. Say(death, "If you had been really quick, ", "With a really quick reaction, ") .. which .. alive
 	end
-	return under .. which .. (#ids == 1 and " was" or " were") .. " ready and would have kept you alive a little longer."
+	return under .. which .. (#ids == 1 and " was" or " were") .. " ready and" .. alive
 end
 
 --- The death in words: { head, sub, source, also, seconds, say }, each but `head` may be nil:
@@ -501,7 +520,8 @@ function Deaths.Words(death, verdict)
 	local v = verdict or Deaths.Judge(death)
 	local hit, ready, w = v.hit, #v.ready, {}
 	local maxHealth = death.maxHealth
-	local function Size(amount) return Deaths.Short(amount) .. ", " .. Percent(amount, maxHealth) .. "% of your health." end
+	local who, whom = death.player or "You", death.player or "you"
+	local function Size(amount) return Deaths.Short(amount) .. ", " .. Percent(amount, maxHealth) .. "% of " .. Say(death, "your", "full") .. " health." end
 
 	-- What there is to say about the defensives, whatever the kind of death.
 	local all, unknown = 0, false
@@ -509,43 +529,43 @@ function Deaths.Words(death, verdict)
 		if def.state == "unknown" then unknown = true end
 		all = all + 1
 	end
-	local left = ready > 0 and "You had " .. Count(ready) .. " ready."
-		or all > 0 and not unknown and "You had no defensive left." or nil
+	local left = ready > 0 and Say(death, "You had " .. Count(ready) .. " ready.", Count(ready) .. (ready == 1 and " was" or " were") .. " ready.")
+		or all > 0 and not unknown and Say(death, "You had no defensive left.", "No defensive was left.") or nil
 
 	if v.kind == "hidden" then
-		w.head, w.sub, w.say = "You died", "The game hides the hits while the pull is going. They come here when it is over.", left
+		w.head, w.sub, w.say = who .. " died", "The game hides the hits while the pull is going. They come here when it is over.", left
 	elseif v.kind == "unknown" then
-		w.head, w.sub, w.say = "You died", "The game did not say what killed you.", left
+		w.head, w.sub, w.say = who .. " died", "The game did not say what killed " .. whom .. ".", left
 	elseif v.kind == "environment" then
-		w.head = ENVIRONMENT[hit.environment] or "You died"
-		if hit.amount and maxHealth then w.sub = "It hit you for " .. Size(hit.amount) end
+		w.head = who .. " " .. (ENVIRONMENT[hit.environment] or "died")
+		if hit.amount and maxHealth then w.sub = Say(death, "It hit you for ", "It hit for ") .. Size(hit.amount) end
 	elseif v.kind == "avoidable" then
 		local name = Deaths.HitName(hit)
-		w.head, w.source, w.say = "You died from avoidable damage", AVOIDABLE_BY[v.by], left
+		w.head, w.source, w.say = who .. " died from avoidable damage", AVOIDABLE_BY[v.by], left
 		if not (hit.amount and maxHealth) then
-			w.sub = name .. " killed you."
+			w.sub = name .. " killed " .. whom .. "."
 		elseif v.times > 1 then
-			w.sub = ("%s hit you %d times: %s"):format(name, v.times, Size(v.lost))
+			w.sub = ("%s hit " .. Say(death, "you ", "") .. "%d times: %s"):format(name, v.times, Size(v.lost))
 			if v.danger then
 				w.seconds = v.danger
 				w.say = (v.times == 2 and "between the two hits of " .. name .. ". " or "from the first " .. name .. " to the last. ")
-					.. Reaction(v.danger, "You had time to move away from it.", "If you had been really quick, you could have moved away from it.")
+					.. Reaction(v.danger, Say(death, "You had", "There was") .. " time to move away from it.", Say(death, "If you had been really quick, you could have moved away from it.", "Only just enough time to move away from it."))
 			end
 		else
-			w.sub = name .. " hit you for " .. Size(hit.amount)
+			w.sub = name .. Say(death, " hit you for ", " hit for ") .. Size(hit.amount)
 		end
 	elseif v.kind == "big" then
-		w.head, w.sub = "One big hit killed you", Deaths.HitName(hit) .. " hit for " .. Size(hit.amount)
+		w.head, w.sub = "One big hit killed " .. whom, Deaths.HitName(hit) .. " hit for " .. Size(hit.amount)
 		w.seconds, w.say = v.danger, BigSay(death, v, left)
 	elseif v.kind == "slow" then
 		local worst, oldest = 0, 0
 		for _, h in ipairs(death.hits) do worst, oldest = math.max(worst, h.amount or 0), math.max(oldest, h.ago or 0) end
-		w.head = "You bled out"
-		w.sub = ("%s in %s, none of them above %d%% of your health."):format(#death.hits == 1 and "1 hit" or #death.hits .. " hits",
+		w.head = who .. " bled out"
+		w.sub = ("%s in %s, none of them above %d%% of " .. Say(death, "your", "full") .. " health."):format(#death.hits == 1 and "1 hit" or #death.hits .. " hits",
 			oldest < 1.5 and "a second" or string.format("%.0f seconds", oldest), Percent(worst, maxHealth))
-		w.seconds, w.say = v.danger > 0 and v.danger or nil, SlowSay(v, left)
+		w.seconds, w.say = v.danger > 0 and v.danger or nil, SlowSay(death, v, left)
 	else -- plain
-		w.head, w.sub, w.say = "You died", Deaths.HitName(hit) .. " killed you.", left
+		w.head, w.sub, w.say = who .. " died", Deaths.HitName(hit) .. " killed " .. whom .. ".", left
 	end
 	if w.sub then w.sub = w.sub:sub(1, 1):upper() .. w.sub:sub(2) end
 	local also = v.avoidable
@@ -554,6 +574,7 @@ function Deaths.Words(death, verdict)
 				or "Avoidable damage before it: ")
 			.. (also.many and "mostly " or "") .. Deaths.HitName(also.hit) .. ", " .. Deaths.Short(also.lost) .. ". " .. AVOIDABLE_BY[also.by]
 	end
+	if w.say then w.say = w.say:gsub("  +", " "):match("^(.-) ?$") end
 	return w
 end
 
@@ -598,7 +619,7 @@ function Deaths.DefensiveWords(death, verdict, def)
 			end
 			-- (Avoidable: the seconds are those you had to move, as long as it was ready so long.)
 			local saves = StoneSaves(death, verdict, hand)
-			if saves then return "Would have saved you", "saved" end
+			if saves then return Say(death, "Would have saved you", "Would have saved them"), "saved" end
 			if saves == false then return "Ready, not enough alone", "ready" end
 		end
 		return "Ready", "ready"
@@ -618,7 +639,7 @@ function Deaths.PullWords(death)
 		table.insert(parts, (meter.avoidable > 0 and Deaths.Short(meter.avoidable) or "No") .. " avoidable damage taken.")
 	end
 	if meter.before then
-		table.insert(parts, (meter.before == 0 and "Nobody" or meter.before == 1 and "1 player" or meter.before .. " players") .. " died before you.")
+		table.insert(parts, (meter.before == 0 and "Nobody" or meter.before == 1 and "1 player" or meter.before .. " players") .. Say(death, " died before you.", " died before {name}."))
 	end
 	return #parts > 0 and table.concat(parts, " ") or nil
 end
@@ -627,7 +648,8 @@ end
 -- The saved deaths
 --
 
---- This character's { log = deaths (newest first), pull = the latest pull }.
+--- This character's { log = deaths (newest first), pull = the latest pull, everyone = the
+--- latest boss pull with everybody's deaths (PullDeaths.lua) }.
 local function Saved()
 	local key = character or "?"
 	local all = ns.db.deaths.characters
@@ -638,6 +660,7 @@ end
 function Deaths.Log()
 	return Saved().log
 end
+Deaths.Saved = Saved
 
 --- Another death than one already saved? (Its recap can still be there after a /reload,
 --- and for a moment when the game has not made the new one yet.)
