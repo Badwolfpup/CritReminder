@@ -166,7 +166,7 @@ end
 --- A DPS spec's list starts with the spec's usual offensive cooldowns (RankData.lua, the
 --- major ones first), so that nobody has to add them before anything is tracked (the
 --- user, 2026-12-15). Only spells the character has, only once per spec, and only into a
---- list that is empty; `again` (the page's "Back to the usual spells") empties it first.
+--- list that is empty; `again` (the page's "Reset to default spells") empties it first.
 --- Returns how many were added.
 function Tracker.Seed(specID, again)
 	specID = specID or ns.GetSpecID()
@@ -349,11 +349,14 @@ end
 -- Spells that come ready close to each other. Two readings never overlap (ns.Speech in
 -- Voice.lua: the rule for everything that is read out). Among the tracked spells the list
 -- is the order of rank: a spell whose reading would overlap that of a spell above it, or
--- come less than a second from it, is not read out: it is shown without the voice, or as
+-- that is ready less than Tracker.Before(entry) seconds before it or Tracker.After(entry)
+-- seconds after it ("Track on its own before" and "after"; the user, 2026-12-31: settings
+-- of their own, not a result of how long the countdown is, and two of them: with 15 s left
+-- of the one, the other can be used now), is not read out: it is shown without the voice, or as
 -- the player chose for it (`entry.quiet`): true = not shown, except when it is ready
--- first: then as a text until the spell above it is read out; "never" = not shown, also
--- when it is ready up to NEVER_BEFORE seconds before the spell above it (it is always
--- cast with that one).
+-- first: then as a text until the spell above it is read out; "never" = not shown (it is
+-- always cast with that one, so it is on its own only NEVER_BEFORE seconds before it,
+-- unless the player chose otherwise).
 --
 
 --- Move a tracked spell up (-1) or down (1) in the order of rank.
@@ -370,33 +373,78 @@ function Tracker.Move(spellID, direction)
 	return false
 end
 
---- When a tracked spell is (or was) ready, as far as it is known: the end of its measured
---- cooldown, or the moment it was announced. nil: not known yet.
-local function ReadyTime(s)
-	if s.cooling then return s.expected end
-	return s.readyAt
+--- How many seconds before, and after, a spell above it a tracked spell must be ready to be
+--- read out too. Never less in practice than the two readings take.
+local APART, NEVER_BEFORE = 8, 15
+function Tracker.Before(entry)
+	return entry.before or (entry.quiet == "never" and NEVER_BEFORE or APART)
+end
+
+function Tracker.After(entry)
+	return entry.after or APART
+end
+
+local GRACE = 1
+
+--- Does the spell `id`, ready at `at`, come before or after the spells above it? The one
+--- closest in time decides: "before" one that is still to be ready, "after" one that was
+--- ready already; "together" when that is within a second. nil: there is none.
+local function Side(id, at)
+	local side, closest
+	local function Take(distance, name)
+		if not closest or distance < closest then side, closest = name, distance end
+	end
+	for _, entry in ipairs(Tracker.List()) do
+		if entry.spellID == id then break end
+		local s = active[entry.spellID] and states[entry.spellID]
+		if s then
+			for _, ready in ipairs({ s.readyAt or false, s.cooling and s.expected or false }) do
+				if ready then
+					if math.abs(ready - at) < 1 then return "together" end
+					Take(math.abs(ready - at), ready > at and "before" or "after")
+				end
+			end
+			-- (Used without having been seen to come back, as at the start of a fight; or
+			-- ready since then and not used.)
+			local cast = lastCast[entry.spellID]
+			if cast and cast <= at then Take(at - cast, "after") end
+			if not s.cooling and not s.readyAt then Take(math.huge, "after") end
+		end
+	end
+	return side
+end
+
+--- "Don't track" (the user, 2026-12-31): the player wants nothing of the spell when it is
+--- ready before the spells above it (`entry.noBefore`), or after them (`entry.noAfter`).
+local function Untracked(entry, at)
+	if not (entry.noBefore or entry.noAfter) then return false end
+	local side = Side(entry.spellID, at)
+	return (side == "before" and entry.noBefore or side == "after" and entry.noAfter) and true or false
 end
 
 --- How the spell `id`, ready at `at`, is told: nil = as usual, "silent" = shown without
 --- the voice, "hidden" = not at all. Third value: for a spell that is shown only because
 --- it is ready first, the seconds until the spell above it.
-local NEVER_BEFORE = 15
-local GRACE = 1
 local function Company(id, at, now)
-	local said = {} -- { entry, t }: the spells that are read out, in order of rank
+	local self = active[id] or Tracker.Find(id)
+	if self and Untracked(self, at) then
+		ns.Speech.Mute(self, at)
+		return "hidden"
+	end
+	local said = {} -- { entry, t }: the readings that are to come or have been, in order of rank
 	local mine, quiet, first, wait
 	for _, entry in ipairs(Tracker.List()) do
 		local other = entry.spellID
 		local s = states[other]
-		local t = other == id and at or (active[other] and s and not Planned(other, now) and ReadyTime(s)) or nil
+		local t = other == id and at or (active[other] and s and s.cooling and not Planned(other, now) and s.expected) or nil
 		if t then
 			local near = false
 			local from, to = ns.Speech.Span(entry, t)
 			for _, above in ipairs(said) do
 				local aboveFrom, aboveTo = ns.Speech.Span(above.entry, above.t)
-				local close = aboveFrom < to + GRACE and from < aboveTo + GRACE
-				-- "Never show it" reaches further before the spell above it.
-				if other == id and entry.quiet == "never" and above.t > t and above.t - t < NEVER_BEFORE then close = true end
+				local close = (aboveFrom < to + GRACE and from < aboveTo + GRACE)
+					or (above.t > t and above.t - t < Tracker.Before(entry))
+					or (above.t <= t and t - above.t < Tracker.After(entry))
 				if close then
 					near = true
 					if other == id then
@@ -411,10 +459,13 @@ local function Company(id, at, now)
 				break
 			end
 			-- (A spell with a sound effect or no sound is in nobody's way.)
-			if not near and ns.Speech.Voiced(entry) then table.insert(said, { entry = entry, t = t }) end
+			if not near and ns.Speech.Voiced(entry) and not Untracked(entry, t) then table.insert(said, { entry = entry, t = t }) end
 		end
+		-- What has been read out counts whatever became of the spell since: it is often used
+		-- at once, and then it is its next time that is to come.
+		if active[other] and s and s.heard then table.insert(said, { entry = entry, t = s.heard }) end
 	end
-	local entry = active[id] or Tracker.Find(id)
+	local entry = self
 	if mine == false then
 		if entry then ns.Speech.Mute(entry, at) end
 		if quiet == "never" then return "hidden" end
@@ -506,7 +557,6 @@ local function Announce(s, now)
 	end
 	ns.Speech.Offer(entry, now, places)
 	local company, _, wait = Company(s.id, now, now)
-	s.readyAt = now
 	if company == "hidden" then
 		Log(s.id, "ready with a spell above it, and set not to be shown then: nothing shown")
 		Hide(s)
@@ -521,6 +571,7 @@ local function Announce(s, now)
 	entry.showFor = nil
 	EntrySound(entry)
 	if not s.said and not company then ns.Voice.OnFire(entry) end
+	if (s.said or not company) and ns.Speech.Voiced(entry) then s.heard = now end
 	ns.Speech.Forget(entry)
 	spoken[entry] = nil
 	s.shown, s.said = false, false
@@ -552,6 +603,7 @@ local function Poll()
 				end
 				s.cooling, s.expected = false, nil
 				if active[id] and wasOut then
+					s.readyAt = now
 					Announce(s, now)
 				else
 					Log(id, not active[id] and "ready, but not reminded now (out of combat, or switched off here): nothing shown"
@@ -654,7 +706,7 @@ local function OnCast(spellID)
 	if not wanted[spellID] and not active[spellID] then return end
 	local s = State(spellID)
 	Hide(s)
-	s.warned, s.readyAt = nil, nil
+	s.warned = nil
 	s.charges = Tracker.HasCharges(spellID)
 	-- A second cast while the first recharge still runs cannot be measured.
 	s.measureFrom = (not s.cooling and not s.charges) and now or nil
@@ -684,7 +736,7 @@ local function RefreshActive(runStarted)
 			Log(id, "combat ended or tracking switched off: no longer reminded")
 			if states[id] then
 				Hide(states[id])
-				states[id].readyAt = nil
+				states[id].heard, states[id].readyAt = nil, nil
 			end
 		end
 	end
@@ -738,6 +790,9 @@ local function RefreshWanted()
 		entry.with, entry.say = nil, nil -- (older data: Spell combos are gone)
 		entry.warn = nil -- (the countdown is set per spell on the Cooldowns tab since 2026-12-15)
 		entry.label, entry.holdText = nil, nil -- (their settings are gone, 2026-12-15)
+		if entry.apart then -- (one number for both, for an hour on 2026-12-31)
+			entry.before, entry.after, entry.apart = entry.apart, entry.apart, nil
+		end
 	end
 	RefreshActive()
 end

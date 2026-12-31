@@ -2921,6 +2921,16 @@ local function Build()
 			end
 		end
 	end)
+	-- A test ("Play") does not run on behind a closed window: its reminders would come out of
+	-- nowhere, minutes later (a tester, 2026-12-31). Minimize keeps it, with its controls.
+	-- (Still "shown" when the game's whole interface is hidden, Alt+Z.)
+	frame:HookScript("OnHide", function(self)
+		if self:IsShown() or hidingToMove or ns.Control.minimizing then return end
+		local test = ns.Engine:GetTest()
+		if not test then return end
+		ns.Engine:Stop("window closed")
+		ns.Print(("The test of \"%s\" was stopped, since the window was closed. \"Minimize\" hides the window and keeps the test running."):format(test.name or "timeline"))
+	end)
 	frame:HookScript("OnHide", function()
 		if not hidingToMove and not ns.db.display.locked then
 			reopen = false -- closed by hand: it stays closed
@@ -2962,7 +2972,7 @@ local function Build()
 	Tip(sidebar.import, "Import from text", "Paste a timeline or raid note that somebody exported from this addon, or a plan exported as text from a raid planner such as Viserio (it becomes a raid note).")
 	Tip(sidebar.roster, "Raid roster", "Your own lists of raiders (name, class, role). A new raid note starts with the players of the active roster. Rosters stay on this account; only a note's own player list is sent.")
 	Tip(header.enabled, "Active", "An active timeline or note runs by itself when its fight starts. Switch it off to keep it without using it. It also has to be for your current spec. For a boss and difficulty one of your own timelines can be active, and one raid note: making another one active switches the earlier one off.")
-	Tip(header.play, "Play / Start", "Play runs the timeline now, as a test; click again to stop it. On a custom timeline the button is Start: it starts the timeline for real, this window steps aside, and a small box on screen has pause, stop, start over and \"Open\" to bring the window back.")
+	Tip(header.play, "Play / Start", "Play runs the timeline now, as a test; click again to stop it. Closing the window stops it too; \"Minimize\" keeps it running. On a custom timeline the button is Start: it starts the timeline for real, this window steps aside, and a small box on screen has pause, stop, start over and \"Open\" to bring the window back.")
 	Tip(header.send, "Send to raid", "Sends this note to everyone in your group who has the addon. It replaces their copy; their own spell choices are kept. Must be done before the pull: the game blocks addon messages during a boss fight.")
 	Tip(header.errors, "Errors", "Something in this note does not add up: a cooldown planned again before it is ready, a cooldown planned for a player who cannot cast it in their role, or (in a group) a player who is not there. Click to see what, and to tick a talent that explains it. Worth a look before you send the note.")
 	Tip(header.export, "Export", "Shows the timeline as text to copy, for somebody to paste into Import from text. A raid note comes in the format raid planners and raid note addons read, with the addon's own format one click away.")

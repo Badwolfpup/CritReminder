@@ -9,7 +9,8 @@
 --   dummy  - entering combat outside dungeons/raids (PLAYER_REGEN_DISABLED), stops on leaving combat
 --   raid   - ENCOUNTER_START with matching encounterID + difficulty (own timeline and note),
 --            stops on ENCOUNTER_END
---   custom - started and stopped by hand (control frame, or "Play" in the editor)
+--   custom - started and stopped by hand (control frame). "Play" in the editor runs any
+--            other timeline or a note the same way, as a test: Engine:GetTest
 --
 -- Phases: raid timelines and notes count entry times from the start of their phase.
 -- Phases start at their expected times, but in a boss fight with BigWigs or DBM loaded,
@@ -465,6 +466,14 @@ function Engine:IsTimelineRunning(timeline)
 	return false
 end
 
+--- What is being tried with "Play": a timeline or note that otherwise starts by itself, run
+--- by hand. nil when nothing is, or for a custom timeline (started for real). A test never
+--- outlives what shows that it runs: the window, or the small box of Minimize.
+function Engine:GetTest()
+	local run = runs[1]
+	if run and run.source == "custom" and run.timeline.kind ~= "custom" then return run.timeline end
+end
+
 function Engine:GetElapsed()
 	if not runs[1] then return 0 end
 	return (pausedAt or GetTime()) - runs[1].start
@@ -495,7 +504,10 @@ function Engine:StartEncounter(encounterID, difficultyID)
 	end
 	local own = FindEnabled("raid", Matches)
 	local note = FindEnabled("note", Matches)
-	if not own and not note then return end
+	if not own and not note then
+		if self:GetTest() then self:Stop("boss fight") end
+		return
+	end
 	self:Stop("restart")
 	stageCount = 1
 	if note then self:Add(note, "raid") end

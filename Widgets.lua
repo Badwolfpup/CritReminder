@@ -258,6 +258,12 @@ function W.Stepper(parent, labelText, minValue, maxValue, step, getValue, setVal
 	local plus = W.Button(frame, "+", 24, 22, function() Change(1) end)
 	plus:SetPoint("LEFT", value, "RIGHT", 2, 0)
 
+	frame.label, frame.plus = label, plus -- (a "?" can stand after the plus)
+	function frame:SetEnabled(on)
+		minus:SetEnabled(on)
+		plus:SetEnabled(on)
+		value:SetAlpha(on and 1 or 0.4)
+	end
 	frame.Refresh = Refresh
 	Refresh()
 	return frame
