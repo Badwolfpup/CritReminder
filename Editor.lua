@@ -2835,11 +2835,11 @@ local function Build()
 	Tip(frame.tabGen, "Generate Note", "For the raid leader: a first draft of a raid note for a boss, planned from how ordinary raids that killed it place their healing and raid cooldowns. You choose the players and, where the raid splits up, who is in which group.")
 	frame.tabPrefs = Tab("Preferences", 100, "prefs")
 	frame.tabPrefs:SetPoint("LEFT", frame.tabGen, "RIGHT", 4, 0)
-	Tip(frame.tabPrefs, "Preferences", "How reminders look on screen, the voices and their loudness, the window that opens when you die, and about the addon.")
+	Tip(frame.tabPrefs, "Preferences", "How reminders look on screen, the voices and their loudness, the window that opens when you die, the whole raid's deaths after a pull, and about the addon.")
 	-- The sections of Preferences: a row of small tabs under the title bar while it is open.
 	frame.prefButtons = {}
 	local before
-	for _, def in ipairs({ { "settings", "Appearance", 100 }, { "audio", "Audio", 70 }, { "death", "Your death", 90 }, { "about", "About", 70 } }) do
+	for _, def in ipairs({ { "settings", "Appearance", 100 }, { "audio", "Audio", 70 }, { "death", "Deaths", 70 }, { "about", "About", 70 } }) do
 		local button = W.Button(frame, def[2], def[3], 22, function() ShowTab(def[1]) end)
 		if before then
 			button:SetPoint("LEFT", before, "RIGHT", 4, 0)

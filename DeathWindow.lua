@@ -3,6 +3,9 @@
 --
 -- It opens by itself at every death. When the pull is over it is updated where it is, or
 -- opened again (db.deaths.reopen), now with the whole pull counted.
+--
+-- The same window shows everybody's deaths in the latest pull (the list is DeathList.lua's)
+-- and, from there, one player's.
 local _, ns = ...
 
 local Window = {}
@@ -29,8 +32,10 @@ local ENVIRONMENT = {
 
 local W, C
 local frame
-local shown -- the death in the window; nil for "You didn't die"
+local shown -- the death in the window; nil for the list and for "You didn't die"
+local from -- the pull whose list the death was opened from, or that is listed
 local tiles, rows = {}, {}
+local SyncAgain -- below: the button that opens the window again
 
 local function Color(text, color)
 	text:SetTextColor(color[1], color[2], color[3])
@@ -47,10 +52,13 @@ local function Text(parent, template, color, width)
 end
 
 local function HitIcon(hit)
+	if not hit then return SKULL end
 	if hit.environment then return ICONS .. (ENVIRONMENT[hit.environment] or ENVIRONMENT.FATIGUE) end
 	if hit.melee then return MELEE end
 	return hit.spellID and C_Spell.GetSpellTexture(hit.spellID) or SKULL
 end
+
+Window.HitIcon = HitIcon
 
 --- A bordered icon.
 local function Icon(parent, size)
@@ -186,6 +194,21 @@ local function Step(offset)
 	end
 end
 
+--- The previous or next player's death, of those the list shows. nil when there is none.
+local function Other(offset)
+	for i, death in ipairs(from.deaths) do
+		local other = i + offset
+		if death == shown then return other >= 1 and other <= ns.DeathList.Count(from) and from.deaths[other] or nil, i end
+	end
+end
+
+--- The pull that your own death in the window belongs to, for the way to its list: only with
+--- the button switched on, and when somebody else died too.
+local function PullOf(death)
+	local pull = ns.PullDeaths.Latest()
+	return ns.db.deaths.button and pull and death.over and pull.id == death.pull and #pull.deaths > 1 and pull or nil
+end
+
 local function Build()
 	W, C = ns.W, ns.W.C
 	frame = W.Window("CritReminderDeath", "Your death", WIDTH, 300)
@@ -201,6 +224,12 @@ local function Build()
 		ns.db.deaths.point = {}
 		ns.SavePoint(self, ns.db.deaths.point)
 	end)
+	-- (Listened to with HookScript: Escape needs the window's own.)
+	frame:HookScript("OnShow", function() SyncAgain() end)
+	frame:HookScript("OnHide", function()
+		SyncAgain()
+		ns.DeathList.Closed()
+	end)
 	frame.where = Text(frame, nil, C.muted)
 	frame.where:SetPoint("LEFT", frame.title, "RIGHT", 12, 0)
 	frame.where:SetPoint("RIGHT", frame.close, "LEFT", -8, 0)
@@ -208,10 +237,15 @@ local function Build()
 
 	frame.over = Strip(frame, C.selected)
 	frame.over:SetPoint("TOPLEFT", 1, -TOP)
-	frame.over:SetHeight(26)
-	local over = Text(frame.over, "GameFontHighlightSmall", C.accent)
-	over:SetPoint("LEFT", PAD - 1, 0)
-	over:SetText("The pull is over. The whole pull is counted at the bottom.")
+	frame.over.text = Text(frame.over, "GameFontHighlightSmall", C.accent)
+	frame.over.text:SetPoint("LEFT", PAD - 1, 0)
+	frame.over.text:SetText("The pull is over. The whole pull is counted at the bottom.")
+	frame.over.all = W.Button(frame.over, "", 110, 22, function() Window:ShowPull(PullOf(shown)) end)
+	frame.over.all:SetPoint("RIGHT", -7, 0)
+	frame.over.back = W.Button(frame.over, "< All deaths", 100, 22, function() Window:ShowPull(from) end)
+	frame.over.back:SetPoint("LEFT", 7, 0)
+	frame.over.place = Text(frame.over, "GameFontHighlightSmall", C.accent)
+	frame.over.place:SetPoint("RIGHT", -PAD + 1, 0)
 
 	-- A death.
 	local body = CreateFrame("Frame", nil, frame)
@@ -232,7 +266,7 @@ local function Build()
 	body.say = Text(body.time, nil, C.text)
 	body.say:SetWordWrap(true)
 	body.defensives = Text(body, "GameFontHighlightSmall", C.muted)
-	body.defensives:SetText("Your defensives when you died")
+	body.way = Text(body, "GameFontHighlightSmall", C.muted)
 	body.hits = Text(body, "GameFontHighlightSmall", C.muted)
 	body.hits:SetText("The hits")
 	body.healthLeft = Text(body, "GameFontHighlightSmall", C.muted)
@@ -255,11 +289,14 @@ local function Build()
 	mark:SetTexture("Interface\\RaidFrame\\ReadyCheck-Ready")
 	none.head = Text(none, "GameFontNormalLarge", C.text)
 	none.head:SetPoint("TOP", mark, "BOTTOM", 0, -10)
-	none.head:SetText("You didn't die")
 	none.sub = Text(none, nil, C.soft)
 	none.sub:SetPoint("TOP", none.head, "BOTTOM", 0, -6)
 	none.latest = W.Button(none, "", 300, 24, function() Window:Show(none.death) end)
 	none.latest:SetPoint("TOP", none.sub, "BOTTOM", 0, -16)
+
+	-- Everybody's deaths.
+	frame.list = ns.DeathList.Build(frame, WIDTH - 2)
+	frame.list:SetPoint("TOPLEFT", 1, -TOP)
 
 	-- Other deaths, and the line about Logcraft.
 	local footer = Strip(frame, C.bar)
@@ -269,6 +306,10 @@ local function Build()
 	footer.earlier:SetPoint("TOPLEFT", PAD - 1, -9)
 	footer.later = W.Button(footer, "Later death >", 120, 22, function() Step(-1) end)
 	footer.later:SetPoint("TOPRIGHT", -PAD + 1, -9)
+	footer.before = W.Button(footer, "", 200, 24, function() Window:Show(Other(-1), from) end)
+	footer.before:SetPoint("TOPLEFT", PAD - 1, -8)
+	footer.after = W.Button(footer, "", 200, 24, function() Window:Show(Other(1), from) end)
+	footer.after:SetPoint("TOPRIGHT", -PAD + 1, -8)
 	footer.logcraft = Text(footer, "GameFontHighlightSmall", C.muted)
 	footer.logcraft:SetPoint("BOTTOM", 0, 10)
 	footer.logcraft:SetText(LOGCRAFT)
@@ -355,16 +396,67 @@ local function FillRows(death, y)
 	return y + #hits * ROW
 end
 
+--- The strip under the title: that the pull is over, or the way back to the list. Returns
+--- its height.
+local function FillStrip(death, over)
+	local strip, all = frame.over, not from and PullOf(death)
+	strip:SetShown(over ~= nil or from ~= nil)
+	strip.text:SetShown(from == nil)
+	strip.all:SetShown(all and true or false)
+	if all then strip.all:SetText("All " .. #all.deaths .. " deaths") end
+	strip.back:SetShown(from ~= nil)
+	strip.place:SetShown(from ~= nil)
+	if from then
+		local _, i = Other(0)
+		strip.place:SetText((i or 1) .. " of " .. ns.DeathList.Count(from))
+	end
+	local height = (from or all) and 30 or 26
+	strip:SetHeight(height)
+	return strip:IsShown() and height or 0
+end
+
+--- The ways to other deaths at the bottom: your own earlier and later ones, or the players
+--- before and after in the list.
+local function FillFooter(death)
+	local footer = frame.footer
+	footer:SetHeight(FOOTER)
+	footer.earlier:SetShown(from == nil)
+	footer.later:SetShown(from == nil)
+	local before, after = from and Other(-1), from and Other(1)
+	footer.before:SetShown(before and true or false)
+	footer.after:SetShown(after and true or false)
+	if from then
+		if before then footer.before:SetText("<  " .. ns.DeathList.NameText(before)) end
+		if after then footer.after:SetText(ns.DeathList.NameText(after) .. "  >") end
+		return
+	end
+	local log, at = ns.Deaths.Log(), nil
+	for i, other in ipairs(log) do if other == death then at = i end end
+	footer.earlier:SetEnabled(at ~= nil and log[at + 1] ~= nil)
+	footer.later:SetEnabled(at ~= nil and at > 1)
+end
+
+--- The top edge stays where it is when the height changes.
+local function SetWindowHeight(height)
+	local left, top = frame:GetLeft(), frame:GetTop()
+	frame:SetHeight(height)
+	if frame:IsShown() and left and top then
+		frame:ClearAllPoints()
+		frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+	end
+end
+
 local function Fill()
 	local death, body = shown, frame.body
 	local verdict = ns.Deaths.Judge(death)
 	local words = ns.Deaths.Words(death, verdict)
-	frame.title:SetText(death.example and "Example" or "Your death")
-	frame.where:SetText(ns.Deaths.Where(death) or "")
+	frame.title:SetText(not from and death.example and "Example" or death.player and death.player .. "'s death" or "Your death")
+	local where = ns.Deaths.Where(death, from ~= nil) or ""
+	frame.where:SetText(where:sub(1, 1):upper() .. where:sub(2))
 	local over = death.over and ns.Deaths.PullWords(death) or nil
-	frame.over:SetShown(over ~= nil)
+	local strip = FillStrip(death, over)
 	body:ClearAllPoints()
-	body:SetPoint("TOPLEFT", 0, -(TOP + (over and 26 or 0)))
+	body:SetPoint("TOPLEFT", 0, -(TOP + strip))
 
 	-- What killed you.
 	local y = PAD
@@ -403,14 +495,22 @@ local function Fill()
 		y = y + height
 	end
 
-	local any = death.defensives and #death.defensives > 0
+	local way = ns.PullDeaths.OnTheWay(death)
+	local any = way or death.defensives ~= nil and #death.defensives > 0
 	body.defensives:SetShown(any)
+	body.defensives:SetText(death.player and "Defensives when " .. death.player .. " died" or "Your defensives when you died")
+	body.way:SetShown(way)
+	if way then
+		body.way:SetText("On the way from " .. death.player .. "'s Crit Reminder")
+		body.way:ClearAllPoints()
+		body.way:SetPoint("TOPLEFT", PAD, -(y + 32))
+	end
 	if any then
 		body.defensives:ClearAllPoints()
 		body.defensives:SetPoint("TOPLEFT", PAD, -(y + 10))
 		y = y + 28
 	end
-	y = FillTiles(death, verdict, y)
+	y = FillTiles(death, verdict, y) + (way and TILE or 0)
 
 	any = death.hits and #death.hits > 0
 	body.hits:SetShown(any)
@@ -437,43 +537,75 @@ local function Fill()
 	body:SetHeight(y)
 
 	-- The rest is for after the fight.
-	local footer = frame.footer
-	footer:SetShown(death.over == true)
-	footer.earlier:Show()
-	footer.later:Show()
-	footer:SetHeight(FOOTER)
-	local log, at = ns.Deaths.Log(), nil
-	for i, other in ipairs(log) do if other == death then at = i end end
-	footer.earlier:SetEnabled(at ~= nil and log[at + 1] ~= nil)
-	footer.later:SetEnabled(at ~= nil and at > 1)
-	-- The top edge stays where it is when the height changes.
-	local left, top = frame:GetLeft(), frame:GetTop()
-	frame:SetHeight(TOP + (over and 26 or 0) + y + (death.over and FOOTER or 0))
-	if frame:IsShown() and left and top then
-		frame:ClearAllPoints()
-		frame:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
-	end
+	frame.footer:SetShown(death.over == true)
+	FillFooter(death)
+	SetWindowHeight(TOP + strip + y + (death.over and FOOTER or 0))
 end
 
---- Open the window on a death (or change what it shows).
-function Window:Show(death)
+--- Which of the window's three contents is up: "body" (a death), "list" or "none".
+local function Turn(part)
+	for _, name in ipairs({ "body", "list", "none" }) do frame[name]:SetShown(name == part) end
+	if part == "body" then return end
+	frame.over:Hide()
+	local footer = frame.footer
+	for _, name in ipairs({ "earlier", "later", "before", "after" }) do footer[name]:Hide() end
+	footer:SetHeight(FOOTER_LOW)
+	footer:Show()
+end
+
+--- Open the window on a death (or change what it shows). `pull`: from that pull's list.
+function Window:Show(death, pull)
 	if not frame then Build() end
-	shown = death
-	frame.none:Hide()
-	frame.body:Show()
+	shown, from = death, pull
+	Turn("body")
 	Fill()
 	frame:Show()
+end
+
+local function FillList()
+	frame.title:SetText(from.example and "Example" or "Latest pull")
+	frame.where:SetText(ns.DeathList.Where(from))
+	SetWindowHeight(TOP + ns.DeathList.Fill(frame.list, from) + FOOTER_LOW)
+end
+
+--- Everybody's deaths in a pull.
+function Window:ShowPull(pull)
+	if not frame then Build() end
+	shown, from = nil, pull
+	Turn("list")
+	FillList()
+	frame:Show()
+end
+
+--- /cr deaths: the latest boss pull's, or that there are none.
+function Window:OpenPull()
+	local pull = ns.PullDeaths.Latest()
+	if pull and #pull.deaths > 0 then return self:ShowPull(pull) end
+	self:ShowNone()
+	frame.title:SetText("Latest pull")
+	frame.where:SetText(pull and ns.DeathList.Where(pull) or "")
+	frame.none.head:SetText(pull and "Nobody died" or "No boss pull yet")
+	frame.none.sub:SetText(pull and "Not in the latest pull." or "The deaths are read when a boss pull is over.")
+end
+
+--- Is a pull's list open, or a death opened from it?
+function Window:IsList(pull)
+	return frame ~= nil and frame:IsShown() and from ~= nil and from == pull
+end
+
+function Window:Close()
+	if frame then frame:Hide() end
 end
 
 --- "You didn't die", with a way to the latest death there was.
 function Window:ShowNone(latest)
 	if not frame then Build() end
-	shown = nil
+	shown, from = nil, nil
+	Turn("none")
 	frame.title:SetText("Your death")
 	frame.where:SetText("")
-	frame.over:Hide()
-	frame.body:Hide()
 	local none = frame.none
+	none.head:SetText("You didn't die")
 	none.death = latest
 	none.sub:SetText(latest and "Not in the latest pull." or "No death has been saved yet.")
 	none.latest:SetShown(latest ~= nil)
@@ -481,11 +613,6 @@ function Window:ShowNone(latest)
 		local where = ns.Deaths.Where(latest, true)
 		none.latest:SetText("Your latest death" .. (where and ": " .. where or ""))
 	end
-	none:Show()
-	frame.footer:Show()
-	frame.footer:SetHeight(FOOTER_LOW)
-	frame.footer.earlier:Hide()
-	frame.footer.later:Hide()
 	frame:SetHeight(TOP + (latest and 190 or 140) + FOOTER_LOW)
 	frame:Show()
 end
@@ -498,33 +625,65 @@ end
 function Window.Parts() return frame, tiles, rows end
 
 --------------------------------------------------------------------------------
--- The game's own Recap button leads here
+-- The button that opens it again
 --
--- The game's recap is let through and closed again at once, and this window opens instead.
--- (A button of ours on top of the game's did not work in game, 2026-12-27.) Its functions
--- are only listened to, never replaced: that would make the game distrust its "You died" box.
+-- The game's own Recap button and recap window are left alone (the user, 2026-12-31: a tester
+-- warned of taint). Closing this window leaves a small button of our own where it was.
 
---- After the game has opened its recap. `recapID` is nil from the button; a click in the
---- damage meter or on a link in the chat names a death, maybe another player's: left alone.
-local function LeadHere(recapID)
-	local recap = DeathRecapFrame
-	if recapID ~= nil or not (recap and recap:IsShown()) then return end
-	local _, latest = ns.Deaths.Latest()
-	if not (latest and latest.hits and #latest.hits > 0) then return end -- (the game's says more)
-	if recap:IsProtected() and InCombatLockdown() then return end
-	recap:Hide()
-	Window:Show(latest)
+local current -- the death of this life; nil when you are alive again and out of combat
+local again
+
+local function BuildAgain()
+	again = W.Button(UIParent, "", 128, 28)
+	again:SetFrameStrata("MEDIUM")
+	again:SetClampedToScreen(true)
+	again:SetPoint("TOPLEFT", frame, "TOPLEFT") -- (where the window was, wherever it is dragged)
+	again.icon = again:CreateTexture(nil, "ARTWORK")
+	again.icon:SetSize(20, 20)
+	again.icon:SetPoint("LEFT", 4, 0)
+	again.icon:SetTexture(SKULL)
+	again.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	again.label = Text(again, "GameFontHighlightSmall", C.text)
+	again.label:SetPoint("LEFT", again.icon, "RIGHT", 7, 0)
+	again.label:SetText("Show my death")
+	again:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	again:SetScript("OnClick", function(_, button)
+		if button == "RightButton" then
+			current = nil
+			again:Hide()
+		else
+			Window:Show(current)
+		end
+	end)
+	again:HookScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		GameTooltip:AddLine("Show my death", 1, 1, 1)
+		GameTooltip:AddLine("Opens the window on your death again. Right-click to take this button away. It goes by itself when you are alive and out of combat.",
+			C.muted[1], C.muted[2], C.muted[3], true)
+		GameTooltip:Show()
+	end)
+	again:HookScript("OnLeave", GameTooltip_Hide)
+	again:HookScript("OnHide", GameTooltip_Hide)
 end
 
-local listening
-local function ListenToRecap()
-	if listening or not (DeathRecapFrame and DeathRecapFrame.OpenRecap) then return end
-	listening = true
-	hooksecurefunc(DeathRecapFrame, "OpenRecap", function(_, recapID) LeadHere(recapID) end)
+function SyncAgain()
+	local show = current ~= nil and not frame:IsShown()
+	if show and not again then BuildAgain() end
+	if again then again:SetShown(show) end
 end
+
+--- Alive again and out of combat: the button has done its job.
+local function LifeGoesOn()
+	if not current or UnitIsDeadOrGhost("player") or InCombatLockdown() or IsEncounterInProgress() then return end
+	current = nil
+	SyncAgain()
+end
+
+--- For the UI smoke test.
+function Window.Again() return again end
 
 --------------------------------------------------------------------------------
--- Preferences, "Your death"
+-- Preferences, "Deaths"
 --
 
 function Window:BuildPreferences(parent)
@@ -536,7 +695,7 @@ function Window:BuildPreferences(parent)
 	title:SetPoint("TOPLEFT", 10, -6)
 	local about = Text(panel, nil, C.soft, 380)
 	about:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -10)
-	about:SetText("A window opens at once and shows what killed you and what you had ready.")
+	about:SetText("A window opens at once and shows what killed you and what you had ready. Closed, it leaves a small button that opens it again.")
 	local reopen = W.Checkbox(panel, "Open it again when the pull is over", function() return ns.db.deaths.reopen end,
 		function(on) ns.db.deaths.reopen = on end)
 	reopen:SetPoint("TOPLEFT", about, "BOTTOMLEFT", 0, -14)
@@ -580,9 +739,38 @@ function Window:BuildPreferences(parent)
 	does:SetPoint("TOPLEFT", macroAbout, "BOTTOMLEFT", 0, -70)
 	does:SetText("You can also type /cr death.")
 
-	panel.create, panel.icon, panel.reopen = create, icon, reopen
+	-- Everybody's deaths.
+	local line = panel:CreateTexture(nil, "BORDER")
+	line:SetPoint("TOPLEFT", 10, -226)
+	line:SetSize(840, 1)
+	line:SetColorTexture(C.divider[1], C.divider[2], C.divider[3], 1)
+	local allTitle = W.Label(panel, "Everyone's deaths", "GameFontNormalLarge")
+	allTitle:SetPoint("TOPLEFT", 10, -242)
+	local allAbout = Text(panel, nil, C.soft, 380)
+	allAbout:SetPoint("TOPLEFT", allTitle, "BOTTOMLEFT", 0, -10)
+	allAbout:SetText("After a boss pull, a small button opens the deaths of the whole raid. Made for raid leaders.")
+	local button = W.Checkbox(panel, "Show the button after a pull", function() return ns.db.deaths.button end, function(on)
+		ns.db.deaths.button = on
+		ns.DeathList.Sync()
+	end)
+	button:SetPoint("TOPLEFT", allAbout, "BOTTOMLEFT", 0, -14)
+	Tip(button, "Show the button after a pull", "The button says how many died in the latest boss pull. It opens a list of who died, when and from what, and a click on a player shows that death in full. In your own death window a button to the list is added too.")
+	local allNote = Text(panel, "GameFontHighlightSmall", C.muted, 350)
+	allNote:SetPoint("TOPLEFT", button, "BOTTOMLEFT", 26, -6)
+	allNote:SetText("Only out of combat, and only when somebody died. Drag it to where you want it. You can also type /cr deaths.")
+	local allExample = W.Button(panel, "Show an example", 140, 24, function() ns.DeathList.Example() end)
+	allExample:SetPoint("TOPLEFT", allNote, "BOTTOMLEFT", -26, -16)
+	Tip(allExample, "Show an example", "Opens the list with made-up deaths. While it is open the button is shown too, if it is switched on, so that you can drag it to where you want it.")
+	local theirs = W.Label(panel, "Their defensives", "GameFontNormalLarge")
+	theirs:SetPoint("TOPLEFT", 470, -242)
+	local theirsAbout = Text(panel, nil, C.soft, 380)
+	theirsAbout:SetPoint("TOPLEFT", theirs, "BOTTOMLEFT", 0, -10)
+	theirsAbout:SetText("Shown for those who have Crit Reminder. It sends them to the raid by itself when the pull is over.")
+
+	panel.create, panel.icon, panel.reopen, panel.button, panel.example = create, icon, reopen, button, allExample
 	function panel:Refresh()
 		reopen:Refresh()
+		button:Refresh()
 		local has = ns.Deaths.HasMacro()
 		create:SetShown(not has)
 		createNote:SetShown(not has)
@@ -597,7 +785,10 @@ end
 --------------------------------------------------------------------------------
 
 ns:OnInit(function()
-	ns:Listen("DEATH", function(death) Window:Show(death) end)
+	ns:Listen("DEATH", function(death)
+		current = death
+		Window:Show(death)
+	end)
 	ns:Listen("DEATH_UPDATED", function(death)
 		if Window:IsShown(death) then Fill() end
 	end)
@@ -608,14 +799,25 @@ ns:OnInit(function()
 			Window:Show(death)
 		end
 	end)
+	ns:Listen("PULL_DEATHS", function(pull)
+		if not (frame and frame:IsShown()) then return end
+		if shown then
+			if from == pull or shown.pull == pull.id then Fill() end
+		elseif from == pull then
+			FillList()
+		end
+	end)
+	-- A new pull: the old one's list is in the way.
+	ns:On("ENCOUNTER_START", function()
+		if from then frame:Hide() end
+	end)
 	-- Resurrected while the boss lives: out of the way.
 	ns:On("PLAYER_ALIVE", function()
 		if frame and IsEncounterInProgress() and not UnitIsDeadOrGhost("player") then frame:Hide() end
 	end)
-	-- The game loads its recap window at the first click on the button.
-	ListenToRecap()
-	ns:On("ADDON_LOADED", function(name)
-		if name == "Blizzard_DeathRecap" then ListenToRecap() end
-	end)
-	if OpenDeathRecapUI then hooksecurefunc("OpenDeathRecapUI", LeadHere) end
+	for _, event in ipairs({ "PLAYER_ALIVE", "PLAYER_UNGHOST", "PLAYER_REGEN_ENABLED", "PLAYER_ENTERING_WORLD" }) do
+		ns:On(event, LifeGoesOn)
+	end
+	-- (The fight still counts as going on when its end is told.)
+	ns:On("ENCOUNTER_END", function() C_Timer.After(1, LifeGoesOn) end)
 end)
