@@ -6,6 +6,8 @@
 --   * "Start" on a custom timeline starts it, hides the window and shows this box with
 --     the timeline's name, a clock and play / pause, stop and start over.
 -- A run started here keeps going until it ends or is stopped, also when combat ends.
+-- A timeline or note tried with "Play" has the same controls here while the window is
+-- minimized; closing the box then stops it.
 -- A target dummy timeline is not started from here any more: it starts on entering combat.
 local _, ns = ...
 
@@ -17,6 +19,8 @@ local WIDTH, SMALL, TALL = 230, 30, 60
 local frame, name, clock, play, stop, restart, open
 
 local function Selected()
+	local test = ns.Engine:GetTest()
+	if test then return test end
 	local tl = ns.GetTimelineById(ns.db.control.selected)
 	if tl and tl.kind == "custom" then return tl end
 end
@@ -67,7 +71,9 @@ end
 
 --- The window steps aside and this box is left in its place.
 function Control:Minimize()
+	self.minimizing = true
 	if ns.Editor:IsShown() then ns.Editor:Toggle() end
+	self.minimizing = nil
 	self:SetShown(true)
 end
 
@@ -150,15 +156,17 @@ ns:OnInit(function()
 	title:SetPoint("TOPLEFT", 8, -9)
 
 	local close = W.Button(frame, "x", 22, 18, function()
+		if ns.Engine:GetTest() and not ns.Editor:IsShown() then ns.Engine:Stop("box closed") end
 		Control:SetShown(false)
 		ns.Print("The small box is hidden. /cr opens the addon; a right-click on the minimap button shows the box again.")
 	end, "ghost")
 	close:SetPoint("TOPRIGHT", -2, -5)
+	Control.close = close
 
 	open = W.Button(frame, "Open", 54, 20, function()
 		if not ns.Editor:IsShown() then ns.Editor:Toggle() end
 		-- (The controls of a running timeline stay; else the box has done its job.)
-		if not Running() then Control:SetShown(false) end
+		if not Running() or ns.Engine:GetTest() then Control:SetShown(false) end
 	end, "primary")
 	open:SetPoint("RIGHT", close, "LEFT", -4, 0)
 	open:HookScript("OnEnter", function(self)

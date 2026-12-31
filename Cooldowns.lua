@@ -17,11 +17,14 @@ ns.Cooldowns = Cooldowns
 
 local ICON = 30
 local MAX_ICONS = 14
+local ICON_Y = 36 -- from the top of a list: the heading, and the numbers over the icons
 local LISTS = {
-	{ key = "offensive", title = "OFFENSIVE CDS", add = "+ Add spell" },
-	{ key = "big", title = "BIG DEFENSIVE", add = "+ Add" },
-	{ key = "defensive", title = "DEFENSIVE", add = "+ Add" },
+	{ key = "offensive", title = "Offensive CDs", add = "+ Add spell" },
+	{ key = "big", title = "Big defensive", add = "+ Add" },
+	{ key = "defensive", title = "Defensive", add = "+ Add" },
 }
+local TITLES = {}
+for _, def in ipairs(LISTS) do TITLES[def.key] = def.title end
 local SUFFIX_WORDS = {
 	{ key = "auto", name = "Cast for spells, Use for items" },
 	{ key = "cast", name = "Cast" },
@@ -59,6 +62,60 @@ local function IndexOf(list, id)
 		if other == id then return index, #ids end
 	end
 	return nil, #ids
+end
+
+local function NameOf(id)
+	return select(2, ns.DefDisplay(id)) or ("Spell " .. id)
+end
+
+--- The offensive spells with a lower number than place `index`, by their names (the user,
+--- 2026-12-31: then nobody has to think): "Arcane Surge", "Arcane Surge or Evocation". When
+--- the names take too much room, by their numbers: "spells 1 to 5". nil for the first.
+--- Second value: how many they are.
+local MAX_NAMES = 60 -- characters
+function Cooldowns.Others(index, word)
+	if index <= 1 then return nil, 0 end
+	local names = {}
+	for i, id in ipairs(Cooldowns.Ids("offensive")) do
+		if i < index then table.insert(names, NameOf(id)) end
+	end
+	local last = table.remove(names)
+	local text = #names > 0 and (table.concat(names, ", ") .. " " .. word .. " " .. last) or last
+	if #names > 0 and #text > MAX_NAMES then
+		text = ("spells 1 %s %d"):format(index == 3 and word or "to", index - 1)
+	end
+	return text, index - 1
+end
+
+--- What the choices for a tracked spell with others before it come to, in words.
+function Cooldowns.TogetherText(entry, index)
+	local others, count = Cooldowns.Others(index, "and")
+	if not others then return "" end
+	local either, me = Cooldowns.Others(index, "or"), NameOf(entry.spellID)
+	local closest = count > 1 and " The one closest in time decides." or ""
+	if entry.noBefore and entry.noAfter then
+		return ("%s is not tracked before or after %s: you see and hear nothing of it.%s"):format(me, either, closest)
+	end
+	local rules = {}
+	if not entry.noBefore then table.insert(rules, ("has at least %d s left"):format(ns.Tracker.Before(entry))) end
+	if not entry.noAfter then table.insert(rules, ("was ready at least %d s ago"):format(ns.Tracker.After(entry))) end
+	local off = ""
+	if entry.noBefore or entry.noAfter then
+		off = (" When it is ready %s %s it is not tracked."):format(entry.noBefore and "before" or "after", either)
+	end
+	return ("%s is read out if %s %s.%s%s Otherwise %s."):format(
+		me, count == 1 and others or ("each of " .. others), table.concat(rules, ", or "), closest, off,
+		entry.quiet == "never" and "you see nothing of it"
+			or (entry.quiet and "it is a text if it is ready first, and you see nothing if it is ready after"
+			or "it is shown as text and icon, without the voice"))
+end
+
+--- The names the "?" of "Track on its own" speaks of: the selected spell and number 1.
+--- nil when no spell comes before the selected one.
+function Cooldowns.PartWords()
+	local ids = Cooldowns.Ids("offensive")
+	if selected.list ~= "offensive" or not selected.id or ids[1] == selected.id then return nil end
+	return { me = NameOf(selected.id), other = NameOf(ids[1]) }
 end
 
 function Cooldowns.Move(list, id, by)
@@ -129,15 +186,23 @@ local function BuildList(def, anchor, gap)
 	local W = ns.W
 	local Tip = ns.Editor.Tip
 	local block = CreateFrame("Frame", nil, panel)
-	block:SetSize(600, 20 + ICON + 8)
+	block:SetSize(600, ICON_Y + ICON + 24)
 	block:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, gap)
 	block.key = def.key
-	block.caption = W.Caption(block, def.title)
+	-- A heading of its own and a "?" that says in a few lines what the list is for (the user,
+	-- 2026-12-31, after somebody new to the addon did not understand the page).
+	block.caption = W.Label(block, def.title, "GameFontNormal")
 	block.caption:SetPoint("TOPLEFT")
+	block.help = W.Button(block, "?", 20, 18, function() ns.Help:TogglePart(def.key, block) end)
+	block.help:SetPoint("LEFT", block.caption, "RIGHT", 8, 0)
+	Tip(block.help, def.title, "Click for a short explanation of this list.")
 	block.icons = {}
 	for i = 1, MAX_ICONS do
 		local icon = W.IconButton(block, ICON)
-		icon:SetPoint("TOPLEFT", 0 + (i - 1) * (ICON + 4), -20)
+		icon:SetPoint("TOPLEFT", 0 + (i - 1) * (ICON + 4), -ICON_Y)
+		-- Its number in the order: the texts on the right speak of "spell 1" (the user, 2026-12-31).
+		icon.number = W.Label(icon, tostring(i), "GameFontHighlightSmall")
+		icon.number:SetPoint("BOTTOM", icon, "TOP", 0, 3)
 		icon.border = icon:CreateTexture(nil, "BACKGROUND")
 		icon.border:SetPoint("TOPLEFT", -2, 2)
 		icon.border:SetPoint("BOTTOMRIGHT", 2, -2)
@@ -153,21 +218,32 @@ local function BuildList(def, anchor, gap)
 		icon:SetScript("OnEnter", function(self)
 			GameTooltip:SetOwner(self, "ANCHOR_TOP")
 			GameTooltip:AddLine(select(2, ns.DefDisplay(self.id)) or "Spell", 1, 1, 1)
-			GameTooltip:AddLine("Place " .. self.index .. " in your order. Click for how it is shown and read out, and to move it. Right-click takes it off the list.",
+			GameTooltip:AddLine("Number " .. self.index .. " in your order. Click it to move it and to choose how it is shown and read out. Right-click takes it off the list.",
 				W.C.muted[1], W.C.muted[2], W.C.muted[3], true)
 			GameTooltip:Show()
 		end)
 		icon:SetScript("OnLeave", GameTooltip_Hide)
 		block.icons[i] = icon
 	end
+	-- Under the selected icon: one step to the left or the right.
+	block.up = W.Button(block, "<", 22, 18, function()
+		if selected.id then Cooldowns.Move(def.key, selected.id, -1) end
+		Cooldowns:Refresh()
+	end)
+	block.down = W.Button(block, ">", 22, 18, function()
+		if selected.id then Cooldowns.Move(def.key, selected.id, 1) end
+		Cooldowns:Refresh()
+	end)
+	Tip(block.up, "One step to the left", "Gives the spell a lower number. The first spell that is ready is the one you are shown for a call, and of two that are ready together the one with the lower number is read out.")
+	Tip(block.down, "One step to the right", "Gives the spell a higher number.")
 	if def.key == "offensive" then
-		block.usual = W.Button(block, "Back to the usual spells", 170, 18, function()
+		block.usual = W.Button(block, "Reset to default spells", 170, 18, function()
 			ns.Tracker.Seed(nil, true)
 			selected = { list = "default" }
 			Cooldowns:Refresh()
 		end, "ghost")
 		block.usual:SetPoint("TOPRIGHT", 0, 2)
-		Tip(block.usual, "Back to the usual spells", "Empties this list and fills it again with your spec's usual offensive cooldowns, those you have talented, the long ones first. A new list starts this way by itself. Use it after changing talents, or to start over. The settings of each spell are kept.")
+		Tip(block.usual, "Reset to default spells", "Empties this list and fills it again with your spec's usual offensive cooldowns, those you have talented, the long ones first. A new list starts this way by itself. Use it after changing talents, or to start over. The settings of each spell are kept.")
 	end
 	block.add = W.MenuButton(block, 100, function() return def.add end, function(_, root)
 		if def.key == "offensive" then
@@ -200,6 +276,14 @@ local function BuildList(def, anchor, gap)
 		Tip(block.add, "Add a defensive", "Your defensives, the smaller ones first, and the healthstone and the potions in your bags. A spell is in one of the two defensive lists only.")
 	end
 	return block
+end
+
+--- A "?" after the plus of a stepper, for what takes more words than a tooltip has room for.
+local function HelpAfter(stepper, key)
+	local help = ns.W.Button(stepper, "?", 20, 18, function() ns.Help:TogglePart(key, stepper) end)
+	help:SetPoint("LEFT", stepper.plus, "RIGHT", 8, 0)
+	ns.Editor.Tip(help, ns.Help.PARTS[key].title, "Click for an explanation.")
+	stepper.help = help
 end
 
 --- One part of a reminder: [tick] name | what | "Text + sound" / "Text only".
@@ -320,6 +404,7 @@ local function BuildBox(anchorX)
 	box.parts.count.seconds = W.Stepper(box.parts.count, "", 1, 30, 1, function() return Shown().count.seconds end,
 		function(value) Mine().count.seconds = value end, function(value) return value .. " s" end)
 	box.parts.count.seconds:SetPoint("LEFT", 190 - 154, 0)
+	HelpAfter(box.parts.count.seconds, "countdown")
 	box.parts.suffix = PartRow(box, "suffix", "Word at its time", -178, true)
 	box.parts.suffix.menu = WordMenu(box.parts.suffix, "suffix", SUFFIX_WORDS)
 	Tip(box.parts.name.say, "Name", "The name is always shown. \"Text + sound\": it is also read out, just before the countdown so that you know what the numbers are for (\"Arcane Surge, in 5, 4, 3...\"), and the text comes on screen as it is said (with a sound effect instead of the voice: the effect is played when the text first shows). \"Text only\": not read out.")
@@ -329,7 +414,7 @@ local function BuildBox(anchorX)
 	-- Only for a spell that is tracked.
 	local t = CreateFrame("Frame", nil, box)
 	t:SetPoint("TOPLEFT", 0, -216)
-	t:SetSize(560, 80)
+	t:SetSize(560, 190)
 	box.tracked = t
 	local trackedCaption = W.Caption(t, "WHEN IT IS TRACKED")
 	trackedCaption:SetPoint("TOPLEFT")
@@ -342,8 +427,11 @@ local function BuildBox(anchorX)
 	end, function(value) return value == 0 and "Off" or (value .. " s") end)
 	t.early:SetPoint("TOPLEFT", 0, -20)
 	Tip(t.early, "Early warning", "A first heads-up this long before the spell is ready (\"Combustion in 10\"), ahead of the countdown.")
-	t.showLabel = W.Label(t, "With a spell above it:", "GameFontHighlightSmall")
-	t.showLabel:SetPoint("TOPLEFT", t.early, "BOTTOMLEFT", 0, -10)
+	-- The spells with a lower number (set in Refresh).
+	t.together = W.Caption(t, "")
+	t.together:SetPoint("TOPLEFT", 0, -56)
+	t.showLabel = W.Label(t, "When both are ready")
+	t.showLabel:SetPoint("TOPLEFT", 0, -78)
 	t.show = W.MenuButton(t, 260, function()
 		local entry = Tracked()
 		for _, mode in ipairs(QUIET_MODES) do
@@ -359,18 +447,43 @@ local function BuildBox(anchorX)
 			end)
 		end
 	end)
-	t.show:SetPoint("LEFT", t.showLabel, "LEFT", 150, 0)
-	Tip(t.show, "With a spell above it", "Two spells are never read out on top of each other. When this spell would be read out while a spell higher up in the list is, or less than a second from it, it is not read out. This chooses what happens to it then.\n\nShow it: as a text and icon.\n\nOnly when it is ready first: ready before the spell above it, it is a text until that spell is read out; ready after it, nothing is shown.\n\nNever show it: nothing, also when it is ready up to 15 s before the spell above it. For a spell you always cast together with that one.\n\nFarther apart than that, the spell is shown and read out as usual.")
+	t.show:SetPoint("LEFT", t.showLabel, "LEFT", 174, 0)
+	Tip(t.show, "When both are ready", "Two spells are never read out on top of each other: the one with the lower number is. This chooses what you see of this one then.\n\nShow it: a text and icon.\n\nOnly when it is ready first: ready before the other one, it is a text until that one is read out; ready after it, nothing is shown.\n\nNever show it: nothing. For a spell you always cast together with the other one.\n\nHow close to each other counts as both is chosen under this.")
 
-	-- Order, and back to the default.
-	box.up = W.Button(box, "< Earlier", 80, 22, function()
-		if selected.id then Cooldowns.Move(selected.list, selected.id, -1) end
-		Cooldowns:Refresh()
-	end)
-	box.down = W.Button(box, "Later >", 80, 22, function()
-		if selected.id then Cooldowns.Move(selected.list, selected.id, 1) end
-		Cooldowns:Refresh()
-	end)
+	-- How far before and after a spell with a lower number it is read out all the same, or
+	-- that it is not tracked then at all.
+	local function Apart(key, off, label, get, y)
+		local stepper = W.Stepper(t, label, 5, 60, 1, function()
+			local entry = Tracked()
+			return entry and get(entry) or 0
+		end, function(value)
+			local entry = Tracked()
+			if entry then entry[key] = value end
+			Cooldowns:Refresh()
+		end, function(value) return value .. " s" end)
+		stepper.label:SetWidth(170)
+		stepper:SetPoint("TOPLEFT", 0, y)
+		HelpAfter(stepper, "apart")
+		stepper.off = W.Checkbox(stepper, "Don't track", function()
+			local entry = Tracked()
+			return entry and entry[off]
+		end, function(on)
+			local entry = Tracked()
+			if entry then entry[off] = on or nil end
+			Cooldowns:Refresh()
+		end)
+		stepper.off:SetPoint("LEFT", stepper.help, "RIGHT", 14, 0)
+		Tip(stepper.off, "Don't track", key == "before" and "Ticked: you see and hear nothing of this spell when it is ready before the other one."
+			or "Ticked: you see and hear nothing of this spell when it is ready after the other one.")
+		return stepper
+	end
+	t.before = Apart("before", "noBefore", "Track on its own before", ns.Tracker.Before, -100)
+	t.after = Apart("after", "noAfter", "Track on its own after", ns.Tracker.After, -126)
+	t.sum = W.Label(t, "", "GameFontDisableSmall")
+	t.sum:SetPoint("TOPLEFT", 0, -158)
+	t.sum:SetWidth(560)
+
+	-- Off the list, and back to the default. (The order is changed under the icon itself.)
 	box.remove = W.Button(box, "Take off the list", 120, 22, function()
 		if selected.id then Cooldowns.Remove(selected.list, selected.id) end
 		Cooldowns:Refresh()
@@ -382,8 +495,6 @@ local function BuildBox(anchorX)
 	box.hear = W.Button(box, "Hear it", 70, 22, function() Cooldowns.Hear() end)
 	box.test = W.Button(box, "Test it", 80, 22, function() Cooldowns.Test() end)
 	Tip(box.test, "Test it", "Hides this window and shows this reminder on screen from start to end as in a fight: the text, the countdown and the sound. A small box with \"Stop test\" takes it away at once and brings the window back; so does the end of the reminder. Not while a timeline is running.")
-	Tip(box.up, "Earlier in the order", "Moves the spell one place towards the first. The first spell of a list that is ready is the one you are shown for a call, and of two that would be read out at the same time the one earlier in the list is.")
-	Tip(box.down, "Later in the order", "Moves the spell one place towards the last.")
 	Tip(box.remove, "Take off the list", "Takes the spell off this list. An offensive spell is then no longer tracked. Its settings here are kept, should you add it again.")
 	Tip(box.reset, "Same as Default", "Drops the spell's own settings: it is shown and read out as the Default row says, and follows it when you change that.")
 	Tip(box.hear, "Hear it", "Plays this reminder as it will sound in a fight.")
@@ -482,9 +593,13 @@ function Cooldowns:Build(parent)
 	panel = CreateFrame("Frame", nil, parent)
 	Cooldowns.panel = panel
 
+	-- The short explanation of a list goes away with the page.
+	panel:HookScript("OnHide", function() ns.Help:ClosePart() end)
+
 	local header = W.Label(panel, "Cooldowns", "GameFontNormalLarge")
 	header:SetPoint("TOPLEFT", 10, -6)
-	local help = W.Label(panel, "Your cooldowns for this spec, each list in your own order, the one you use first to the left. Click a spell to choose how it is shown and read out; that holds wherever the spell comes up: tracked here, in your own timeline or from a raid note. Two reminders are never read out on top of each other: the one that matters more is read out, the other is text only.", "GameFontDisableSmall")
+	panel.header = header
+	local help = W.Label(panel, "Your cooldowns for this spec. Number 1 is the one that matters most. Click a spell to move it and to choose how it is shown and read out. The \"?\" beside a heading tells what that list does.", "GameFontDisableSmall")
 	help:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -8)
 	help:SetWidth(600)
 	help:SetJustifyH("LEFT")
@@ -546,12 +661,10 @@ function Cooldowns:Refresh()
 	for _, check in ipairs(panel.checks) do check:Refresh() end
 	local specID = ns.GetSpecID()
 	local specName = specID and ns.GetSpecName(specID) or nil
+	panel.header:SetText("Cooldowns" .. (specName and (" (" .. specName .. ")") or ""))
 	for _, def in ipairs(LISTS) do
 		local block = panel.lists[def.key]
 		local ids = Cooldowns.Ids(def.key)
-		local title = def.title
-		if def.key == "offensive" then title = title .. ": TRACKED, AND YOUR SPELLS FOR \"USE CDS\"" end
-		block.caption:SetText(title .. (specName and def.key == "offensive" and (" (" .. specName:upper() .. ")") or ""))
 		local shown = math.min(#ids, MAX_ICONS)
 		for i, icon in ipairs(block.icons) do
 			local id = i <= shown and ids[i] or nil
@@ -560,13 +673,27 @@ function Cooldowns:Refresh()
 				icon.id, icon.index = id, i
 				icon.icon:SetTexture(ns.DefDisplay(id) or ns.QUESTION_ICON)
 				local on = selected.list == def.key and selected.id == id
+				local n = on and W.C.gold or W.C.muted
+				icon.number:SetTextColor(n[1], n[2], n[3])
 				local c = on and W.C.gold or (ns.OwnLook(id) and W.C.accent or W.C.bar)
 				icon.border:SetColorTexture(c[1], c[2], c[3], 1)
 			end
 		end
+		local place = selected.list == def.key and selected.id and IndexOf(def.key, selected.id) or nil
+		if place and place > shown then place = nil end
+		block.up:SetShown(place ~= nil)
+		block.down:SetShown(place ~= nil)
+		if place then
+			block.up:ClearAllPoints()
+			block.up:SetPoint("TOPRIGHT", block.icons[place], "BOTTOM", -1, -4)
+			block.down:ClearAllPoints()
+			block.down:SetPoint("TOPLEFT", block.icons[place], "BOTTOM", 1, -4)
+			block.up:SetEnabled(place > 1)
+			block.down:SetEnabled(place < #ids)
+		end
 		if block.usual then block.usual:SetShown(ns.Tracker.HasUsual()) end
 		block.add:ClearAllPoints()
-		block.add:SetPoint("TOPLEFT", shown * (ICON + 4) + (shown > 0 and 6 or 0), -24)
+		block.add:SetPoint("TOPLEFT", shown * (ICON + 4) + (shown > 0 and 10 or 0), -ICON_Y - 4)
 		block.none:SetText(#ids == 0 and (def.key == "offensive" and "Nothing yet: \"Use CDs\" is then a plain text." or "Nothing here yet.") or "")
 	end
 
@@ -576,12 +703,10 @@ function Cooldowns:Refresh()
 	if id then
 		local index, count = IndexOf(selected.list, id)
 		box.name:SetText(select(2, ns.DefDisplay(id)) or ("Spell " .. id))
-		local lines = { "Place " .. index .. " of " .. count .. " in your order. "
+		local lines = { "Number " .. index .. " of " .. count .. " in " .. TITLES[selected.list] .. ". "
 			.. (ns.OwnLook(id) and "Has settings of its own." or "Follows Default until you change something here.") }
 		if selected.list == "offensive" then table.insert(lines, ns.Tracker.Describe(id)) end
 		box.about:SetText(table.concat(lines, "\n"))
-		box.up:SetEnabled(index > 1)
-		box.down:SetEnabled(index < count)
 	else
 		box.name:SetText("Default")
 		box.about:SetText("For every spell without settings of its own, also in your timelines and from raid notes: " .. Cooldowns.Summary(look) .. ".")
@@ -615,29 +740,36 @@ function Cooldowns:Refresh()
 	local y = -216
 	if entry then
 		local t = box.tracked
-		local below = IndexOf("offensive", entry.spellID) > 1
+		local index = IndexOf("offensive", entry.spellID)
+		local others = Cooldowns.Others(index, "or")
+		local below = others ~= nil
 		t.early.Refresh()
+		t.together:SetShown(below)
+		t.together:SetText(others and "TOGETHER WITH " .. others:upper() or "")
+		t.sum:SetShown(below)
+		t.sum:SetText(Cooldowns.TogetherText(entry, index))
 		t.show:SetShown(below)
 		t.showLabel:SetShown(below)
 		t.show:Refresh()
-		y = y - (below and 86 or 56)
+		for off, stepper in pairs({ noBefore = t.before, noAfter = t.after }) do
+			stepper:SetShown(below)
+			stepper.Refresh()
+			stepper:SetEnabled(not entry[off])
+			stepper.off:Refresh()
+		end
+		y = y - (below and 192 or 56)
 	end
+	ns.Help:UpdatePart("apart") -- (it speaks of the selected spell)
 	box.hear:ClearAllPoints()
 	box.hear:SetPoint("TOPLEFT", 0, y - 6)
 	box.reset:ClearAllPoints()
 	box.test:ClearAllPoints()
 	box.test:SetPoint("LEFT", box.hear, "RIGHT", 6, 0)
 	box.reset:SetPoint("LEFT", box.test, "RIGHT", 6, 0)
-	box.up:ClearAllPoints()
-	box.up:SetPoint("TOPLEFT", box.hear, "BOTTOMLEFT", 0, -8) -- a row of their own
-	box.down:ClearAllPoints()
-	box.down:SetPoint("LEFT", box.up, "RIGHT", 4, 0)
 	box.remove:ClearAllPoints()
-	box.remove:SetPoint("LEFT", box.down, "RIGHT", 16, 0)
+	box.remove:SetPoint("LEFT", box.reset, "RIGHT", 16, 0)
 	box.hear:SetEnabled(look.sound ~= "none")
 	box.reset:SetShown(id ~= nil)
 	box.reset:SetEnabled(id ~= nil and ns.OwnLook(id) ~= nil)
-	box.up:SetShown(id ~= nil)
-	box.down:SetShown(id ~= nil)
 	box.remove:SetShown(id ~= nil)
 end

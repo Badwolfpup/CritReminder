@@ -27,7 +27,7 @@ Help.PAGES = {
 		{ "Spells you use every time they are ready",
 			"A spell you press on cooldown does not belong on a timeline at fixed times. Add it to Offensive CDs on the Cooldowns tab instead: you are then reminded each time it comes back. A use you plan here at a fixed time comes first: the tracked spell is held back for it (\"Don't use ...\")." },
 		{ "Sharing and moving",
-			"\"Export\" gives a timeline as text to copy; \"Import from text...\" reads one. \"Play\" runs the timeline now, to see and hear it (on a custom timeline the button is \"Start\", see above). \"Minimize\" in the title bar hides the window and leaves a small box with \"Open\", so you can look at your screen without closing the addon; drag the box where you want it. To move where the text and the queue of icons are on your screen: \"Unlock & move\", drag, \"Lock position\"." },
+			"\"Export\" gives a timeline as text to copy; \"Import from text...\" reads one. \"Play\" runs the timeline now, to see and hear it; it stops when you close the window, and \"Minimize\" keeps it running (on a custom timeline the button is \"Start\", see above). \"Minimize\" in the title bar hides the window and leaves a small box with \"Open\", so you can look at your screen without closing the addon; drag the box where you want it. To move where the text and the queue of icons are on your screen: \"Unlock & move\", drag, \"Lock position\"." },
 	},
 	note = {
 		title = "Raid Note",
@@ -84,9 +84,9 @@ Help.PAGES = {
 	cooldowns = {
 		title = "Cooldowns",
 		{ "What this page is for",
-			"Your cooldowns for the spec you are in, in three lists, each in your own order with the one you use first to the left. The page does three things:\n\n- It reminds you of your offensive cooldowns every time they come back.\n- It decides which spell you are shown when a raid note calls \"Use CDs\", \"Big defensive\" or \"Defensive\": the note only says that it is time, never which spell.\n- It is where you choose how each spell is shown and read out." },
+			"Your cooldowns for the spec you are in, in three lists, each in your own order: the numbers over the icons, 1 is the one that matters most. The page does three things:\n\n- It reminds you of your offensive cooldowns every time they come back.\n- It decides which spell you are shown when a raid note calls \"Use CDs\", \"Big defensive\" or \"Defensive\": the note only says that it is time, never which spell.\n- It is where you choose how each spell is shown and read out." },
 		{ "The three lists",
-			"- Offensive CDs: the spells you want to use every time they are ready. They are tracked: in combat you are reminded when one comes back after you used it. They are also your spells for the raid leader's \"Use CDs\".\n- Big defensive: your strongest defensives.\n- Defensive: the smaller ones. A healthstone and potions can go here.\n\nFor a damage spec the Offensive CDs list starts with the spec's usual cooldowns, those you have talented, the ones with a cooldown longer than a minute first, so they are tracked without you doing anything. It is only a start: take off what you do not want, add what is missing, and put them in your own order. \"Back to the usual spells\" empties the list and fills it that way again, for after a change of talents. A healer's list starts empty.\n\nThe menu at the end of a list adds a spell, a right-click on an icon takes it off. A defensive is in one of the two defensive lists only; they start with a suggestion, but you may put any defensive in either. Click an icon to select it: its settings open on the right, where \"< Earlier\" and \"Later >\" move it in the order. An icon with a coloured frame has settings of its own." },
+			"- Offensive CDs: the spells you want to use every time they are ready. They are tracked: in combat you are reminded when one comes back after you used it. They are also your spells for the raid leader's \"Use CDs\".\n- Big defensive: your strongest defensives.\n- Defensive: the smaller ones. A healthstone and potions can go here.\n\nFor a damage spec the Offensive CDs list starts with the spec's usual cooldowns, those you have talented, the ones with a cooldown longer than a minute first, so they are tracked without you doing anything. It is only a start: take off what you do not want, add what is missing, and put them in your own order. \"Reset to default spells\" empties the list and fills it that way again, for after a change of talents. A healer's list starts empty.\n\nThe menu at the end of a list adds a spell, a right-click on an icon takes it off. A defensive is in one of the two defensive lists only; they start with a suggestion, but you may put any defensive in either. Click an icon to select it: the arrows under it move it one step to the left or right, and its settings open on the right. An icon with a coloured frame has settings of its own." },
 		{ "Default, and settings of a spell",
 			"\"Test it\" hides this window, as \"Unlock & move\" does, and shows the reminder on screen from start to end as in a fight, with its text, countdown and sound; press \"Stop test\" in the small box and it is gone at once and the window is back. \"Hear it\" plays the sound only.\n\nThe row \"Default\" is how a reminder is shown and read out for every spell you have not changed, also the ones in your timelines and from raid notes. Click a spell and change something, and that spell has settings of its own from then on; \"Same as Default\" drops them again. A spell's settings hold everywhere it comes up: tracked here, in your own timeline, or from a raid note." },
 		{ "Voice, Sound or No sound",
@@ -100,7 +100,7 @@ Help.PAGES = {
 		{ "How a tracked spell is learned",
 			"The addon measures each spell's cooldown itself, from your cast until the game says it is ready. So the first time you are only told that it is ready; after that there can be a countdown. A spell whose cooldown varies a lot gets no countdown. A spell that is simply ready when the fight starts is not announced: you cast it as the fight begins.\n\nA spell with several charges is told differently: you hear of it when a charge is back after you ran out, and a red line \"Spell: 2 charges back\" with the warning sound says when every charge is back, so that none is wasted." },
 		{ "\"When it is tracked\": more for an offensive spell",
-			"- Early warning: a first heads-up some seconds before the countdown.\n- With a spell above it (not for the first spell): what happens when this spell would be read out together with a spell higher up in the list. Show it (text and icon, no voice); show it only when it is ready first (a text until the spell above it is read out; nothing when it comes after); or never show it (nothing, also when it is ready up to 15 s before the spell above it: for a spell you always cast together with that one)." },
+			"- Early warning: a first heads-up some seconds before the countdown.\n- Together with ... (not for the first spell): the spells with a lower number in the list, by name. The one closest in time decides. When both are ready, the one with the lower number is read out, and you choose what you see of this one. Show it (text and icon, no voice); show it only when it is ready first (a text until the other one is read out; nothing when it comes after); or never show it (nothing: for a spell you always cast together with that one).\n- Track on its own before, and after (not for the first spell): how many seconds before, and how many after, a spell with a lower number it must be ready to be read out too. Both are 8 from the start; before is 15 with \"Never show it\". They do not change the countdown, and they are never shorter than the two readings take. \"Don't track\" beside each: you see and hear nothing of the spell when it is ready before, or after, the one with the lower number." },
 		{ "When a tracked spell is held back",
 			"- You planned the same spell at a fixed time in your own timeline, or the raid note gives it to you: the planned use comes first. If the spell would not be back for it, you see the \"Don't use\" line instead.\n- The raid note has a Use CDs event for you: every offensive cooldown that would not be back in time shows \"Save X for Use CDs\". One that will be back in time is announced as usual: use it.\n\nUntil a spell's length is measured, it is held for the last 30 s before a Use CDs. The warning comes about 5 s before the spell is ready, once, with its own sound (Preferences, Audio), and is never read out." },
 		{ "What you are shown for a raid note's calls",
@@ -125,6 +125,62 @@ Help.PAGES = {
 	},
 }
 
+-- The "?" beside a heading: a few lines about that part only, for the one who wants to know
+-- quickly (the user, 2026-12-31: a whole page of text is not read). Keep them short.
+Help.PARTS = {
+	offensive = {
+		title = "Offensive CDs",
+		{ "What this list does",
+			"In a fight you are told each time one of these spells is ready again. The numbers are your order: 1 is the one that matters most.\n\nWhen the raid note says \"Use CDs\", you are shown the first spell in the list that is ready. A spell that would not be back in time for it: you are told to save it." },
+		{ "Two spells ready at about the same time",
+			"Only the one with the lowest number is read out. The other is shown as text and icon, without the voice.\n\n\"About the same time\" is less than 8 seconds apart. You can change that for each spell." },
+		{ "Changing that for one spell",
+			"Click the spell and look on the right, under \"Together with\" and the names of the spells with a lower number.\n\n\"When both are ready\" is what you see of the spell you clicked:\n\n- Show it (not read out): text and icon, no voice. This is the default.\n- Show it only when it is ready first: a text until the other spell is read out. If it is ready after the other one, you see nothing.\n- Never show it: you see nothing of it. For a spell you always use with the other one.\n\n\"Track on its own before\" and \"after\" are how many seconds before or after the other one it must be ready to be read out too. With \"Don't track\" you hear and see nothing of it then.\n\nSpell 1 does not have these choices: no spell comes before it." },
+		{ "Changing the list",
+			"Click a spell: the arrows under it move it one step to the left or right. Right-click a spell to take it off." },
+	},
+	countdown = {
+		title = "Countdown",
+		{ "What it does",
+			"The last seconds before the time are counted down on screen, as many as you choose here." },
+		{ "When the voice starts counting",
+			"The voice starts at 5, unless you have changed it, also when the countdown is longer. With 10 seconds you see 10, 9, 8, 7, 6 on screen, and hear 5, 4, 3, 2, 1.\n\nYou change where it starts under Preferences, Audio: \"Count from\"." },
+		{ "Two spells close together",
+			"How far apart two of your offensive cooldowns must be for both to be read out is not set here. Click the spell in \"Offensive CDs\" and use \"Track on its own before\" and \"after\"." },
+	},
+	-- ({me} = the selected spell, {other} = number 1 in the list: Cooldowns.PartWords.)
+	apart = {
+		title = "Track on its own before / after",
+		words = function() return ns.Cooldowns.PartWords() end,
+		{ "What they do",
+			"When {me} and {other} are ready close to each other, only {other} is read out: it has the lower number in \"Offensive CDs\". Here you choose how close that is. Farther apart, {me} is read out as usual." },
+		{ "Track on its own before",
+			"For when {me} is ready before {other}. It is read out if {other} still has at least this many seconds left.\n\nExample with 15 seconds: {other} has 20 seconds left. {me} is read out, so use it now. If {other} has 10 seconds left, {me} is not read out." },
+		{ "Track on its own after",
+			"For when {me} is ready after {other}. It is read out if it is ready at least this many seconds later.\n\nExample with 8 seconds: {me} is ready 10 seconds after {other}. It is read out. If it is ready 5 seconds after, it is not." },
+		{ "Don't track",
+			"Tick it and you see and hear nothing of {me} when it is ready before {other}, or after it, however far apart they are.\n\nThe closest in time decides which it is: if {other} was ready 60 seconds ago and is ready again in 20 seconds, {me} comes before it." },
+		{ "With more spells in the list",
+			"A spell is compared with every spell that has a lower number, and the one closest in time decides: for \"before\" the one with the least time left, for \"after\" the one that was read out last." },
+		{ "Good to know",
+			"- When {me} is not read out, \"When both are ready\" decides what you see of it.\n- They do not change the countdown.\n- Two spells are never read out on top of each other. That takes about 8 seconds when the voice counts from 5, and about 6 when it counts from 3. If you choose less than it takes, the longer time is used.\n- Only a spell that is read out counts. One with a sound effect or no sound is not in the way (for \"Don't track\" it counts too).\n- How long the other spell has left is known when you have used it once, so that its cooldown has been measured.\n- Both are 8 seconds from the start; \"before\" is 15 with \"Never show it\"." },
+	},
+	big = {
+		title = "Big defensive",
+		{ "What this list does",
+			"This is your order for when the raid note says \"Big defensive\". You are shown the first spell in the list that is ready: 1 if it is, else 2, and so on.\n\nIf none of them is ready, you are shown the first one that is ready in your Defensive list." },
+		{ "Changing the list",
+			"Click a spell: the arrows under it move it one step to the left or right. Right-click a spell to take it off. You decide which spells count as big." },
+	},
+	defensive = {
+		title = "Defensive",
+		{ "What this list does",
+			"This is your order for when the raid note says \"Defensive\", and for a \"+ Defensive\" in your own timeline that you have not given spells of its own. You are shown the first spell in the list that is ready: 1 if it is, else 2, and so on.\n\nIf none of them is ready, you are shown one from your Big defensive list, starting with the last." },
+		{ "Changing the list",
+			"Click a spell: the arrows under it move it one step to the left or right. Right-click a spell to take it off. A healthstone and potions can be added here too." },
+	},
+}
+
 function Help.Has(page)
 	return Help.PAGES[page] ~= nil
 end
@@ -135,8 +191,10 @@ end
 local WIDTH, HEIGHT = 640, 600
 local BODY, HEADING = 10, 12 -- points at the smallest size
 Help.SIZES = { { label = "Small", add = 0 }, { label = "Medium", add = 3 }, { label = "Large", add = 6 } }
+local PART_WIDTH = 440 -- no wider: beside it the settings of the selected spell can be seen
 local win, content
 local lines = {}
+local part
 
 local function Size()
 	local index = ns.db.editor.helpSize or 1
@@ -153,14 +211,14 @@ function Help.Measures(index)
 	return math.floor(width), math.floor(height), math.floor(width) - 60
 end
 
-local function Line(index, points, column)
-	local line = lines[index]
+local function Line(parent, pool, index, points, column)
+	local line = pool[index]
 	if not line then
-		line = content:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+		line = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 		line:SetJustifyH("LEFT")
 		line:SetJustifyV("TOP")
 		line:SetWordWrap(true)
-		lines[index] = line
+		pool[index] = line
 	end
 	line:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", points, "")
 	line:SetWidth(column)
@@ -168,8 +226,36 @@ local function Line(index, points, column)
 	return line
 end
 
-local function Layout()
+--- Writes the sections under each other in `parent`, with the lines of `pool`, `add` points
+--- larger than the smallest size. Returns the height they take.
+--- `words`: what stands for {name} in the texts.
+local function Draw(parent, pool, sections, add, column, words)
 	local W = ns.W
+	local function Fill(text)
+		return words and (text:gsub("{(%w+)}", words)) or text
+	end
+	for _, line in ipairs(pool) do line:Hide() end
+	local y, used = 0, 0
+	for _, section in ipairs(sections) do
+		used = used + 1
+		local heading = Line(parent, pool, used, HEADING + add, column)
+		heading:SetText(section[1])
+		heading:SetTextColor(W.C.gold[1], W.C.gold[2], W.C.gold[3])
+		heading:ClearAllPoints()
+		heading:SetPoint("TOPLEFT", 0, -y)
+		y = y + math.max(HEADING + add + 2, tonumber(heading:GetStringHeight()) or 0) + 6
+		used = used + 1
+		local body = Line(parent, pool, used, BODY + add, column)
+		body:SetText(Fill(section[2]))
+		body:SetTextColor(W.C.soft[1], W.C.soft[2], W.C.soft[3])
+		body:ClearAllPoints()
+		body:SetPoint("TOPLEFT", 0, -y)
+		y = y + math.max(BODY + add + 2, tonumber(body:GetStringHeight()) or 0) + 18
+	end
+	return y
+end
+
+local function Layout()
 	local text = Help.PAGES[win.page]
 	local index = Size()
 	local add = Help.SIZES[index].add
@@ -177,25 +263,54 @@ local function Layout()
 	win:SetSize(width, height)
 	content:SetWidth(column)
 	for i, button in ipairs(win.sizes) do button:SetSelected(i == index) end
-	for _, line in ipairs(lines) do line:Hide() end
-	local y, used = 0, 0
-	for _, section in ipairs(text) do
-		used = used + 1
-		local heading = Line(used, HEADING + add, column)
-		heading:SetText(section[1])
-		heading:SetTextColor(W.C.gold[1], W.C.gold[2], W.C.gold[3])
-		heading:ClearAllPoints()
-		heading:SetPoint("TOPLEFT", 0, -y)
-		y = y + math.max(HEADING + add + 2, tonumber(heading:GetStringHeight()) or 0) + 6
-		used = used + 1
-		local body = Line(used, BODY + add, column)
-		body:SetText(section[2])
-		body:SetTextColor(W.C.soft[1], W.C.soft[2], W.C.soft[3])
-		body:ClearAllPoints()
-		body:SetPoint("TOPLEFT", 0, -y)
-		y = y + math.max(BODY + add + 2, tonumber(body:GetStringHeight()) or 0) + 18
+	content:SetHeight(Draw(content, lines, text, add, column))
+end
+
+local function DrawPart()
+	local text = Help.PARTS[part.key]
+	part.title:SetText(text.title)
+	-- The text size chosen for the help, though never the smallest.
+	local add = Help.SIZES[math.max(2, Size())].add
+	local column = PART_WIDTH - 32
+	local height = Draw(part.body, part.lines, text, add, column, text.words and text.words())
+	part.body:SetSize(column, height)
+	part:SetHeight(height + 44)
+end
+
+--- The short explanation of one part of a page (`Help.PARTS`), in a small window under
+--- `anchor`; the same "?" once more closes it. The page can be used while it is open, so
+--- that one can read and do at the same time.
+function Help:TogglePart(key, anchor)
+	if not Help.PARTS[key] then return end
+	if part and part:IsShown() and part.key == key then
+		part:Hide()
+		return
 	end
-	content:SetHeight(y)
+	if not part then
+		part = ns.W.Window("CritReminderHelpPart", "Help", PART_WIDTH, 100)
+		part:SetFrameStrata("DIALOG")
+		part.body = CreateFrame("Frame", nil, part)
+		part.body:SetPoint("TOPLEFT", 16, -44)
+		part.lines = {}
+		Help.part = part
+	end
+	part.key = key
+	DrawPart()
+	part:ClearAllPoints()
+	part:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, 0)
+	part:Show()
+	part:Raise()
+end
+
+--- What an open explanation speaks of has changed: written again, or closed when there is
+--- nothing left for it to speak of.
+function Help:UpdatePart(key)
+	if not (part and part:IsShown() and part.key == key) then return end
+	if Help.PARTS[key].words() then DrawPart() else part:Hide() end
+end
+
+function Help:ClosePart()
+	if part then part:Hide() end
 end
 
 --- Open the walk through of `page` ("my", "note", "generate", "cooldowns").
