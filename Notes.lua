@@ -272,6 +272,14 @@ function Notes.RenameTarget(entry, oldName, newName)
 	if entry.kind == "cd" then entry.who = list[1] else Notes.SetTargets(entry, list) end
 end
 
+--- Is this a call for everyone that tanks are left out of? Defensive, Big defensive (the
+--- user, 2026-12-11) and Use CDs (2027-01-01): tanks look after their own cooldowns. One
+--- aimed at tanks or at a named tank is still shown to them: then there is a reason.
+function Notes.SkipsTanks(entry)
+	return (entry.who or "all") == "all" and entry.kind == "event"
+		and (entry.event == "defensive" or entry.event == "big" or entry.event == "offensive")
+end
+
 function Notes.AppliesTo(entry, myName, myRole)
 	local who = entry.who or "all"
 	if entry.also and who ~= "all" and entry.kind ~= "cd" then
@@ -281,12 +289,7 @@ function Notes.AppliesTo(entry, myName, myRole)
 		end
 		return false
 	end
-	if who == "all" then
-		-- "Defensive" and "Big defensive" for everyone are for healers and damage dealers:
-		-- tanks look after their own defensives (the user, 2026-12-11). One aimed at
-		-- tanks or at a named tank is still shown to them.
-		return not (myRole == "TANK" and entry.kind == "event" and (entry.event == "defensive" or entry.event == "big"))
-	end
+	if who == "all" then return not (myRole == "TANK" and Notes.SkipsTanks(entry)) end
 	if who == myRole then return true end
 	return Notes.ShortName(who) == Notes.ShortName(myName)
 end
