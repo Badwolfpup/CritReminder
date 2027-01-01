@@ -6,6 +6,8 @@
 --                  player's spells for a raid note's "Use CDs".
 --   Big defensive  for a raid note's "Big defensive"
 --   Defensive      for "Defensive", and an own Defensive moment without spells
+-- Under them "Externals on you" (the user, 2027-01-01): whether externals that others cast on
+-- the player in a raid note are announced, and how, the same for all of them.
 -- The row "Default" and a click on a spell open its look on the right (ns.Look in
 -- Core.lua): read out by a voice, a sound effect instead, or no sound, and the four parts
 -- of a reminder (a word before, the name, the countdown, a word at its time). A look
@@ -43,13 +45,17 @@ local QUIET_MODES = {
 }
 
 local panel
-local selected = { list = "default" } -- { list = "default" } or { list = <key>, id = <spell or -item> }
+-- { list = "default" }, { list = <key>, id = <spell or -item> } or both = ns.EXTERNALS
+local selected = { list = "default" }
+local EXAMPLE_EXTERNAL = 102342 -- Ironbark
 
 --- The ids of a list, in the player's order.
 function Cooldowns.Ids(list)
 	local ids = {}
 	if list == "offensive" then
 		for _, entry in ipairs(ns.Tracker.List()) do table.insert(ids, entry.spellID) end
+	elseif list == ns.EXTERNALS then
+		ids[1] = ns.EXTERNALS
 	else
 		for _, id in ipairs(ns.DefPriority(list)) do table.insert(ids, id) end
 	end
@@ -278,6 +284,31 @@ local function BuildList(def, anchor, gap)
 	return block
 end
 
+--- Externals others cast on the player in a raid note.
+local function BuildExternals(anchor)
+	local W = ns.W
+	local Tip = ns.Editor.Tip
+	local block = CreateFrame("Frame", nil, panel)
+	block:SetSize(600, 48)
+	block:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -10)
+	block.caption = W.Label(block, "Externals on you", "GameFontNormal")
+	block.caption:SetPoint("TOPLEFT")
+	block.help = W.Button(block, "?", 20, 18, function() ns.Help:TogglePart(ns.EXTERNALS, block) end)
+	block.help:SetPoint("LEFT", block.caption, "RIGHT", 8, 0)
+	Tip(block.help, "Externals on you", "Click for a short explanation.")
+	block.check = W.Checkbox(block, "Announce externals cast on me", function() return ns.AnnouncesExternals() end, function(on)
+		if on then ns.db.tellExternals = nil else ns.db.tellExternals = false end
+		Cooldowns:Refresh()
+	end)
+	block.check:SetPoint("TOPLEFT", 0, -24)
+	block.how = W.Button(block, "How they are announced", 180, 22, function()
+		Cooldowns.Select(ns.EXTERNALS, ns.EXTERNALS)
+	end)
+	block.how:SetPoint("TOPLEFT", 260, -24)
+	Tip(block.how, "How they are announced", "Opens the settings on the right: read out, a sound effect or text only, and the countdown. The same for every external.")
+	return block
+end
+
 --- A "?" after the plus of a stepper, for what takes more words than a tooltip has room for.
 local function HelpAfter(stepper, key)
 	local help = ns.W.Button(stepper, "?", 20, 18, function() ns.Help:TogglePart(key, stepper) end)
@@ -501,15 +532,17 @@ local function BuildBox(anchorX)
 	return box
 end
 
---- Play the selected look (the default with an example spell).
-function Cooldowns.Hear()
+--- An entry with the selected look (the default with an example spell).
+local function Example()
 	local id = selected.id
-	local entry
-	if id and id < 0 then
-		entry = { kind = "item", itemID = -id }
-	else
-		entry = { kind = "spell", spellID = id or 365350 }
-	end
+	if id == ns.EXTERNALS then return ns.Notes.Incoming(EXAMPLE_EXTERNAL, "a healer") end
+	if id and id < 0 then return { kind = "item", itemID = -id } end
+	return { kind = "spell", spellID = id or 365350 }
+end
+
+--- Play the selected look.
+function Cooldowns.Hear()
+	local entry = Example()
 	local look = ns.Look(entry)
 	if look.sound == "effect" then
 		ns.PlaySoundKey(look.effect or ns.LOOK_EFFECT)
@@ -554,13 +587,8 @@ function Cooldowns.Test()
 		ns.Print("A timeline is running: stop it before you test a reminder.")
 		return
 	end
-	local id = selected.id
-	local entry
-	if id and id < 0 then
-		entry = { id = 1, kind = "item", itemID = -id }
-	else
-		entry = { id = 1, kind = "spell", spellID = id or 365350 }
-	end
+	local entry = Example()
+	entry.id = 1
 	-- A moment for the name before the countdown begins, and no more: nothing to wait for.
 	entry.time = ns.WarnSeconds(entry) + 1
 	testing = { id = "cooldowns-test", kind = "custom", name = "Test", length = entry.time + 5, entries = { entry } }
@@ -568,7 +596,7 @@ function Cooldowns.Test()
 	reopen = window ~= nil and window:IsShown()
 	if reopen then window:Hide() end
 	local _, name = ns.GetEntryDisplay(entry)
-	TestBox().text:SetText("This is how " .. (id and name or "a reminder") .. " is shown and sounds in a fight.")
+	TestBox().text:SetText("This is how " .. (selected.id and name or "a reminder") .. " is shown and sounds in a fight.")
 	testBox:Show()
 	ns.Engine:Start(testing, "custom")
 end
@@ -617,6 +645,9 @@ function Cooldowns:Build(parent)
 		panel.lists[def.key] = block
 		anchor, gap = block, -10
 	end
+
+	panel.externals = BuildExternals(anchor)
+	anchor = panel.externals
 
 	-- Where the offensive spells are reminded of.
 	local where = W.Caption(panel, "REMIND ME OF MY OFFENSIVE CDS WHEN THEY ARE READY, IN")
@@ -697,10 +728,19 @@ function Cooldowns:Refresh()
 		block.none:SetText(#ids == 0 and (def.key == "offensive" and "Nothing yet: \"Use CDs\" is then a plain text." or "Nothing here yet.") or "")
 	end
 
+	panel.externals.check:Refresh()
+	panel.externals.how:SetSelected(selected.list == ns.EXTERNALS)
+
 	local box = panel.box
 	local look = Shown()
 	local id = selected.id
-	if id then
+	local externals = id == ns.EXTERNALS
+	if externals then
+		box.name:SetText("Externals on you")
+		box.about:SetText("Every external somebody casts on you in a raid note. "
+			.. (ns.OwnLook(id) and "Has settings of its own." or "Follows Default until you change something here.")
+			.. (ns.AnnouncesExternals() and "" or "\nNot announced now: tick \"Announce externals cast on me\"."))
+	elseif id then
 		local index, count = IndexOf(selected.list, id)
 		box.name:SetText(select(2, ns.DefDisplay(id)) or ("Spell " .. id))
 		local lines = { "Number " .. index .. " of " .. count .. " in " .. TITLES[selected.list] .. ". "
@@ -735,6 +775,8 @@ function Cooldowns:Refresh()
 		row.say:SetEnabled(canSay)
 		row.say:SetText((part.say and canSay) and "Text + sound" or "Text only")
 	end
+	-- (No word at its time for what somebody else casts.)
+	box.parts.suffix:SetShown(not externals)
 	local entry = Tracked()
 	box.tracked:SetShown(entry ~= nil)
 	local y = -216
@@ -771,5 +813,5 @@ function Cooldowns:Refresh()
 	box.hear:SetEnabled(look.sound ~= "none")
 	box.reset:SetShown(id ~= nil)
 	box.reset:SetEnabled(id ~= nil and ns.OwnLook(id) ~= nil)
-	box.remove:SetShown(id ~= nil)
+	box.remove:SetShown(id ~= nil and not externals)
 end

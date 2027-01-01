@@ -216,7 +216,7 @@ local function Draw()
 				local event = ns.Notes.GetEvent(entry.event)
 				bar.tipTitle = (event and event.label or entry.event) .. "  " .. ns.FormatTime(at)
 				bar.tipBody = "Raid event for " .. ns.Notes.TargetLabel(entry.who or "all"):lower()
-					.. ((entry.who or "all") == "all" and (big or entry.event == "defensive") and " (not shown to tanks)" or "")
+					.. (ns.Notes.SkipsTanks(entry) and " (not shown to tanks)" or "")
 					.. ": each player is shown their own defensive."
 				local label = Text("GameFontHighlightSmall")
 				label:SetPoint("TOPLEFT", win.track, "TOPLEFT", x + 11, -eventY - 6)

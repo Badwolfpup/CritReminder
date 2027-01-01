@@ -449,7 +449,7 @@ local function Build()
 	tellCheck = W.Checkbox(extRow, "Tell the target (\"... from Name\")", function()
 		return draft ~= nil and draft.tell ~= false
 	end, function(v)
-		draft.tell = (not v) and false or nil
+		if v then draft.tell = nil else draft.tell = false end
 	end)
 	tellCheck:SetPoint("LEFT", onButton, "RIGHT", 14, 0)
 	-- Shown instead of the grid when there is nothing to pick from.

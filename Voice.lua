@@ -427,7 +427,7 @@ end
 --   1 raid cooldowns and externals of a raid note (somebody dies without them)
 --   2 Big defensive
 --   3 offensive and healing cooldowns, and everything else
---   4 Defensive
+--   4 Defensive, and an external that somebody else casts on the player
 -- Within a rank the one planned at a fixed time comes before a tracked spell, tracked
 -- spells in the player's order, and else the earlier one. It is decided when a reading is
 -- about to begin, by looking ahead at what is known to come; a reading that has begun is
@@ -524,9 +524,9 @@ function Speech.Reset()
 	offers, decided = {}, {}
 end
 
---- Settings test: a whole reminder as it sounds with the chosen order.
-function Voice.Test()
-	local entry = { kind = "spell", spellID = 365350 } -- Arcane Surge
+--- Settings test: a whole reminder as it sounds (`entry`; without one, an example).
+function Voice.Test(entry)
+	entry = entry or { kind = "spell", spellID = 365350 } -- Arcane Surge
 	local from = ns.db.voice.mode == "off" and 0 or ns.db.voice.from
 	local start = 0
 	if ns.Look(entry).name.say then

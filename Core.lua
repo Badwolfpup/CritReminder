@@ -412,11 +412,19 @@ end
 -- without spells show the first one of the order that is ready. A defensive is in one of
 -- the two defensive lists only. Those start with the spells sorted as big / small on the
 -- spell roles page; the player may put any defensive in either (they need not agree with
--- the sorting). The offensive list starts empty: "Use CDs" is then a text.
+-- the sorting). The offensive list starts empty: "Use CDs" is then a text. In a tank spec
+-- every list starts empty (the user, 2027-01-01).
 
 ns.DEF_CATEGORIES = { "big", "defensive" }
 
-local function SortedDefensives()
+--- Is the player in a tank spec? (The spec, not the role given in the group.)
+function ns.IsTankSpec()
+	local index = C_SpecializationInfo.GetSpecialization()
+	return index ~= nil and select(5, C_SpecializationInfo.GetSpecializationInfo(index)) == "TANK"
+end
+
+--- The defensives the character has, sorted as the spell roles page says.
+function ns.SortedDefensives()
 	local lists = { big = {}, defensive = {} }
 	for _, group in ipairs(ns.Pickers.SpellGroups({ role = "d" })) do
 		for _, id in ipairs(group.ids) do
@@ -430,10 +438,33 @@ local function SortedDefensives()
 	return lists
 end
 
+local function SameList(a, b)
+	if #a ~= #b then return false end
+	for i, id in ipairs(a) do
+		if id ~= b[i] then return false end
+	end
+	return true
+end
+
+--- A tank's lists were filled too until 2027-01-01. Those the player never changed are
+--- emptied, once per spec; lists with anything of the player's own in them are left alone.
+--- (Waits while the spellbook gives nothing, as at login.)
+local function EmptyTankLists(specID, saved)
+	ns.db.tankLists = ns.db.tankLists or {}
+	if ns.db.tankLists[specID] then return end
+	local filled = ns.SortedDefensives()
+	if #filled.big + #filled.defensive == 0 then return end
+	if SameList(saved.big, filled.big) and SameList(saved.defensive, filled.defensive) then
+		wipe(saved.big)
+		wipe(saved.defensive)
+	end
+	ns.db.tankLists[specID] = true
+end
+
 --- The player's lists for the current spec: { big = { ids }, defensive = { ids },
 --- offensive = { ids } }.
 --- Until the player has any, they are what the spell roles page says (not saved while
---- the spellbook gives nothing, as at login).
+--- the spellbook gives nothing, as at login); a tank's are empty.
 function ns.DefLists()
 	ns.db.defPriority = ns.db.defPriority or {}
 	local specID = ns.GetSpecID() or 0
@@ -441,9 +472,16 @@ function ns.DefLists()
 	if saved then
 		saved.big, saved.defensive = saved.big or {}, saved.defensive or {}
 		saved.offensive = nil -- (a list of its own for Use CDs, gone 2026-12-15: the tracked spells are it)
+		if ns.IsTankSpec() then EmptyTankLists(specID, saved) end
 		return saved
 	end
-	local fresh = SortedDefensives()
+	if ns.IsTankSpec() then
+		ns.db.tankLists = ns.db.tankLists or {}
+		ns.db.tankLists[specID] = true -- (what is in them from now on is the player's own)
+		ns.db.defPriority[specID] = { big = {}, defensive = {} }
+		return ns.db.defPriority[specID]
+	end
+	local fresh = ns.SortedDefensives()
 	if #fresh.big + #fresh.defensive > 0 then ns.db.defPriority[specID] = fresh end
 	return fresh
 end
@@ -533,7 +571,7 @@ function ns.GetEntryDisplay(entry)
 			icon, name = ns.QUESTION_ICON, ns.SlotName(slot) -- nothing equipped in the slot
 		end
 	elseif entry.kind == "text" then
-		icon = nil
+		icon = entry.icon -- (an external on you has its spell's; other texts have none)
 		name = entry.text or ""
 	elseif entry.kind == "cd" or entry.kind == "event" then
 		return ns.Notes.EntryDisplay(entry)
@@ -622,8 +660,17 @@ function ns.DefaultLook()
 	return FillLook(ns.db.look)
 end
 
+-- Externals cast on the player (the user, 2027-01-01) have one look together, kept under this
+-- word in place of a spell ID. Whether they are announced: `ns.db.tellExternals` (nil = yes).
+ns.EXTERNALS = "externals"
+
+function ns.AnnouncesExternals()
+	return ns.db.tellExternals ~= false
+end
+
 --- What an entry is, for its look: a spell ID, minus an item ID, or nil (texts).
 function ns.LookID(entry)
+	if entry.external then return ns.EXTERNALS end
 	if entry.kind == "spell" then
 		if ns.IsDefensive(entry) then
 			local pick = ns.picked[entry]

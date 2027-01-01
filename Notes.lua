@@ -272,6 +272,14 @@ function Notes.RenameTarget(entry, oldName, newName)
 	if entry.kind == "cd" then entry.who = list[1] else Notes.SetTargets(entry, list) end
 end
 
+--- Is this a call for everyone that tanks are left out of? Defensive, Big defensive (the
+--- user, 2026-12-11) and Use CDs (2027-01-01): tanks look after their own cooldowns. One
+--- aimed at tanks or at a named tank is still shown to them: then there is a reason.
+function Notes.SkipsTanks(entry)
+	return (entry.who or "all") == "all" and entry.kind == "event"
+		and (entry.event == "defensive" or entry.event == "big" or entry.event == "offensive")
+end
+
 function Notes.AppliesTo(entry, myName, myRole)
 	local who = entry.who or "all"
 	if entry.also and who ~= "all" and entry.kind ~= "cd" then
@@ -281,12 +289,7 @@ function Notes.AppliesTo(entry, myName, myRole)
 		end
 		return false
 	end
-	if who == "all" then
-		-- "Defensive" and "Big defensive" for everyone are for healers and damage dealers:
-		-- tanks look after their own defensives (the user, 2026-12-11). One aimed at
-		-- tanks or at a named tank is still shown to them.
-		return not (myRole == "TANK" and entry.kind == "event" and (entry.event == "defensive" or entry.event == "big"))
-	end
+	if who == "all" then return not (myRole == "TANK" and Notes.SkipsTanks(entry)) end
 	if who == myRole then return true end
 	return Notes.ShortName(who) == Notes.ShortName(myName)
 end
@@ -427,6 +430,24 @@ local function CopyWarnings(from, to)
 	to.warn, to.early, to.sound = from.warn, from.early, from.sound
 end
 
+--- The reminder of an external somebody casts on the player: "Ironbark from Kalle", read out
+--- and counted down as chosen on the Cooldowns tab (the user, 2027-01-01). Of two readings
+--- close to each other, what the player has to press comes before it (ns.Speech): rank 4.
+function Notes.Incoming(spellID, from)
+	local info = C_Spell.GetSpellInfo(spellID)
+	return {
+		kind = "text", external = true, rank = 4, color = INCOMING_COLOR, icon = info and info.iconID,
+		text = (info and info.name or "External") .. " from " .. from,
+		word = ns.VoiceData and ns.VoiceData.spells[spellID], -- the recorded voice says the spell
+	}
+end
+
+--- Is the row an external for this player to receive?
+function Notes.IsOnMe(entry, myName)
+	return entry.kind == "cd" and entry.target ~= nil
+		and Notes.ShortName(entry.target) == Notes.ShortName(myName or ns.PlayerName())
+end
+
 function Notes.BuildView(note, myName, myRole)
 	myName = myName or ns.PlayerName()
 	myRole = myRole or Notes.MyRole()
@@ -487,15 +508,10 @@ function Notes.BuildView(note, myName, myRole)
 				CopyWarnings(e, v)
 			end
 			if v.kind then table.insert(entries, v) end
-		elseif e.kind == "cd" and e.target and e.tell ~= false
-			and Notes.ShortName(e.target) == Notes.ShortName(myName) then
-			-- I am the target of someone's external: a quiet text line, like a hold call.
-			table.insert(entries, {
-				id = e.id, phase = e.phase, fromNote = true, kind = "text", color = INCOMING_COLOR,
-				text = (C_Spell.GetSpellName(e.spellID) or "External") .. " from " .. (Notes.ShortName(e.who) or "?"),
-				time = math.max(0, e.time - Notes.HOLD_LEAD),
-				warn = 0, sound = "NONE", noNumber = true, showFor = Notes.HOLD_SHOW,
-			})
+		elseif e.tell ~= false and Notes.IsOnMe(e, myName) and ns.AnnouncesExternals() then
+			local v = Notes.Incoming(e.spellID, Notes.ShortName(e.who) or "?")
+			v.id, v.time, v.phase, v.fromNote = e.id, e.time, e.phase, true
+			table.insert(entries, v)
 		end
 	end
 	table.sort(entries, function(a, b)
