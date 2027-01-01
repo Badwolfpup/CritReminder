@@ -493,8 +493,10 @@ end
 --- A note with a "Use CDs" for this player counts on their automatic tracking, which saves
 --- the tracked spells for it. Why that will not happen, per such note:
 --- { note, reason }: "none" = the player has no offensive cooldown on the Cooldowns tab
---- (one is enough).
+--- (one is enough). Nothing in a tank spec: a tank's lists are empty from the start, so it
+--- is no mistake to tell of (the user, 2027-01-01).
 function Comms.CheckMyTracking(notes)
+	if ns.IsTankSpec() then return {} end
 	local me, role = ns.PlayerName(), ns.Notes.MyRole()
 	local problems = {}
 	for _, note in ipairs(notes or NotesToCheck()) do
