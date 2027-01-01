@@ -571,7 +571,7 @@ function ns.GetEntryDisplay(entry)
 			icon, name = ns.QUESTION_ICON, ns.SlotName(slot) -- nothing equipped in the slot
 		end
 	elseif entry.kind == "text" then
-		icon = nil
+		icon = entry.icon -- (an external on you has its spell's; other texts have none)
 		name = entry.text or ""
 	elseif entry.kind == "cd" or entry.kind == "event" then
 		return ns.Notes.EntryDisplay(entry)
@@ -660,8 +660,17 @@ function ns.DefaultLook()
 	return FillLook(ns.db.look)
 end
 
+-- Externals cast on a tank (the user, 2027-01-01) have one look together, kept under this
+-- word in place of a spell ID. Whether they are announced: `ns.db.tankExternals` (nil = yes).
+ns.EXTERNALS = "externals"
+
+function ns.AnnouncesExternals()
+	return ns.IsTankSpec() and ns.db.tankExternals ~= false
+end
+
 --- What an entry is, for its look: a spell ID, minus an item ID, or nil (texts).
 function ns.LookID(entry)
+	if entry.external then return ns.EXTERNALS end
 	if entry.kind == "spell" then
 		if ns.IsDefensive(entry) then
 			local pick = ns.picked[entry]

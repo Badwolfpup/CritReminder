@@ -580,6 +580,9 @@ local function Marker_OnEnter(marker)
 	if shown ~= entry.time then
 		GameTooltip:AddLine("Your own time. The note says " .. ns.FormatTime(entry.time + Offset()) .. ".", 0.7, 0.7, 0.7)
 	end
+	if ns.Notes.IsOnMe(entry) then
+		GameTooltip:AddLine("Cast on you", W.C.on[1], W.C.on[2], W.C.on[3])
+	end
 	if OwnDrag(entry) then
 		GameTooltip:AddLine("Drag to set a time of your own: only you are reminded then", 0.7, 0.7, 0.7)
 	elseif not ns.Notes.Locked(selectedTimeline) then
@@ -1178,7 +1181,8 @@ local function RefreshTrack()
 		if entry == selectedEntry then
 			marker.border:SetColorTexture(0.949, 0.722, 0.294, 1)
 		else
-			local laneColor = LaneColor(band.lane)
+			-- (An external somebody casts on this player stands out from the others'.)
+			local laneColor = ns.Notes.IsOnMe(entry) and W.C.on or LaneColor(band.lane)
 			marker.border:SetColorTexture(laneColor[1], laneColor[2], laneColor[3], 1)
 		end
 		marker:SetFrameLevel(track:GetFrameLevel() + (entry == selectedEntry and 10 or 2))

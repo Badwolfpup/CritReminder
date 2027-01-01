@@ -430,6 +430,23 @@ local function CopyWarnings(from, to)
 	to.warn, to.early, to.sound = from.warn, from.early, from.sound
 end
 
+--- The reminder a tank gets of an external somebody casts on them: "Ironbark from Kalle",
+--- read out and counted down as chosen on the Cooldowns tab (the user, 2027-01-01).
+function Notes.Incoming(spellID, from)
+	local info = C_Spell.GetSpellInfo(spellID)
+	return {
+		kind = "text", external = true, color = INCOMING_COLOR, icon = info and info.iconID,
+		text = (info and info.name or "External") .. " from " .. from,
+		word = ns.VoiceData and ns.VoiceData.spells[spellID], -- the recorded voice says the spell
+	}
+end
+
+--- Is the row an external for this player to receive?
+function Notes.IsOnMe(entry, myName)
+	return entry.kind == "cd" and entry.target ~= nil
+		and Notes.ShortName(entry.target) == Notes.ShortName(myName or ns.PlayerName())
+end
+
 function Notes.BuildView(note, myName, myRole)
 	myName = myName or ns.PlayerName()
 	myRole = myRole or Notes.MyRole()
@@ -490,8 +507,14 @@ function Notes.BuildView(note, myName, myRole)
 				CopyWarnings(e, v)
 			end
 			if v.kind then table.insert(entries, v) end
-		elseif e.kind == "cd" and e.target and e.tell ~= false
-			and Notes.ShortName(e.target) == Notes.ShortName(myName) then
+		elseif e.tell ~= false and Notes.IsOnMe(e, myName) and me and ns.IsTankSpec() then
+			-- A tank is told as of any cooldown, or not at all: their own choice.
+			if ns.AnnouncesExternals() then
+				local v = Notes.Incoming(e.spellID, Notes.ShortName(e.who) or "?")
+				v.id, v.time, v.phase, v.fromNote = e.id, e.time, e.phase, true
+				table.insert(entries, v)
+			end
+		elseif e.tell ~= false and Notes.IsOnMe(e, myName) then
 			-- I am the target of someone's external: a quiet text line, like a hold call.
 			table.insert(entries, {
 				id = e.id, phase = e.phase, fromNote = true, kind = "text", color = INCOMING_COLOR,

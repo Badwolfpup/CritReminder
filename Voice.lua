@@ -524,9 +524,9 @@ function Speech.Reset()
 	offers, decided = {}, {}
 end
 
---- Settings test: a whole reminder as it sounds with the chosen order.
-function Voice.Test()
-	local entry = { kind = "spell", spellID = 365350 } -- Arcane Surge
+--- Settings test: a whole reminder as it sounds (`entry`; without one, an example).
+function Voice.Test(entry)
+	entry = entry or { kind = "spell", spellID = 365350 } -- Arcane Surge
 	local from = ns.db.voice.mode == "off" and 0 or ns.db.voice.from
 	local start = 0
 	if ns.Look(entry).name.say then
