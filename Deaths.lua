@@ -184,7 +184,8 @@ local function HealthPotion()
 end
 
 --- Your defensives (the lists on the Cooldowns tab, big ones first), the healthstone and
---- a health potion.
+--- a health potion. A tank's lists start empty: with no spell on them it is every defensive
+--- the character has, or the window would say that there was nothing left to use.
 local function DefensiveIDs()
 	local ids, seen, potion = {}, {}, false
 	local function Add(id)
@@ -195,8 +196,18 @@ local function DefensiveIDs()
 			potion = potion or (item ~= nil and not ns.HEALTHSTONES[item])
 		end
 	end
+	local spells = false
 	for _, category in ipairs(ns.DEF_CATEGORIES) do
-		for _, id in ipairs(ns.DefPriority(category)) do Add(id) end
+		for _, id in ipairs(ns.DefPriority(category)) do
+			Add(id)
+			spells = spells or not ns.DefItem(id)
+		end
+	end
+	if not spells and ns.IsTankSpec() then
+		local all = ns.SortedDefensives()
+		for _, category in ipairs(ns.DEF_CATEGORIES) do
+			for _, id in ipairs(all[category]) do Add(id) end
+		end
 	end
 	Add(HEALTHSTONE)
 	if not potion then Add(HealthPotion()) end
