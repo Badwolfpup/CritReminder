@@ -660,12 +660,12 @@ function ns.DefaultLook()
 	return FillLook(ns.db.look)
 end
 
--- Externals cast on a tank (the user, 2027-01-01) have one look together, kept under this
--- word in place of a spell ID. Whether they are announced: `ns.db.tankExternals` (nil = yes).
+-- Externals cast on the player (the user, 2027-01-01) have one look together, kept under this
+-- word in place of a spell ID. Whether they are announced: `ns.db.tellExternals` (nil = yes).
 ns.EXTERNALS = "externals"
 
 function ns.AnnouncesExternals()
-	return ns.IsTankSpec() and ns.db.tankExternals ~= false
+	return ns.db.tellExternals ~= false
 end
 
 --- What an entry is, for its look: a spell ID, minus an item ID, or nil (texts).

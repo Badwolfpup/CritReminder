@@ -427,7 +427,7 @@ end
 --   1 raid cooldowns and externals of a raid note (somebody dies without them)
 --   2 Big defensive
 --   3 offensive and healing cooldowns, and everything else
---   4 Defensive
+--   4 Defensive, and an external that somebody else casts on the player
 -- Within a rank the one planned at a fixed time comes before a tracked spell, tracked
 -- spells in the player's order, and else the earlier one. It is decided when a reading is
 -- about to begin, by looking ahead at what is known to come; a reading that has begun is

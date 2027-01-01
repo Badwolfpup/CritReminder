@@ -76,6 +76,7 @@ ns.GameData = {
 		[29166] = { class = "DRUID", kind = "external", name = "Innervate", cd = 180, talents = {  } },
 		[116841] = { class = "MONK", kind = "external", name = "Tiger's Lust", cd = 30, talents = {  } },
 		[204018] = { class = "PALADIN", kind = "external", specs = { 66 }, name = "Blessing of Spellwarding", cd = 300, talents = { { spellID = 384909, name = "Improved Blessing of Protection", reduce = 60, choice = false } } },
+		[73325] = { class = "PRIEST", kind = "external", name = "Leap of Faith", cd = 90, talents = { { spellID = 390620, name = "Move with Grace", reduce = 15, choice = false } } },
 		[48265] = { class = "DEATHKNIGHT", kind = "utility", name = "Death's Advance", cd = 45, talents = {  } },
 		[108199] = { class = "DEATHKNIGHT", kind = "utility", specs = { 250 }, name = "Gorefiend's Grasp", cd = 90, talents = { { spellID = 206970, name = "Tightening Grasp", reduce = 30, choice = false } } },
 		[212552] = { class = "DEATHKNIGHT", kind = "utility", name = "Wraith Walk", cd = 60, talents = {  } },
@@ -122,7 +123,6 @@ ns.GameData = {
 		[586] = { class = "PRIEST", kind = "utility", name = "Fade", cd = 30, talents = { { spellID = 390670, name = "Improved Fade", reduce = 5, choice = false } } },
 		[8122] = { class = "PRIEST", kind = "utility", name = "Psychic Scream", cd = 40, talents = { { spellID = 196704, name = "Psychic Voice", reduce = 10, choice = true } } },
 		[32375] = { class = "PRIEST", kind = "utility", name = "Mass Dispel", cd = 120, talents = {  } },
-		[73325] = { class = "PRIEST", kind = "utility", name = "Leap of Faith", cd = 90, talents = { { spellID = 390620, name = "Move with Grace", reduce = 15, choice = false } } },
 		[1856] = { class = "ROGUE", kind = "utility", name = "Vanish", cd = 120, talents = {  } },
 		[2094] = { class = "ROGUE", kind = "utility", name = "Blind", cd = 120, talents = { { spellID = 200733, name = "Airborne Irritant", reduce = 60, choice = true }, { spellID = 256165, name = "Blinding Powder", reduce = 30, choice = true, specs = { 260 } }, { spellID = 441415, name = "Don't Be Suspicious", reduce = 12, choice = true, specs = { 260, 261 } } } },
 		[57934] = { class = "ROGUE", kind = "utility", name = "Tricks of the Trade", cd = 30, talents = {  } },
@@ -744,7 +744,7 @@ ns.GameData = {
 		[69041] = "o", -- Rocket Barrage
 		[69070] = "u", -- Rocket Jump
 		[69179] = "u", -- Arcane Torrent
-		[73325] = "u", -- Leap of Faith
+		[73325] = "ux", -- Leap of Faith
 		[78675] = "u", -- Solar Beam
 		[79206] = "u", -- Spiritwalker's Grace
 		[80240] = "o", -- Havoc

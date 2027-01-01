@@ -6,8 +6,8 @@
 --                  player's spells for a raid note's "Use CDs".
 --   Big defensive  for a raid note's "Big defensive"
 --   Defensive      for "Defensive", and an own Defensive moment without spells
--- A tank has a fourth part, "Externals on you" (the user, 2027-01-01): whether externals
--- that others cast on them in a raid note are announced, and how, the same for all of them.
+-- Under them "Externals on you" (the user, 2027-01-01): whether externals that others cast on
+-- the player in a raid note are announced, and how, the same for all of them.
 -- The row "Default" and a click on a spell open its look on the right (ns.Look in
 -- Core.lua): read out by a voice, a sound effect instead, or no sound, and the four parts
 -- of a reminder (a word before, the name, the countdown, a word at its time). A look
@@ -55,7 +55,7 @@ function Cooldowns.Ids(list)
 	if list == "offensive" then
 		for _, entry in ipairs(ns.Tracker.List()) do table.insert(ids, entry.spellID) end
 	elseif list == ns.EXTERNALS then
-		if ns.IsTankSpec() then ids[1] = ns.EXTERNALS end
+		ids[1] = ns.EXTERNALS
 	else
 		for _, id in ipairs(ns.DefPriority(list)) do table.insert(ids, id) end
 	end
@@ -284,7 +284,7 @@ local function BuildList(def, anchor, gap)
 	return block
 end
 
---- For a tank: externals others cast on them in a raid note.
+--- Externals others cast on the player in a raid note.
 local function BuildExternals(anchor)
 	local W = ns.W
 	local Tip = ns.Editor.Tip
@@ -297,7 +297,7 @@ local function BuildExternals(anchor)
 	block.help:SetPoint("LEFT", block.caption, "RIGHT", 8, 0)
 	Tip(block.help, "Externals on you", "Click for a short explanation.")
 	block.check = W.Checkbox(block, "Announce externals cast on me", function() return ns.AnnouncesExternals() end, function(on)
-		if on then ns.db.tankExternals = nil else ns.db.tankExternals = false end
+		if on then ns.db.tellExternals = nil else ns.db.tellExternals = false end
 		Cooldowns:Refresh()
 	end)
 	block.check:SetPoint("TOPLEFT", 0, -24)
@@ -647,12 +647,11 @@ function Cooldowns:Build(parent)
 	end
 
 	panel.externals = BuildExternals(anchor)
-	panel.lastList = anchor
+	anchor = panel.externals
 
-	-- Where the offensive spells are reminded of. (Under the tank's part where that is shown: Refresh.)
+	-- Where the offensive spells are reminded of.
 	local where = W.Caption(panel, "REMIND ME OF MY OFFENSIVE CDS WHEN THEY ARE READY, IN")
 	where:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -16)
-	panel.where = where
 	panel.checks = {}
 	-- (The first row, without a group, starts under the caption.)
 	local y, group, x = 4, false, 0
@@ -729,12 +728,8 @@ function Cooldowns:Refresh()
 		block.none:SetText(#ids == 0 and (def.key == "offensive" and "Nothing yet: \"Use CDs\" is then a plain text." or "Nothing here yet.") or "")
 	end
 
-	local tank = ns.IsTankSpec()
-	panel.externals:SetShown(tank)
 	panel.externals.check:Refresh()
 	panel.externals.how:SetSelected(selected.list == ns.EXTERNALS)
-	panel.where:ClearAllPoints()
-	panel.where:SetPoint("TOPLEFT", tank and panel.externals or panel.lastList, "BOTTOMLEFT", 0, -16)
 
 	local box = panel.box
 	local look = Shown()
